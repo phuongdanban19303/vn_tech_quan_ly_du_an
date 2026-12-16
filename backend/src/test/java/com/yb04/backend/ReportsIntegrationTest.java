@@ -37,6 +37,7 @@ class ReportsIntegrationTest {
                 .andExpect(jsonPath("$.twoPhaseProgress.execution.byStep.length()").value(5))
                 .andExpect(jsonPath("$.externalCosts.grandTotal").value(175200000.0))
                 .andExpect(jsonPath("$.goodsFunnel.offsiteStoredQty").value(112))
+                .andExpect(jsonPath("$.exceptionItems.length()").isNotEmpty())
                 .andExpect(jsonPath("$.personnelProgress.length()").isNotEmpty());
 
         // Project without linked bid (BV26) -> Phase 1 separated cleanly (hasLinkedBid: false, total: 0)

@@ -97,13 +97,15 @@ function assertValidConstructionLocation(locationNodeId, projectId, locations) {
   return node;
 }
 
-function validateConstructionItems(items, projectId, allocations) {
-  if (!Array.isArray(items) || items.length === 0) {
-    throw new DomainError(
-      ERROR_CODES.INVALID_INPUT,
-      400,
-      'Phiếu thi công phải có ít nhất 1 mặt hàng thuộc nhóm Có lắp đặt.'
-    );
+function validateOptionalConstructionItems(items, projectId, allocations) {
+  if (items === undefined || items === null) {
+    return [];
+  }
+  if (!Array.isArray(items)) {
+    throw new DomainError(ERROR_CODES.INVALID_INPUT, 400, 'Danh sách hạng mục thi công phải là mảng.');
+  }
+  if (items.length === 0) {
+    return [];
   }
 
   return items.map((entry) => {
@@ -129,6 +131,39 @@ function validateConstructionItems(items, projectId, allocations) {
     const qty = requireNumber(item.qty, 'Số lượng lắp đặt', 0, false);
     return { allocationId, qty };
   });
+}
+
+function resolveLinkedBatch({ deliveryBatchId, procurementBatchId, projectId, deliveries = [], procurements = [] }) {
+  let linkedDelivery = null;
+  if (deliveryBatchId) {
+    linkedDelivery = deliveries.find((d) => d && d.id === deliveryBatchId && d.projectId === projectId) || null;
+    if (linkedDelivery && linkedDelivery.requiresInstallation === false) {
+      throw new DomainError(
+        ERROR_CODES.INSTALLATION_NOT_REQUIRED,
+        409,
+        `Lô giao nhận "${linkedDelivery.batchName || linkedDelivery.code}" thuộc nhóm Không lắp đặt (Không LĐ), không được tạo phiếu Bước 4 Thi công.`
+      );
+    }
+  }
+
+  let linkedProcurement = null;
+  const resolvedProcId = procurementBatchId || (linkedDelivery ? linkedDelivery.procurementBatchId : null);
+  if (resolvedProcId) {
+    linkedProcurement = procurements.find((p) => p && p.id === resolvedProcId && p.projectId === projectId) || null;
+    if (linkedProcurement && linkedProcurement.requiresInstallation === false) {
+      throw new DomainError(
+        ERROR_CODES.INSTALLATION_NOT_REQUIRED,
+        409,
+        `Lô nhập mua "${linkedProcurement.batchName || linkedProcurement.code}" thuộc nhóm Không lắp đặt (Không LĐ), không được tạo phiếu Bước 4 Thi công.`
+      );
+    }
+  }
+
+  return {
+    deliveryBatchId: deliveryBatchId || null,
+    procurementBatchId: resolvedProcId || null,
+    inheritedTitle: (linkedDelivery && linkedDelivery.batchName) || (linkedProcurement && linkedProcurement.batchName) || ''
+  };
 }
 
 function assertStatusTransitionRules({ constructionStatus, usesExternalWorkers, paymentCommitmentFiles, completedAt, handoverConfirmed, issueReason }) {
@@ -167,14 +202,14 @@ function computeTotalConstructionCost(laborCost, allowanceExtraCosts) {
 }
 
 /**
- * Create a Step 4 Construction / Installation Task (strictly for Có LĐ items).
+ * Create a Step 4 Construction / Installation Task (Batch-First: workTitle + linked Có LĐ batch).
  * @param {unknown} input
- * @param {{ users?: Array<Record<string, any>>, partners?: Array<Record<string, any>>, locations?: Array<Record<string, any>>, allocations?: Array<Record<string, any>>, existingTasks?: Array<Record<string, any>> }} context
+ * @param {{ users?: Array<Record<string, any>>, partners?: Array<Record<string, any>>, locations?: Array<Record<string, any>>, allocations?: Array<Record<string, any>>, procurements?: Array<Record<string, any>>, deliveries?: Array<Record<string, any>>, existingTasks?: Array<Record<string, any>> }} context
  * @returns {Record<string, any>}
  */
 export function createConstructionTask(
   input,
-  { users = [], partners = [], locations = [], allocations = [], existingTasks = [] } = {}
+  { users = [], partners = [], locations = [], allocations = [], procurements = [], deliveries = [], existingTasks = [] } = {}
 ) {
   const data = requireObject(input, 'phiếu thi công');
   const projectId = requireNonEmptyString(data.projectId, 'Mã dự án');
@@ -200,7 +235,25 @@ export function createConstructionTask(
     ).id;
   }
 
-  const items = validateConstructionItems(data.items, projectId, allocations);
+  const items = validateOptionalConstructionItems(data.items, projectId, allocations);
+  const linked = resolveLinkedBatch({
+    deliveryBatchId: optionalString(data.deliveryBatchId, 'Mã lô giao nhận') || null,
+    procurementBatchId: optionalString(data.procurementBatchId, 'Mã lô nhập mua') || null,
+    projectId,
+    deliveries,
+    procurements
+  });
+
+  const explicitTitle = optionalString(data.workTitle, 'Tên hạng mục / lô thi công');
+  const workTitle = explicitTitle || linked.inheritedTitle || (items.length > 0 ? `Thi công ${code}` : '');
+  if (!workTitle) {
+    throw new DomainError(
+      ERROR_CODES.INVALID_INPUT,
+      400,
+      'Tên hạng mục / lô thi công (workTitle) không được để trống.'
+    );
+  }
+
   const usesExternalWorkers = Boolean(data.usesExternalWorkers);
   const externalWorkers = validateExternalWorkers(usesExternalWorkers, data.externalWorkers);
   const paymentCommitmentFiles = Array.isArray(data.paymentCommitmentFiles)
@@ -239,6 +292,9 @@ export function createConstructionTask(
     id,
     projectId,
     code,
+    deliveryBatchId: linked.deliveryBatchId,
+    procurementBatchId: linked.procurementBatchId,
+    workTitle,
     assigneeId: assignee.id,
     locationNodeId: locationNode.id,
     installerId,
@@ -285,10 +341,14 @@ export function addConstructionCommitmentFile(task, fileInput, { users = [], now
  * Update a Step 4 Construction Task and enforce the 3 statuses, NCTM commitment, and cost rollup.
  * @param {Record<string, any>} task
  * @param {unknown} patch
- * @param {{ users?: Array<Record<string, any>>, partners?: Array<Record<string, any>>, locations?: Array<Record<string, any>>, allocations?: Array<Record<string, any>> }} context
+ * @param {{ users?: Array<Record<string, any>>, partners?: Array<Record<string, any>>, locations?: Array<Record<string, any>>, allocations?: Array<Record<string, any>>, procurements?: Array<Record<string, any>>, deliveries?: Array<Record<string, any>> }} context
  * @returns {Record<string, any>}
  */
-export function updateConstructionTask(task, patch, { users = [], partners = [], locations = [], allocations = [] } = {}) {
+export function updateConstructionTask(
+  task,
+  patch,
+  { users = [], partners = [], locations = [], allocations = [], procurements = [], deliveries = [] } = {}
+) {
   const current = requireObject(task, 'phiếu thi công');
   const updates = requireObject(patch, 'cập nhật phiếu thi công');
 
@@ -308,8 +368,26 @@ export function updateConstructionTask(task, patch, { users = [], partners = [],
   }
 
   const items = updates.items !== undefined
-    ? validateConstructionItems(updates.items, current.projectId, allocations)
-    : current.items;
+    ? validateOptionalConstructionItems(updates.items, current.projectId, allocations)
+    : (current.items || []);
+
+  const linked = (updates.deliveryBatchId !== undefined || updates.procurementBatchId !== undefined)
+    ? resolveLinkedBatch({
+        deliveryBatchId: updates.deliveryBatchId !== undefined ? (optionalString(updates.deliveryBatchId, 'Mã lô giao nhận') || null) : current.deliveryBatchId,
+        procurementBatchId: updates.procurementBatchId !== undefined ? (optionalString(updates.procurementBatchId, 'Mã lô nhập mua') || null) : current.procurementBatchId,
+        projectId: current.projectId,
+        deliveries,
+        procurements
+      })
+    : {
+        deliveryBatchId: current.deliveryBatchId || null,
+        procurementBatchId: current.procurementBatchId || null,
+        inheritedTitle: ''
+      };
+
+  const workTitle = updates.workTitle !== undefined
+    ? requireNonEmptyString(updates.workTitle, 'Tên hạng mục / lô thi công')
+    : (current.workTitle || linked.inheritedTitle || `Thi công ${current.code}`);
 
   const usesExternalWorkers = updates.usesExternalWorkers !== undefined
     ? Boolean(updates.usesExternalWorkers)
@@ -355,6 +433,9 @@ export function updateConstructionTask(task, patch, { users = [], partners = [],
 
   return {
     ...current,
+    deliveryBatchId: linked.deliveryBatchId,
+    procurementBatchId: linked.procurementBatchId,
+    workTitle,
     assigneeId,
     locationNodeId,
     installerId,

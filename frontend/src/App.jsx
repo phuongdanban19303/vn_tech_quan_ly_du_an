@@ -2,12 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { createDataStore } from './services/dataStore.js';
 import Sidebar from './components/Layout/Sidebar.jsx';
 import Topbar from './components/Layout/Topbar.jsx';
+import FileViewerModal from './components/Common/FileViewerModal.jsx';
+import { FileViewerProvider } from './contexts/FileViewerContext.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import PortfolioReportPage from './pages/PortfolioReportPage.jsx';
 import FulfillmentPage from './pages/FulfillmentPage.jsx';
-import LocationsPage from './pages/LocationsPage.jsx';
 import AllocationsPage from './pages/AllocationsPage.jsx';
-import ProductsPage from './pages/ProductsPage.jsx';
+import LocationsPage from './pages/LocationsPage.jsx';
 import PartnersPage from './pages/PartnersPage.jsx';
 import UsersPage from './pages/UsersPage.jsx';
 import BiddingPage from './pages/BiddingPage.jsx';
@@ -23,6 +24,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [viewingFile, setViewingFile] = useState(null);
   const [showNewProject, setShowNewProject] = useState(false);
   const [newProjectForm, setNewProjectForm] = useState({
     code: '',
@@ -127,6 +129,7 @@ export default function App() {
   };
 
   return (
+    <FileViewerProvider onOpenFile={(fileMeta) => setViewingFile(fileMeta)}>
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
         projects={state.projects}
@@ -198,10 +201,15 @@ export default function App() {
               constructions={projectConstructions}
               acceptance={projectAcceptance}
               onCreateProcurement={(input) =>
-                runAction(() => store.addProcurement(activeProject.id, input), 'Đã tạo đợt nhập mua (Bước 1).')
+                runAction(() => store.addProcurement(activeProject.id, input), 'Đã tạo Lô nhập mua (Bước 1).')
               }
+              onBulkImportProcurements={(rows) => {
+                const res = store.bulkAddProcurements(activeProject.id, rows);
+                refresh();
+                notify(`Đã import ${res.added} lô nhập mua${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
+              }}
               onUpdateProcurement={(batchId, patch) =>
-                runAction(() => store.editProcurement(batchId, patch), 'Đã cập nhật đợt nhập mua.')
+                runAction(() => store.editProcurement(batchId, patch), 'Đã cập nhật Lô nhập mua.')
               }
               onAddProcurementFile={(batchId, docInput) =>
                 runAction(() => store.addProcurementFile(batchId, docInput), 'Đã tải chứng từ nhập mua.')
@@ -209,18 +217,25 @@ export default function App() {
               onCreateDelivery={(input) =>
                 runAction(() => store.addDelivery(activeProject.id, input), 'Đã tạo đợt giao nhận (Bước 2).')
               }
+              onBulkImportDeliveries={(rows) => {
+                const res = store.bulkAddDeliveries(activeProject.id, rows);
+                refresh();
+                notify(`Đã import ${res.added} đợt giao nhận${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
+              }}
               onUpdateDelivery={(batchId, patch) =>
                 runAction(() => store.editDelivery(batchId, patch), 'Đã cập nhật đợt giao nhận & đồng bộ Bước 3.')
               }
               onAddDeliveryFile={(batchId, fileInput) =>
                 runAction(() => store.addDeliveryFile(batchId, fileInput), 'Đã tải Biên bản giao nhận.')
               }
-              onUpdateClassification={(allocId, patch) =>
-                runAction(() => store.updateAllocationClassification(allocId, patch), 'Đã cập nhật phân loại Lắp đặt / Nguồn gốc.')
-              }
               onCreateConstruction={(input) =>
                 runAction(() => store.addConstruction(activeProject.id, input), 'Đã tạo phiếu thi công (Bước 4).')
               }
+              onBulkImportConstructions={(rows) => {
+                const res = store.bulkAddConstructions(activeProject.id, rows);
+                refresh();
+                notify(`Đã import ${res.added} phiếu thi công${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
+              }}
               onUpdateConstruction={(taskId, patch) =>
                 runAction(() => store.editConstruction(taskId, patch), 'Đã cập nhật phiếu thi công.')
               }
@@ -245,6 +260,26 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'allocations' && activeProject && (
+            <AllocationsPage
+              project={activeProject}
+              allocations={projectAllocations}
+              products={state.products}
+              deliveries={projectDeliveries}
+              locations={state.locations}
+              searchQuery={searchQuery}
+              onImportBom={(rows, options) =>
+                runAction(
+                  () => store.importProjectBom(activeProject.id, rows, options),
+                  `Đã nhập thành công ${rows.length} mặt hàng vào Bảng kê Dự án.`
+                )
+              }
+              onUpdateClassification={(aid, patch) =>
+                runAction(() => store.updateAllocationClassification(aid, patch), 'Đã cập nhật phân loại LĐ / Nguồn gốc.')
+              }
+            />
+          )}
+
           {activeTab === 'locations' && activeProject && (
             <LocationsPage
               project={activeProject}
@@ -259,46 +294,10 @@ export default function App() {
                 notify(`Đã thêm địa điểm "${res.name}".`);
                 return res;
               }}
-            />
-          )}
-
-          {activeTab === 'allocations' && activeProject && (
-            <AllocationsPage
-              project={activeProject}
-              allocations={projectAllocations}
-              products={state.products}
-              partners={state.partners}
-              locations={state.locations}
-              searchQuery={searchQuery}
-              onAddAllocation={(pid, input) => {
-                store.addAllocation(pid, input);
+              onBulkImportLocations={(rows) => {
+                const res = store.bulkAddLocations(activeProject.id, rows);
                 refresh();
-                notify('Đã gán sản phẩm vào dự án.');
-              }}
-              onEditAllocation={(aid, patch) => {
-                store.editAllocation(aid, patch);
-                refresh();
-              }}
-              onUpdateClassification={(aid, patch) =>
-                runAction(() => store.updateAllocationClassification(aid, patch), 'Đã cập nhật phân loại LĐ / Nguồn gốc.')
-              }
-            />
-          )}
-
-          {activeTab === 'products' && (
-            <ProductsPage
-              products={state.products}
-              partners={state.partners}
-              searchQuery={searchQuery}
-              onAddProduct={(input) => {
-                store.addProduct(input);
-                refresh();
-                notify('Đã thêm sản phẩm vào danh mục.');
-              }}
-              onEditProduct={(id, patch) => {
-                store.editProduct(id, patch);
-                refresh();
-                notify('Đã cập nhật sản phẩm.');
+                notify(`Đã import ${res.added} địa điểm vào cây${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
               }}
             />
           )}
@@ -311,6 +310,11 @@ export default function App() {
                 store.addPartner(input);
                 refresh();
                 notify('Đã thêm đối tác mới vào danh mục.');
+              }}
+              onBulkImportPartners={(rows) => {
+                const res = store.bulkAddPartners(rows);
+                refresh();
+                notify(`Đã import ${res.added} đối tác${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
               }}
               onEditPartner={(id, patch) => {
                 store.editPartner(id, patch);
@@ -333,6 +337,11 @@ export default function App() {
                 store.addUser(input);
                 refresh();
                 notify('Đã thêm nhân sự mới.');
+              }}
+              onBulkImportUsers={(rows) => {
+                const res = store.bulkAddUsers(rows);
+                refresh();
+                notify(`Đã import ${res.added} nhân sự${res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : ''}.`);
               }}
             />
           )}
@@ -483,6 +492,12 @@ export default function App() {
           </form>
         </div>
       )}
+      <FileViewerModal
+        file={viewingFile}
+        users={state.users}
+        onClose={() => setViewingFile(null)}
+      />
     </div>
+    </FileViewerProvider>
   );
 }

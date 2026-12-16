@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { FolderTree, Plus, Phone, ChevronRight, ChevronDown } from 'lucide-react';
+import { FolderTree, Plus, Phone, ChevronRight, ChevronDown, FileSpreadsheet } from 'lucide-react';
 import { LOCATION_LEVELS, getDescendantIds, getLocationPath, isLeafLocation } from '../domain/partners-locations.js';
+import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import { rollupEquipmentsByLocation } from '../domain/allocations.js';
-import { LOCATION_LEVEL_LABELS, formatVnd } from '../utils/formatters.js';
+import { LOCATION_LEVEL_LABELS } from '../utils/formatters.js';
 import LocationTreeSelect from '../components/Common/LocationTreeSelect.jsx';
+import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 
 export default function LocationsPage({
   project,
@@ -12,12 +14,14 @@ export default function LocationsPage({
   products,
   deliveries = [],
   constructions = [],
-  onAddLocation
+  onAddLocation,
+  onBulkImportLocations
 }) {
   const projectNodes = locations.filter((l) => l.projectId === project.id && l.active !== false);
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [collapsedIds, setCollapsedIds] = useState(() => new Set());
   const [showAddLoc, setShowAddLoc] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [formError, setFormError] = useState('');
 
   const [newLoc, setNewLoc] = useState({
@@ -171,17 +175,30 @@ export default function LocationsPage({
             <FolderTree className="w-4 h-4 text-blue-600" />
             <h2 className="text-sm font-bold text-slate-900">Cây Địa điểm Triển khai</h2>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setNewLoc((prev) => ({ ...prev, parentId: selectedNode ? selectedNode.id : '' }));
-              setShowAddLoc(true);
-            }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Thêm cấp
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onBulkImportLocations && (
+              <button
+                type="button"
+                onClick={() => setShowImport(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                title="Import cây địa điểm từ Excel / CSV"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Excel
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setNewLoc((prev) => ({ ...prev, parentId: selectedNode ? selectedNode.id : '' }));
+                setShowAddLoc(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Thêm cấp
+            </button>
+          </div>
         </div>
 
         {/* Project Root Node */}
@@ -302,19 +319,31 @@ export default function LocationsPage({
                   <th className="py-2 px-3 font-semibold">Ký mã hiệu</th>
                   <th className="py-2 px-3 font-semibold text-right">Số lượng</th>
                   <th className="py-2 px-3 font-semibold">ĐVT</th>
-                  <th className="py-2 px-3 font-semibold text-right">Thành tiền</th>
+                  <th className="py-2 px-3 font-semibold">Phân loại LĐ</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rolledData.items.map((item) => (
-                  <tr key={item.productId} className="hover:bg-slate-50">
-                    <td className="py-2 px-3 font-medium text-slate-900">{item.name}</td>
-                    <td className="py-2 px-3 font-mono text-slate-500">{item.sku}</td>
-                    <td className="py-2 px-3 text-right font-bold tabular-nums">{item.qty.toLocaleString('vi-VN')}</td>
-                    <td className="py-2 px-3">{item.unit}</td>
-                    <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatVnd(item.amount)}</td>
-                  </tr>
-                ))}
+                {rolledData.items.map((item) => {
+                  const alloc = allocations.find((a) => a.productId === item.productId);
+                  const needsInstall = alloc ? alloc.requiresInstallation !== false : true;
+                  return (
+                    <tr key={item.productId} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-medium text-slate-900">{item.name}</td>
+                      <td className="py-2 px-3 font-mono text-slate-500">{item.sku}</td>
+                      <td className="py-2 px-3 text-right font-bold tabular-nums">{item.qty.toLocaleString('vi-VN')}</td>
+                      <td className="py-2 px-3">{item.unit}</td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            needsInstall ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {needsInstall ? 'Có LĐ' : 'Không LĐ'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {rolledData.items.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-6 text-center text-slate-500">
@@ -405,6 +434,23 @@ export default function LocationsPage({
             </div>
           </form>
         </div>
+      )}
+      {onBulkImportLocations && (
+        <ExcelImportModal
+          open={showImport}
+          entityType={IMPORT_ENTITY_TYPES.LOCATION}
+          title="Import Cây Địa điểm Triển khai từ Excel / CSV"
+          subtitle="Hỗ trợ dựng tự động cây nhiều cấp (Xã → Trường → Phân hiệu → Điểm trường) theo cột Mã cấp cha."
+          templateFilePrefix={`cay-dia-diem-${project.code}`}
+          previewColumns={[
+            { key: 'code', label: 'Mã điểm' },
+            { key: 'name', label: 'Tên địa điểm' },
+            { key: 'levelType', label: 'Cấp', render: (r) => LOCATION_LEVEL_LABELS[r.levelType] || r.levelType },
+            { key: 'parentCode', label: 'Mã cấp cha', render: (r) => r.parentCode || 'Cấp gốc' }
+          ]}
+          onConfirmImport={(rows) => onBulkImportLocations(rows)}
+          onClose={() => setShowImport(false)}
+        />
       )}
     </div>
   );

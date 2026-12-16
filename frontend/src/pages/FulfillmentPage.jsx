@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ShoppingCart, Truck, GitFork, Wrench, FileCheck2 } from 'lucide-react';
 import { formatVnd } from '../utils/formatters.js';
+import { evaluateBatchClassificationGate } from '../domain/fulfillment-delivery.js';
 import Step1ProcurementPanel from '../components/Fulfillment/Step1ProcurementPanel.jsx';
 import Step2DeliveryPanel from '../components/Fulfillment/Step2DeliveryPanel.jsx';
 import Step3ClassificationPanel from '../components/Fulfillment/Step3ClassificationPanel.jsx';
@@ -9,8 +10,8 @@ import Step5AcceptancePanel from '../components/Fulfillment/Step5AcceptancePanel
 
 export default function FulfillmentPage({
   project,
-  allocations,
-  products,
+  allocations = [],
+  products = [],
   partners,
   locations,
   users,
@@ -19,13 +20,15 @@ export default function FulfillmentPage({
   constructions,
   acceptance,
   onCreateProcurement,
+  onBulkImportProcurements,
   onUpdateProcurement,
   onAddProcurementFile,
   onCreateDelivery,
+  onBulkImportDeliveries,
   onUpdateDelivery,
   onAddDeliveryFile,
-  onUpdateClassification,
   onCreateConstruction,
+  onBulkImportConstructions,
   onUpdateConstruction,
   onAddCommitmentFile,
   onUpdateAcceptanceMeta,
@@ -36,12 +39,11 @@ export default function FulfillmentPage({
 }) {
   const [activeStep, setActiveStep] = useState(1);
 
+  const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
   const totalDeliveryCost = deliveries.reduce((s, d) => s + (d.totalDeliveryCost || 0), 0);
   const totalConstructionCost = constructions.reduce((s, c) => s + (c.totalConstructionCost || 0), 0);
   const receivedProcs = procurements.filter((p) => p.status === 'received').length;
   const deliveredBatches = deliveries.filter((d) => d.status === 'delivered').length;
-  const installAllocs = allocations.filter((a) => a.requiresInstallation !== false).length;
-  const nonInstallAllocs = allocations.length - installAllocs;
   const doneConstructions = constructions.filter((c) => c.constructionStatus === 'da_xong' && c.handoverConfirmed).length;
   const approvedAccDocs = (acceptance?.documents || []).filter((d) => d.isRequired && d.approvalStatus === 'da_duoc_duyet').length;
   const totalReqAccDocs = (acceptance?.documents || []).filter((d) => d.isRequired).length;
@@ -50,7 +52,7 @@ export default function FulfillmentPage({
     {
       num: 1,
       title: 'B1. Nhập mua',
-      sub: `${receivedProcs}/${procurements.length} đợt nhập`,
+      sub: `${receivedProcs}/${procurements.length} lô nhập`,
       icon: ShoppingCart
     },
     {
@@ -62,7 +64,7 @@ export default function FulfillmentPage({
     {
       num: 3,
       title: 'B3. Phân loại LĐ',
-      sub: `${installAllocs} Có LĐ · ${nonInstallAllocs} Không LĐ`,
+      sub: `${batchGate.installBatches.length} Có LĐ · ${batchGate.nonInstallBatches.length} Không LĐ`,
       icon: GitFork
     },
     {
@@ -84,9 +86,9 @@ export default function FulfillmentPage({
       {/* Top KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Đợt nhập mua (B1)</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Lô nhập mua (B1)</div>
           <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-            {receivedProcs}/{procurements.length} <span className="text-xs font-normal text-slate-500">đã nhập đủ CT</span>
+            {receivedProcs}/{procurements.length} <span className="text-xs font-normal text-slate-500">lô đã đủ chứng từ</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
@@ -143,6 +145,7 @@ export default function FulfillmentPage({
           partners={partners}
           users={users}
           onCreateProcurement={onCreateProcurement}
+          onBulkImportProcurements={onBulkImportProcurements}
           onUpdateProcurement={onUpdateProcurement}
           onAddProcurementFile={onAddProcurementFile}
         />
@@ -151,12 +154,14 @@ export default function FulfillmentPage({
       {activeStep === 2 && (
         <Step2DeliveryPanel
           project={project}
+          procurements={procurements}
           deliveries={deliveries}
           allocations={allocations}
           products={products}
           locations={locations}
           users={users}
           onCreateDelivery={onCreateDelivery}
+          onBulkImportDeliveries={onBulkImportDeliveries}
           onUpdateDelivery={onUpdateDelivery}
           onAddDeliveryFile={onAddDeliveryFile}
         />
@@ -164,9 +169,13 @@ export default function FulfillmentPage({
 
       {activeStep === 3 && (
         <Step3ClassificationPanel
+          batchGate={batchGate}
+          procurements={procurements}
+          deliveries={deliveries}
           allocations={allocations}
           products={products}
-          onUpdateClassification={onUpdateClassification}
+          onUpdateProcurement={onUpdateProcurement}
+          onUpdateDelivery={onUpdateDelivery}
           onGoToStep4={() => setActiveStep(4)}
         />
       )}
@@ -175,12 +184,13 @@ export default function FulfillmentPage({
         <Step4ConstructionPanel
           project={project}
           constructions={constructions}
-          allocations={allocations}
-          products={products}
+          procurements={procurements}
+          deliveries={deliveries}
           partners={partners}
           locations={locations}
           users={users}
           onCreateConstruction={onCreateConstruction}
+          onBulkImportConstructions={onBulkImportConstructions}
           onUpdateConstruction={onUpdateConstruction}
           onAddCommitmentFile={onAddCommitmentFile}
         />
@@ -191,8 +201,9 @@ export default function FulfillmentPage({
           dossier={acceptance}
           users={users}
           procurements={procurements}
+          deliveries={deliveries}
           constructions={constructions}
-          allocations={allocations}
+          batchGate={batchGate}
           onUpdateMeta={onUpdateAcceptanceMeta}
           onAddDoc={onAddAcceptanceDoc}
           onUploadFile={onUploadAcceptanceFile}

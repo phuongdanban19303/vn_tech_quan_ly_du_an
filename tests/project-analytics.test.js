@@ -268,3 +268,64 @@ test('T6: buildPortfolioReport tổng hợp toàn công ty, bảng Project Healt
   assert.equal(portfolio.twoPhaseProgress.preProject.hasLinkedBid, true);
   assert.ok(portfolio.twoPhaseProgress.preProject.pending > 0); // bid-2 chưa xong B3/B4
 });
+
+test('SPEC-005 F5: goodsFunnel chế độ BATCH đếm chuẩn số Lô hàng (Không LĐ xong ngay vs Có LĐ chờ lắp / thi công / lỗi) và cảnh báo kho tạm %', () => {
+  const batchOnlyState = {
+    users: [{ id: 'u1', fullName: 'Minh', active: true }],
+    projects: [{ id: 'p-batch', code: 'YB05', name: 'Dự án theo Lô', leaderId: 'u1', totalBudget: 1000000000, externalCostBudget: 50000000, status: 'active' }],
+    bidPackages: [],
+    allocations: [],
+    procurements: [
+      { id: 'pb-1', projectId: 'p-batch', code: 'NM-01', batchName: 'Lô Chăn màn', originScope: 'DOMESTIC_VN', requiresInstallation: false, assigneeId: 'u1', status: 'received' },
+      { id: 'pb-2', projectId: 'p-batch', code: 'NM-02', batchName: 'Lô TV 65 inch', originScope: 'IMPORTED', requiresInstallation: true, assigneeId: 'u1', status: 'received' },
+      { id: 'pb-3', projectId: 'p-batch', code: 'NM-03', batchName: 'Lô Điều hòa', originScope: 'IMPORTED', requiresInstallation: true, assigneeId: 'u1', status: 'ordered' }
+    ],
+    deliveries: [
+      { id: 'db-1', projectId: 'p-batch', code: 'GN-01', procurementBatchId: 'pb-1', batchName: 'Lô Chăn màn', requiresInstallation: false, siteReceivedPercent: 50, offsiteStoredPercent: 50, offsiteWarehouseNote: 'Kho Ba Vì', assigneeId: 'u1', shippingCost: 2000000, extraCosts: [], handoverReceiptFiles: [{ id: 'f1' }], status: 'delivered' },
+      { id: 'db-2', projectId: 'p-batch', code: 'GN-02', procurementBatchId: 'pb-2', batchName: 'Lô TV 65 inch', requiresInstallation: true, siteReceivedPercent: 100, offsiteStoredPercent: 0, assigneeId: 'u1', shippingCost: 1000000, extraCosts: [], handoverReceiptFiles: [{ id: 'f2' }], status: 'delivered' }
+    ],
+    constructions: [
+      { id: 'cb-1', projectId: 'p-batch', code: 'TC-01', deliveryBatchId: 'db-2', procurementBatchId: 'pb-2', workTitle: 'Lắp đặt Lô TV 65 inch', assigneeId: 'u1', constructionStatus: 'da_xong', handoverConfirmed: true, laborCost: 5000000, allowanceExtraCosts: [] }
+    ],
+    acceptances: []
+  };
+
+  const report = buildProjectOverviewReport(batchOnlyState, 'p-batch', { now: NOW });
+  assert.equal(report.goodsFunnel.unitMode, 'BATCH');
+  assert.equal(report.goodsFunnel.totalBatches, 3);
+  assert.equal(report.goodsFunnel.purchasedBatches, 2);
+  assert.equal(report.goodsFunnel.deliveredBatches, 2);
+  assert.equal(report.goodsFunnel.offsiteStoredBatches, 1);
+  assert.equal(report.goodsFunnel.nonInstallTotalBatches, 1);
+  assert.equal(report.goodsFunnel.nonInstallDoneBatches, 1);
+  assert.equal(report.goodsFunnel.installTotalBatches, 2);
+  assert.equal(report.goodsFunnel.installDoneBatches, 1);
+  assert.ok(report.riskAlerts.some((a) => a.id === 'risk-b2-offsite-db-1'));
+});
+
+test('SPEC-006 F4: buildProjectOverviewReport trả về exceptionItems chỉ gồm mặt hàng gửi kho tạm, chưa giao đủ hoặc lỗi lắp đặt', () => {
+  const base = buildFixtureState();
+  base.products = [
+    { id: 'p1', sku: 'CM-01', name: 'Chăn màn học sinh', unit: 'Bộ' },
+    { id: 'p2', sku: 'TV-65', name: 'Smart TV 65 inch', unit: 'Chiếc' },
+    { id: 'p3', sku: 'AC-18', name: 'Điều hòa 18000BTU', unit: 'Bộ' }
+  ];
+  // Thêm 1 mặt hàng đã giao đủ và không có bất thường -> phải bị lọc ra khỏi exceptionItems
+  base.allocations.push({
+    id: 'al-ok',
+    projectId: 'proj-1',
+    productId: 'p2',
+    totalQty: 5,
+    receivedQty: 5,
+    installedQty: 5,
+    requiresInstallation: true,
+    fulfillmentStatus: 'completed'
+  });
+
+  const report = buildProjectOverviewReport(base, 'proj-1', { now: NOW });
+  assert.ok(Array.isArray(report.exceptionItems));
+  // al-ac (installation_failed) + al-cm (offsiteStoredQty = 50) nằm trong exceptionItems; al-ok KHÔNG nằm trong exceptionItems
+  assert.equal(report.exceptionItems.some((item) => item.allocationId === 'al-ac' && item.issueType === 'INSTALL_FAILED'), true);
+  assert.equal(report.exceptionItems.some((item) => item.allocationId === 'al-cm' && item.issueType === 'OFFSITE_WAREHOUSE' && item.offsiteStoredQty === 50), true);
+  assert.equal(report.exceptionItems.some((item) => item.allocationId === 'al-ok'), false);
+});

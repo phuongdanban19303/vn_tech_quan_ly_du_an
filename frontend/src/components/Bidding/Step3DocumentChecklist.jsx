@@ -1,14 +1,15 @@
 import React, { useRef, useState } from 'react';
-import { Upload, CheckCircle2, AlertCircle, Trash2, Plus, History, Lock, Unlock } from 'lucide-react';
+import { Upload, CheckCircle2, AlertCircle, Trash2, Plus, History, Lock, Unlock, Eye } from 'lucide-react';
 import {
   DOC_DEADLINE_STATUS_LABELS,
   DOC_REVIEW_STATUS_LABELS,
-  buildFilePayloadFromInput,
   formatDurationDaysHours,
   formatVnDateTime,
   fromDatetimeLocalVn,
   toDatetimeLocalVn
 } from '../../utils/biddingFormatters.js';
+import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 
 export default function Step3DocumentChecklist({
   step3,
@@ -21,6 +22,7 @@ export default function Step3DocumentChecklist({
   onUnlockDoc,
   onAddCustomDoc
 }) {
+  const { openFileViewer } = useFileViewer();
   const [uploadTargetId, setUploadTargetId] = useState(null);
   const [expandedDocId, setExpandedDocId] = useState(null);
   const [showAddCustom, setShowAddCustom] = useState(false);
@@ -35,13 +37,14 @@ export default function Step3DocumentChecklist({
     fileInputRef.current?.click();
   };
 
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !uploadTargetId) return;
     const doc = step3.requiredDocuments.find((d) => d.id === uploadTargetId);
     const uploaderId = doc?.ownerId || step3.assigneeId;
     const note = doc?.files?.length > 0 ? 'Bản chỉnh sửa cập nhật trong quá trình rà soát' : 'Bản nộp lần đầu';
-    onUploadDocFile(uploadTargetId, buildFilePayloadFromInput(file, uploaderId, note));
+    const payload = await prepareUploadedFilePayload(file, { uploadedBy: uploaderId, note });
+    onUploadDocFile(uploadTargetId, payload);
     e.target.value = '';
     setUploadTargetId(null);
   };
@@ -217,9 +220,21 @@ export default function Step3DocumentChecklist({
                         {reviewMeta.label}
                       </span>
                       <div className="text-[11px] text-slate-600">
-                        {doc.files.length > 0
-                          ? `${doc.files.length} phiên bản (mới nhất: v${doc.files[doc.files.length - 1].version})`
-                          : '0 file'}
+                        {doc.files.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => openFileViewer(doc.files[doc.files.length - 1])}
+                            className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 hover:underline font-medium cursor-pointer"
+                            title="Bấm để xem bản mới nhất"
+                          >
+                            <Eye className="w-3 h-3 shrink-0" />
+                            <span>
+                              {doc.files.length} phiên bản (xem v{doc.files[doc.files.length - 1].version})
+                            </span>
+                          </button>
+                        ) : (
+                          '0 file'
+                        )}
                       </div>
                     </td>
 
@@ -296,11 +311,17 @@ export default function Step3DocumentChecklist({
                         <div className="space-y-1.5">
                           {doc.files.map((f) => (
                             <div key={f.id} className="flex items-center justify-between bg-white rounded border border-slate-200 px-3 py-1.5 text-xs">
-                              <div>
-                                <span className="font-semibold text-blue-700 mr-2">v{f.version}</span>
-                                <span className="font-medium text-slate-800">{f.fileName}</span>
-                                {f.note && <span className="text-slate-500 ml-2">— {f.note}</span>}
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openFileViewer(f)}
+                                className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
+                                title="Bấm để xem phiên bản này"
+                              >
+                                <span className="font-semibold text-blue-700">v{f.version}</span>
+                                <span className="font-medium text-slate-800 hover:underline">{f.fileName}</span>
+                                <Eye className="w-3 h-3 text-blue-600 opacity-70" />
+                                {f.note && <span className="text-slate-500">— {f.note}</span>}
+                              </button>
                               <div className="flex items-center gap-3">
                                 <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
                                 {!isApproved && (

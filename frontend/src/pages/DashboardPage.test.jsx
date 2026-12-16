@@ -21,9 +21,10 @@ describe('T10: DashboardPage — Tổng quan Dự án với 4 biểu đồ tươ
     expect(screen.getByText(/Giai đoạn 1: Tiền dự án & Đấu thầu/i)).toBeInTheDocument();
     expect(screen.getByText(/Giai đoạn 2: Mua hàng, Giao nhận, Thi công & Bàn giao/i)).toBeInTheDocument();
 
-    // Phễu hàng hóa & Cảnh báo điểm nghẽn
-    expect(screen.getByText(/Phễu Vòng đời Hàng hóa/i)).toBeInTheDocument();
+    // Phễu Lô hàng, Cảnh báo điểm nghẽn & Mặt hàng cần theo dõi tiến độ
+    expect(screen.getByText(/Phễu Vòng đời Lô hàng/i)).toBeInTheDocument();
     expect(screen.getByText(/Cảnh báo Điểm nghẽn/i)).toBeInTheDocument();
+    expect(screen.getByText(/Mặt hàng cần theo dõi tiến độ/i)).toBeInTheDocument();
 
     // Click Drill-down vào 1 nhân sự trong Biểu đồ Cột
     const personButtons = screen.getAllByRole('button', { name: /Nguyễn Văn Minh/i });

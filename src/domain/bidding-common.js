@@ -223,6 +223,8 @@ export function validateDocumentAttachment(
     uploadedAt,
     uploadedBy,
     note: optionalString(data.note, 'Ghi chú file'),
-    storageRef: optionalString(data.storageRef, 'Đường dẫn lưu trữ')
+    storageRef: optionalString(data.storageRef, 'Đường dẫn lưu trữ'),
+    dataUrl: typeof data.dataUrl === 'string' ? data.dataUrl : '',
+    blobKey: typeof data.blobKey === 'string' ? data.blobKey : ''
   };
 }

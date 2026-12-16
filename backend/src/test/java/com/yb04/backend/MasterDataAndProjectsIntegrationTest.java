@@ -110,5 +110,13 @@ class MasterDataAndProjectsIntegrationTest {
         mockMvc.perform(get("/api/projects/proj-md-1/allocations"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1));
+
+        // 7. SPEC-006 F5: Bulk import BOM rows (progress-only, no pricing needed)
+        mockMvc.perform(post("/api/projects/proj-md-1/allocations/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"append\",\"rows\":[{\"name\":\"Chăn bông bán trú\",\"sku\":\"CM-IMP-01\",\"unit\":\"Bộ\",\"qty\":40,\"originType\":\"DOMESTIC_VN\",\"requiresInstallation\":false,\"locationNodeId\":\"loc-leaf\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.importedCount").value(1))
+                .andExpect(jsonPath("$.totalCount").value(2));
     }
 }

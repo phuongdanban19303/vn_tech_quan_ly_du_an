@@ -8,6 +8,7 @@ import com.yb04.backend.entity.BidPackageEntity;
 import com.yb04.backend.entity.ConstructionTaskEntity;
 import com.yb04.backend.entity.DeliveryBatchEntity;
 import com.yb04.backend.entity.ProcurementBatchEntity;
+import com.yb04.backend.entity.ProductEntity;
 import com.yb04.backend.entity.ProjectAllocationEntity;
 import com.yb04.backend.entity.ProjectEntity;
 import com.yb04.backend.entity.UserEntity;
@@ -17,6 +18,7 @@ import com.yb04.backend.repository.BidPackageRepository;
 import com.yb04.backend.repository.ConstructionTaskRepository;
 import com.yb04.backend.repository.DeliveryBatchRepository;
 import com.yb04.backend.repository.ProcurementBatchRepository;
+import com.yb04.backend.repository.ProductRepository;
 import com.yb04.backend.repository.ProjectAllocationRepository;
 import com.yb04.backend.repository.ProjectRepository;
 import com.yb04.backend.repository.UserRepository;
@@ -43,6 +45,7 @@ public class ReportsService {
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
     private final BidPackageRepository bidPackageRepository;
+    private final ProductRepository productRepository;
     private final ProjectAllocationRepository allocationRepository;
     private final ProcurementBatchRepository procurementRepository;
     private final DeliveryBatchRepository deliveryRepository;
@@ -54,6 +57,7 @@ public class ReportsService {
             ProjectRepository projectRepository,
             UserRepository userRepository,
             BidPackageRepository bidPackageRepository,
+            ProductRepository productRepository,
             ProjectAllocationRepository allocationRepository,
             ProcurementBatchRepository procurementRepository,
             DeliveryBatchRepository deliveryRepository,
@@ -64,6 +68,7 @@ public class ReportsService {
         this.projectRepository = projectRepository;
         this.userRepository = userRepository;
         this.bidPackageRepository = bidPackageRepository;
+        this.productRepository = productRepository;
         this.allocationRepository = allocationRepository;
         this.procurementRepository = procurementRepository;
         this.deliveryRepository = deliveryRepository;
@@ -108,8 +113,9 @@ public class ReportsService {
         result.put("personnelProgress", buildPersonnelProgress(tasks, userMap));
         result.put("twoPhaseProgress", buildTwoPhaseProgress(linkedBids, allocations, procurements, deliveries, constructions, acceptances));
         result.put("externalCosts", buildExternalCosts(List.of(project), deliveries, constructions));
-        result.put("goodsFunnel", buildGoodsFunnel(allocations, procurements, deliveries));
+        result.put("goodsFunnel", buildGoodsFunnel(allocations, procurements, deliveries, constructions));
         result.put("riskAlerts", buildRiskAlerts(List.of(project), procurements, deliveries, constructions, acceptances, now));
+        result.put("exceptionItems", buildExceptionItems(allocations, productRepository.findAll(), deliveries));
         return result;
     }
 
@@ -233,7 +239,7 @@ public class ReportsService {
         result.put("personnelProgress", buildPersonnelProgress(allTasks, userMap));
         result.put("twoPhaseProgress", buildTwoPhaseProgress(scopedBids, scopedAllocs, scopedProcs, scopedDels, scopedCons, scopedAccs));
         result.put("externalCosts", externalCosts);
-        result.put("goodsFunnel", buildGoodsFunnel(scopedAllocs, scopedProcs, scopedDels));
+        result.put("goodsFunnel", buildGoodsFunnel(scopedAllocs, scopedProcs, scopedDels, scopedCons));
         result.put("riskAlerts", riskAlerts);
         result.put("projectHealthMatrix", healthMatrix);
         result.put("businessFunnel", businessFunnel);
@@ -357,9 +363,12 @@ public class ReportsService {
             if (proj == null || p.getAssigneeId() == null) continue;
             boolean done = "received".equals(p.getStatus());
             int pct = done ? 100 : ("in_transit".equals(p.getStatus()) ? 60 : 25);
+            String title = (p.getBatchName() != null && !p.getBatchName().isBlank())
+                    ? p.getCode() + " · " + p.getBatchName()
+                    : "Nhập mua " + p.getCode();
             tasks.add(new TaskRecord(
                     "exec-proc-" + p.getId(), p.getAssigneeId(), proj.getId(), proj.getName(),
-                    "EXECUTION", "Triển khai · B1 Nhập mua", "Nhập mua " + p.getCode(),
+                    "EXECUTION", "Triển khai · B1 Nhập mua", title,
                     pct, p.getStatus(), p.getSupplierPromisedAt(), done, !done && isDatePast(p.getSupplierPromisedAt(), now)
             ));
         }
@@ -369,9 +378,12 @@ public class ReportsService {
             if (proj == null || d.getAssigneeId() == null) continue;
             boolean done = "delivered".equals(d.getStatus());
             int pct = done ? 100 : ("in_delivery".equals(d.getStatus()) ? 60 : 20);
+            String title = (d.getBatchName() != null && !d.getBatchName().isBlank())
+                    ? d.getCode() + " · " + d.getBatchName()
+                    : "Giao nhận " + d.getCode();
             tasks.add(new TaskRecord(
                     "exec-del-" + d.getId(), d.getAssigneeId(), proj.getId(), proj.getName(),
-                    "EXECUTION", "Triển khai · B2 Giao nhận", "Giao nhận " + d.getCode(),
+                    "EXECUTION", "Triển khai · B2 Giao nhận", title,
                     pct, d.getStatus(), d.getPlannedDeliveryAt(), done, !done && isDatePast(d.getPlannedDeliveryAt(), now)
             ));
         }
@@ -381,9 +393,12 @@ public class ReportsService {
             if (proj == null || c.getAssigneeId() == null) continue;
             boolean done = "da_xong".equals(c.getConstructionStatus()) && Boolean.TRUE.equals(c.getHandoverConfirmed());
             int pct = done ? 100 : ("dang_nhan_lam".equals(c.getConstructionStatus()) ? 50 : 0);
+            String title = (c.getWorkTitle() != null && !c.getWorkTitle().isBlank())
+                    ? c.getCode() + " · " + c.getWorkTitle()
+                    : "Thi công " + c.getCode();
             tasks.add(new TaskRecord(
                     "exec-con-" + c.getId(), c.getAssigneeId(), proj.getId(), proj.getName(),
-                    "EXECUTION", "Triển khai · B4 Thi công", "Thi công " + c.getCode(),
+                    "EXECUTION", "Triển khai · B4 Thi công", title,
                     pct, c.getConstructionStatus(), c.getPromisedHandoverAt(), done, !done && isDatePast(c.getPromisedHandoverAt(), now)
             ));
         }
@@ -639,8 +654,65 @@ public class ReportsService {
     private Map<String, Object> buildGoodsFunnel(
             List<ProjectAllocationEntity> allocs,
             List<ProcurementBatchEntity> procs,
-            List<DeliveryBatchEntity> dels
+            List<DeliveryBatchEntity> dels,
+            List<ConstructionTaskEntity> cons
     ) {
+        int totalBatches = 0, purchasedBatches = 0, deliveredBatches = 0, offsiteBatches = 0;
+        int nonTotalBatches = 0, nonDoneBatches = 0;
+        int insTotalBatches = 0, insWaitBatches = 0, insProgBatches = 0, insDoneBatches = 0, insFailBatches = 0;
+
+        Set<String> usedDelIds = new java.util.HashSet<>();
+        for (ProcurementBatchEntity p : procs) {
+            totalBatches++;
+            if ("received".equals(p.getStatus())) purchasedBatches++;
+            List<DeliveryBatchEntity> linkedDels = dels.stream().filter(d -> p.getId().equals(d.getProcurementBatchId())).toList();
+            linkedDels.forEach(d -> usedDelIds.add(d.getId()));
+            boolean delivered = linkedDels.stream().anyMatch(d -> "delivered".equals(d.getStatus()));
+            if (delivered) deliveredBatches++;
+            boolean hasOffsite = linkedDels.stream().anyMatch(d -> (d.getOffsiteStoredPercent() != null && d.getOffsiteStoredPercent() > 0)
+                    || d.getItems().stream().anyMatch(it -> asInt(it.get("offsiteStoredQty")) > 0));
+            if (hasOffsite) offsiteBatches++;
+
+            if (Boolean.FALSE.equals(p.getRequiresInstallation())) {
+                nonTotalBatches++;
+                if (delivered) nonDoneBatches++;
+            } else {
+                insTotalBatches++;
+                if (delivered) {
+                    Set<String> delIds = linkedDels.stream().map(DeliveryBatchEntity::getId).collect(Collectors.toSet());
+                    List<ConstructionTaskEntity> relCons = cons.stream()
+                            .filter(c -> p.getId().equals(c.getProcurementBatchId()) || (c.getDeliveryBatchId() != null && delIds.contains(c.getDeliveryBatchId())))
+                            .toList();
+                    if (relCons.stream().anyMatch(c -> "khong_lam_duoc".equals(c.getConstructionStatus()))) insFailBatches++;
+                    else if (!relCons.isEmpty() && relCons.stream().allMatch(c -> "da_xong".equals(c.getConstructionStatus()) && Boolean.TRUE.equals(c.getHandoverConfirmed()))) insDoneBatches++;
+                    else if (!relCons.isEmpty()) insProgBatches++;
+                    else insWaitBatches++;
+                }
+            }
+        }
+        for (DeliveryBatchEntity d : dels) {
+            if (usedDelIds.contains(d.getId())) continue;
+            totalBatches++;
+            boolean delivered = "delivered".equals(d.getStatus());
+            if (delivered) deliveredBatches++;
+            boolean hasOffsite = (d.getOffsiteStoredPercent() != null && d.getOffsiteStoredPercent() > 0)
+                    || d.getItems().stream().anyMatch(it -> asInt(it.get("offsiteStoredQty")) > 0);
+            if (hasOffsite) offsiteBatches++;
+            if (Boolean.FALSE.equals(d.getRequiresInstallation())) {
+                nonTotalBatches++;
+                if (delivered) nonDoneBatches++;
+            } else {
+                insTotalBatches++;
+                if (delivered) {
+                    List<ConstructionTaskEntity> relCons = cons.stream().filter(c -> d.getId().equals(c.getDeliveryBatchId())).toList();
+                    if (relCons.stream().anyMatch(c -> "khong_lam_duoc".equals(c.getConstructionStatus()))) insFailBatches++;
+                    else if (!relCons.isEmpty() && relCons.stream().allMatch(c -> "da_xong".equals(c.getConstructionStatus()) && Boolean.TRUE.equals(c.getHandoverConfirmed()))) insDoneBatches++;
+                    else if (!relCons.isEmpty()) insProgBatches++;
+                    else insWaitBatches++;
+                }
+            }
+        }
+
         Map<String, Integer> purchasedMap = new HashMap<>();
         for (ProcurementBatchEntity p : procs) {
             if (!"received".equals(p.getStatus())) continue;
@@ -676,6 +748,18 @@ public class ReportsService {
         }
 
         Map<String, Object> funnel = new LinkedHashMap<>();
+        funnel.put("unitMode", "BATCH");
+        funnel.put("totalBatches", totalBatches);
+        funnel.put("purchasedBatches", purchasedBatches);
+        funnel.put("deliveredBatches", deliveredBatches);
+        funnel.put("offsiteStoredBatches", offsiteBatches);
+        funnel.put("nonInstallTotalBatches", nonTotalBatches);
+        funnel.put("nonInstallDoneBatches", nonDoneBatches);
+        funnel.put("installTotalBatches", insTotalBatches);
+        funnel.put("installWaitingBatches", insWaitBatches);
+        funnel.put("installInProgressBatches", insProgBatches);
+        funnel.put("installDoneBatches", insDoneBatches);
+        funnel.put("installFailedBatches", insFailBatches);
         funnel.put("totalQty", total);
         funnel.put("purchasedQty", purchased);
         funnel.put("siteReceivedQty", siteReceived);
@@ -712,11 +796,18 @@ public class ReportsService {
         for (DeliveryBatchEntity d : dels) {
             ProjectEntity proj = projMap.get(d.getProjectId());
             if (proj == null) continue;
+            int offsitePct = d.getOffsiteStoredPercent() != null ? d.getOffsiteStoredPercent() : 0;
             int offsite = d.getItems().stream().mapToInt(it -> asInt(it.get("offsiteStoredQty"))).sum();
-            if (offsite > 0) {
+            if (offsitePct > 0 || offsite > 0) {
+                String label = offsitePct > 0
+                        ? offsitePct + "% lô " + (d.getBatchName().isBlank() ? d.getCode() : d.getBatchName())
+                        : offsite + " đơn vị (" + d.getCode() + ")";
+                String detail = !d.getOffsiteWarehouseNote().isBlank()
+                        ? d.getOffsiteWarehouseNote()
+                        : (d.getIncidentNote().isBlank() ? "Cần điều chuyển hàng gửi kho tạm." : d.getIncidentNote());
                 alerts.add(risk("risk-b2-off-" + d.getId(), "medium", "B2", proj,
-                        "Phát sinh gửi kho tạm " + offsite + " đơn vị (" + d.getCode() + ")",
-                        d.getIncidentNote().isBlank() ? "Cần điều chuyển hàng gửi kho tạm." : d.getIncidentNote()));
+                        "Phát sinh gửi kho tạm " + label,
+                        detail));
             }
         }
         for (ConstructionTaskEntity c : cons) {
@@ -751,6 +842,81 @@ public class ReportsService {
         }
         alerts.sort(Comparator.comparingInt(a -> "high".equals(a.get("severity")) ? 0 : 1));
         return alerts;
+    }
+
+    private List<Map<String, Object>> buildExceptionItems(
+            List<ProjectAllocationEntity> allocs,
+            List<ProductEntity> products,
+            List<DeliveryBatchEntity> deliveries
+    ) {
+        Map<String, ProductEntity> prodMap = products.stream()
+                .collect(Collectors.toMap(ProductEntity::getId, p -> p, (a, b) -> a));
+        Map<String, Integer> offsiteQtyMap = new HashMap<>();
+        Map<String, String> offsiteNoteMap = new HashMap<>();
+
+        for (DeliveryBatchEntity d : deliveries) {
+            for (Map<String, Object> item : d.getItems()) {
+                String aId = asString(item.get("allocationId"));
+                int offQty = asInt(item.get("offsiteStoredQty"));
+                if (aId == null || offQty <= 0) continue;
+                offsiteQtyMap.merge(aId, offQty, Integer::sum);
+                if (!offsiteNoteMap.containsKey(aId)) {
+                    String itemNote = asString(item.get("offsiteWarehouseNote"));
+                    String fallback = !d.getOffsiteWarehouseNote().isBlank() ? d.getOffsiteWarehouseNote() : d.getIncidentNote();
+                    offsiteNoteMap.put(aId, (itemNote != null && !itemNote.isBlank()) ? itemNote : fallback);
+                }
+            }
+        }
+
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (ProjectAllocationEntity a : allocs) {
+            int totalQty = a.getTotalQty() != null ? a.getTotalQty() : 0;
+            int receivedQty = a.getReceivedQty() != null ? a.getReceivedQty() : 0;
+            int offQty = offsiteQtyMap.getOrDefault(a.getId(), 0);
+            String st = a.getFulfillmentStatus();
+            boolean isFailed = "installation_failed".equals(st);
+            boolean isDone = "completed".equals(st) || "accepted".equals(st);
+
+            String issueType = null;
+            String issueLabel = "";
+            int priority = 3;
+            if (isFailed) {
+                issueType = "INSTALL_FAILED";
+                issueLabel = "Vướng mắc lắp đặt (B4)";
+                priority = 0;
+            } else if (offQty > 0) {
+                issueType = "OFFSITE_WAREHOUSE";
+                issueLabel = "Đang gửi kho tạm " + offQty + "/" + totalQty;
+                priority = 1;
+            } else if (!isDone && receivedQty < totalQty) {
+                issueType = "SHORT_DELIVERY";
+                issueLabel = "Chưa giao đủ (" + receivedQty + "/" + totalQty + ")";
+                priority = 2;
+            }
+            if (issueType == null) continue;
+
+            ProductEntity p = prodMap.get(a.getProductId());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("allocationId", a.getId());
+            row.put("productId", a.getProductId());
+            row.put("productName", p != null ? p.getName() : a.getProductId());
+            row.put("sku", p != null ? p.getSku() : "");
+            row.put("unit", p != null ? p.getUnit() : "");
+            row.put("requiresInstallation", !Boolean.FALSE.equals(a.getRequiresInstallation()));
+            row.put("totalQty", totalQty);
+            row.put("receivedQty", receivedQty);
+            row.put("offsiteStoredQty", offQty);
+            row.put("offsiteWarehouseNote", offsiteNoteMap.getOrDefault(a.getId(), ""));
+            row.put("fulfillmentStatus", st);
+            row.put("issueType", issueType);
+            row.put("issueLabel", issueLabel);
+            row.put("_priority", priority);
+            out.add(row);
+        }
+
+        out.sort(Comparator.comparingInt(m -> (Integer) m.get("_priority")));
+        out.forEach(m -> m.remove("_priority"));
+        return out;
     }
 
     private Map<String, Object> risk(String id, String severity, String stepCode, ProjectEntity proj, String title, String detail) {

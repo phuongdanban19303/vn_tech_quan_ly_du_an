@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Plus, Phone, CreditCard } from 'lucide-react';
+import { Plus, Phone, CreditCard, FileSpreadsheet } from 'lucide-react';
 import { PARTNER_TYPES } from '../domain/partners-locations.js';
+import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
+import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 
 const TABS = [
   { type: PARTNER_TYPES.CONTRACTOR, label: 'Nhà thầu / Liên danh' },
@@ -8,9 +10,10 @@ const TABS = [
   { type: PARTNER_TYPES.INSTALLER, label: 'Thợ thi công / Đội lắp' }
 ];
 
-export default function PartnersPage({ partners, searchQuery, onAddPartner, onEditPartner }) {
+export default function PartnersPage({ partners, searchQuery, onAddPartner, onEditPartner, onBulkImportPartners }) {
   const [activeType, setActiveType] = useState(PARTNER_TYPES.CONTRACTOR);
   const [showModal, setShowModal] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [editing, setEditing] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [form, setForm] = useState({
@@ -104,14 +107,26 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Thêm đối tác mới
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onBulkImportPartners && (
+            <button
+              type="button"
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm đối tác mới
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -230,6 +245,23 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
             </div>
           </form>
         </div>
+      )}
+      {onBulkImportPartners && (
+        <ExcelImportModal
+          open={showImport}
+          entityType={IMPORT_ENTITY_TYPES.PARTNER}
+          title="Import Danh mục Đối tác (Nhà thầu / NCC / Đội thợ) từ Excel"
+          subtitle="Tải file mẫu CSV để xem cột chuẩn (Mã đối tác, Tên, Loại CONTRACTOR/SUPPLIER/INSTALLER, Đầu mối, SĐT)."
+          templateFilePrefix="danh-muc-doi-tac"
+          previewColumns={[
+            { key: 'code', label: 'Mã' },
+            { key: 'name', label: 'Tên đối tác' },
+            { key: 'type', label: 'Loại' },
+            { key: 'contacts', label: 'Đầu mối', render: (r) => r.contacts?.[0] ? `${r.contacts[0].contactName} (${r.contacts[0].phone || '—'})` : '—' }
+          ]}
+          onConfirmImport={(rows) => onBulkImportPartners(rows)}
+          onClose={() => setShowImport(false)}
+        />
       )}
     </div>
   );

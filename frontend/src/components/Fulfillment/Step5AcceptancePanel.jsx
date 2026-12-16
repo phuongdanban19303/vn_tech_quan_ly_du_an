@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Upload, CheckCircle2, AlertTriangle, Plus, FileCheck2, FileText } from 'lucide-react';
+import { Upload, CheckCircle2, AlertTriangle, Plus, FileCheck2, FileText, Eye } from 'lucide-react';
 import {
   ACCEPTANCE_APPROVAL_STATUSES,
   ACCEPTANCE_ROLES
 } from '../../domain/fulfillment-acceptance.js';
+import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 
 const APPROVAL_META = {
   [ACCEPTANCE_APPROVAL_STATUSES.CHUA_NOP]: { label: 'Chưa nộp', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -15,14 +17,16 @@ export default function Step5AcceptancePanel({
   dossier,
   users,
   procurements,
+  deliveries = [],
   constructions,
-  allocations,
+  batchGate,
   onUpdateMeta,
   onAddDoc,
   onUploadFile,
   onUpdateDocStatus,
   onCompleteAcceptance
 }) {
+  const { openFileViewer } = useFileViewer();
   const [errorMsg, setErrorMsg] = useState('');
   const [newDocName, setNewDocName] = useState('');
   const [showAddDoc, setShowAddDoc] = useState(false);
@@ -45,15 +49,14 @@ export default function Step5AcceptancePanel({
     }
   };
 
-  const handleUpload = (docId, event) => {
+  const handleUpload = async (docId, event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const payload = await prepareUploadedFilePayload(file, {
+      uploadedBy: dossier.assigneeId || users[0]?.id
+    });
     runSafe(() => {
-      onUploadFile(docId, {
-        fileName: file.name,
-        sizeBytes: Math.max(file.size || 1024, 1),
-        uploadedBy: dossier.assigneeId || users[0]?.id
-      });
+      onUploadFile(docId, payload);
       event.target.value = '';
     });
   };
@@ -152,7 +155,7 @@ export default function Step5AcceptancePanel({
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500">Đối chiếu chứng từ Bước 1 (CO-CQ / GTCNXX)</div>
           <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">
-            {totalStep1Docs} file từ {procurements.length} đợt nhập ({allocations.length} hạng mục)
+            {totalStep1Docs} file từ {procurements.length} lô nhập ({batchGate?.summary?.deliveredBatches ?? deliveries.filter((d) => d.status === 'delivered').length} lô đã giao)
           </div>
         </div>
       </div>
@@ -216,10 +219,17 @@ export default function Step5AcceptancePanel({
                       ) : (
                         <div className="space-y-0.5">
                           {files.map((f) => (
-                            <div key={f.id} className="inline-flex items-center gap-1 text-blue-700 font-medium mr-2">
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => openFileViewer(f)}
+                              className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 hover:underline font-medium mr-2 cursor-pointer"
+                              title="Bấm để xem file hồ sơ"
+                            >
                               <FileText className="w-3 h-3" />
                               {f.fileName} (v{f.version || 1})
-                            </div>
+                              <Eye className="w-3 h-3 opacity-70" />
+                            </button>
                           ))}
                         </div>
                       )}

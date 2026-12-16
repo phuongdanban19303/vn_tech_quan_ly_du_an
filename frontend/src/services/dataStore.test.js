@@ -73,10 +73,13 @@ describe('T11: Local JSON DataStore', () => {
     const toggled = store.updateAllocationClassification('alloc-yb-03', { requiresInstallation: false });
     expect(toggled.requiresInstallation).toBe(false);
 
-    // Báo cáo 1 dự án & Báo cáo toàn công ty
+    // Báo cáo 1 dự án & Báo cáo toàn công ty (chế độ BATCH theo SPEC-005)
     const overview = store.getProjectOverviewReport('proj-yb04', { now: '2026-12-16T10:00:00+07:00' });
     expect(overview.twoPhaseProgress.preProject.hasLinkedBid).toBe(true);
     expect(overview.externalCosts.grandTotal).toBeGreaterThan(0);
+    expect(overview.goodsFunnel.unitMode).toBe('BATCH');
+    expect(overview.goodsFunnel.totalBatches).toBe(3);
+    expect(overview.goodsFunnel.offsiteStoredBatches).toBe(1);
     expect(overview.goodsFunnel.offsiteStoredQty).toBe(112);
 
     const portfolio = store.getPortfolioReport({ period: 'all', status: 'all', now: '2026-12-16T10:00:00+07:00' });

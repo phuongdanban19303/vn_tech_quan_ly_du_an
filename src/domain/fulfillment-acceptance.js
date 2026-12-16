@@ -11,6 +11,7 @@ import {
   validateDocumentAttachment
 } from './bidding-common.js';
 import { FULFILLMENT_STATUSES } from './allocations.js';
+import { BATCH_GATE_STATUSES, evaluateBatchClassificationGate } from './fulfillment-delivery.js';
 import { CONSTRUCTION_STATUSES } from './fulfillment-construction.js';
 
 export const ACCEPTANCE_APPROVAL_STATUSES = Object.freeze({
@@ -308,7 +309,7 @@ export function updateAcceptanceDocumentStatus(
  */
 export function completeAcceptanceDossier(
   dossier,
-  { allocations = [], constructions = [], now = new Date().toISOString() } = {}
+  { allocations = [], procurements = [], deliveries = [], constructions = [], now = new Date().toISOString() } = {}
 ) {
   const current = requireObject(dossier, 'hồ sơ bàn giao nghiệm thu');
   const docs = Array.isArray(current.documents) ? current.documents : [];
@@ -325,6 +326,11 @@ export function completeAcceptanceDossier(
     );
   }
 
+  const unfinishedConstruction = constructions.some(
+    (task) =>
+      task &&
+      (task.constructionStatus !== CONSTRUCTION_STATUSES.DA_XONG || !task.handoverConfirmed)
+  );
   const unfinishedInstallAlloc = allocations.some(
     (alloc) =>
       alloc &&
@@ -332,31 +338,40 @@ export function completeAcceptanceDossier(
       alloc.fulfillmentStatus !== FULFILLMENT_STATUSES.COMPLETED &&
       alloc.fulfillmentStatus !== FULFILLMENT_STATUSES.ACCEPTED
   );
-  const unfinishedConstruction = constructions.some(
-    (task) =>
-      task &&
-      (task.constructionStatus !== CONSTRUCTION_STATUSES.DA_XONG || !task.handoverConfirmed)
-  );
-  if (unfinishedInstallAlloc || unfinishedConstruction) {
+
+  // Batch-First gate validation when procurements or deliveries are supplied
+  const batchGate = (procurements.length > 0 || deliveries.length > 0)
+    ? evaluateBatchClassificationGate(procurements, deliveries, constructions)
+    : null;
+
+  const unfinishedInstallBatch = batchGate
+    ? batchGate.installBatches.some((batch) => batch.gateStatus !== BATCH_GATE_STATUSES.COMPLETED_INSTALLED)
+    : false;
+
+  if (unfinishedInstallAlloc || unfinishedConstruction || unfinishedInstallBatch) {
     throw new DomainError(
       ERROR_CODES.CONSTRUCTION_NOT_COMPLETED,
       409,
-      'Chưa thể đóng nghiệm thu vì còn hạng mục Có lắp đặt / phiếu Bước 4 Thi công chưa hoàn thành và xác nhận bàn giao.'
+      'Chưa thể đóng nghiệm thu vì còn Lô Có lắp đặt / phiếu Bước 4 Thi công chưa hoàn thành và xác nhận bàn giao.'
     );
   }
 
-  const unfinishedNonInstall = allocations.some(
+  const unfinishedNonInstallAlloc = allocations.some(
     (alloc) =>
       alloc &&
       alloc.requiresInstallation === false &&
       alloc.fulfillmentStatus !== FULFILLMENT_STATUSES.COMPLETED &&
       alloc.fulfillmentStatus !== FULFILLMENT_STATUSES.ACCEPTED
   );
-  if (unfinishedNonInstall) {
+  const unfinishedNonInstallBatch = batchGate
+    ? batchGate.nonInstallBatches.some((batch) => batch.gateStatus !== BATCH_GATE_STATUSES.COMPLETED_NO_INSTALL)
+    : false;
+
+  if (unfinishedNonInstallAlloc || unfinishedNonInstallBatch) {
     throw new DomainError(
       ERROR_CODES.STEP_PREREQUISITE_NOT_MET,
       409,
-      'Chưa thể đóng nghiệm thu vì còn hạng mục Không lắp đặt chưa giao nhận hoàn tất ở Bước 2.'
+      'Chưa thể đóng nghiệm thu vì còn Lô Không lắp đặt chưa giao nhận hoàn tất ở Bước 2.'
     );
   }
 

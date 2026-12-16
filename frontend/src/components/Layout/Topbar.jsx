@@ -5,10 +5,9 @@ const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
   bidding: 'Quy trình Đấu thầu & Nhận Dự án (4 Bước)',
   dashboard: 'Tổng quan Dự án',
-  fulfillment: 'Quy trình Cấp hàng & Thi công (5 Bước)',
-  allocations: 'Hàng hóa & Phân bổ Dự án (Có LĐ / Không LĐ)',
+  fulfillment: 'Quy trình Cấp hàng & Thi công (5 Bước theo Lô hàng)',
+  allocations: 'Bảng kê Hàng hóa Dự án (Tiến độ & Import Excel)',
   locations: 'Cây Địa điểm Triển khai',
-  products: 'Danh mục Sản phẩm / Thiết bị',
   partners: 'Danh mục Nhà thầu, NCC & Thợ thi công',
   users: 'Danh mục Nhân sự & Vai trò động'
 };

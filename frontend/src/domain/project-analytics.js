@@ -7,7 +7,7 @@ import {
 import { OVERALL_BID_STATUSES } from './bidding-common.js';
 import { FULFILLMENT_STATUSES } from './allocations.js';
 import { PROCUREMENT_STATUSES } from './fulfillment-procurement.js';
-import { DELIVERY_STATUSES } from './fulfillment-delivery.js';
+import { DELIVERY_STATUSES, evaluateBatchClassificationGate } from './fulfillment-delivery.js';
 import { CONSTRUCTION_STATUSES } from './fulfillment-construction.js';
 import {
   ACCEPTANCE_APPROVAL_STATUSES,
@@ -217,7 +217,7 @@ function extractExecutionTasks(projects, procurements, deliveries, constructions
       projectName: project.name,
       phase: 'EXECUTION',
       stepLabel: 'Triển khai · B1 Nhập mua',
-      title: `Nhập mua ${batch.code}`,
+      title: batch.batchName ? `${batch.code} · ${batch.batchName}` : `Nhập mua ${batch.code}`,
       progressPercent,
       status: batch.status,
       dueDate: batch.supplierPromisedAt || null,
@@ -240,7 +240,7 @@ function extractExecutionTasks(projects, procurements, deliveries, constructions
       projectName: project.name,
       phase: 'EXECUTION',
       stepLabel: 'Triển khai · B2 Giao nhận',
-      title: `Giao nhận ${delivery.code}`,
+      title: delivery.batchName ? `${delivery.code} · ${delivery.batchName}` : `Giao nhận ${delivery.code}`,
       progressPercent,
       status: delivery.status,
       dueDate: delivery.plannedDeliveryAt || null,
@@ -265,7 +265,7 @@ function extractExecutionTasks(projects, procurements, deliveries, constructions
       projectName: project.name,
       phase: 'EXECUTION',
       stepLabel: 'Triển khai · B4 Thi công',
-      title: `Thi công ${task.code}`,
+      title: task.workTitle ? `${task.code} · ${task.workTitle}` : `Thi công ${task.code}`,
       progressPercent,
       status: task.constructionStatus,
       dueDate: task.promisedHandoverAt || null,
@@ -383,12 +383,17 @@ function buildTwoPhaseProgress(bidPackages, allocations, procurements, deliverie
 
   const procDone = procurements.filter((p) => p && p.status === PROCUREMENT_STATUSES.RECEIVED).length;
   const delDone = deliveries.filter((d) => d && d.status === DELIVERY_STATUSES.DELIVERED).length;
-  const routedAllocs = allocations.filter(
-    (a) =>
-      a &&
-      a.fulfillmentStatus !== FULFILLMENT_STATUSES.PENDING_PURCHASE &&
-      a.fulfillmentStatus !== FULFILLMENT_STATUSES.PURCHASED
-  ).length;
+  const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
+  const useBatchMode = batchGate.summary.totalBatches > 0 && allocations.length === 0;
+  const routedCount = useBatchMode
+    ? batchGate.summary.deliveredBatches
+    : allocations.filter(
+        (a) =>
+          a &&
+          a.fulfillmentStatus !== FULFILLMENT_STATUSES.PENDING_PURCHASE &&
+          a.fulfillmentStatus !== FULFILLMENT_STATUSES.PURCHASED
+      ).length;
+  const totalForB3 = useBatchMode ? batchGate.summary.totalBatches : allocations.length;
   const conDone = constructions.filter(
     (c) => c && c.constructionStatus === CONSTRUCTION_STATUSES.DA_XONG && c.handoverConfirmed
   ).length;
@@ -403,7 +408,7 @@ function buildTwoPhaseProgress(bidPackages, allocations, procurements, deliverie
   const execSteps = [
     { stepCode: 'B1_NHAP_MUA', label: 'B1 Nhập mua', completed: procDone, pending: Math.max(0, procurements.length - procDone) },
     { stepCode: 'B2_GIAO_NHAN', label: 'B2 Giao nhận', completed: delDone, pending: Math.max(0, deliveries.length - delDone) },
-    { stepCode: 'B3_PHAN_LOAI_LD', label: 'B3 Phân loại LĐ', completed: routedAllocs, pending: Math.max(0, allocations.length - routedAllocs) },
+    { stepCode: 'B3_PHAN_LOAI_LD', label: 'B3 Phân loại LĐ', completed: routedCount, pending: Math.max(0, totalForB3 - routedCount) },
     { stepCode: 'B4_THI_CONG', label: 'B4 Thi công (Có LĐ)', completed: conDone, pending: Math.max(0, constructions.length - conDone) },
     { stepCode: 'B5_NGHIEM_THU', label: 'B5 Nghiệm thu', completed: accDocsDone, pending: Math.max(0, requiredAccDocs.length - accDocsDone) }
   ];
@@ -549,7 +554,10 @@ function buildExternalCostAnalytics(projects, deliveries, constructions) {
   };
 }
 
-function buildGoodsFunnel(allocations, procurements, deliveries) {
+function buildGoodsFunnel(allocations, procurements, deliveries, constructions = []) {
+  const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
+  const purchasedBatches = procurements.filter((b) => b && b.status === PROCUREMENT_STATUSES.RECEIVED).length;
+
   const purchasedByAlloc = new Map();
   for (const batch of procurements) {
     if (!batch || batch.status !== PROCUREMENT_STATUSES.RECEIVED) {
@@ -617,6 +625,18 @@ function buildGoodsFunnel(allocations, procurements, deliveries) {
   }
 
   return {
+    unitMode: 'BATCH',
+    totalBatches: batchGate.summary.totalBatches,
+    purchasedBatches,
+    deliveredBatches: batchGate.summary.deliveredBatches,
+    offsiteStoredBatches: batchGate.summary.offsiteStoredBatches,
+    nonInstallTotalBatches: batchGate.summary.nonInstallTotalBatches,
+    nonInstallDoneBatches: batchGate.summary.nonInstallDoneBatches,
+    installTotalBatches: batchGate.summary.installTotalBatches,
+    installWaitingBatches: batchGate.summary.installWaitingBatches,
+    installInProgressBatches: batchGate.summary.installInProgressBatches,
+    installDoneBatches: batchGate.summary.installDoneBatches,
+    installFailedBatches: batchGate.summary.installFailedBatches,
     totalQty,
     purchasedQty,
     siteReceivedQty,
@@ -656,16 +676,20 @@ function buildRiskAlerts(projects, procurements, deliveries, constructions, acce
     if (!delivery || !projectMap.has(delivery.projectId)) {
       continue;
     }
+    const offsitePercent = Number(delivery.offsiteStoredPercent) || 0;
     const offsiteSum = (delivery.items || []).reduce((sum, item) => sum + (Number(item.offsiteStoredQty) || 0), 0);
-    if (offsiteSum > 0) {
+    if (offsitePercent > 0 || offsiteSum > 0) {
+      const offsiteLabel = offsitePercent > 0
+        ? `${offsitePercent}% lô ${delivery.batchName || delivery.code}`
+        : `${offsiteSum} đơn vị (${delivery.code})`;
       alerts.push({
         id: `risk-b2-offsite-${delivery.id}`,
         severity: 'medium',
         stepCode: 'B2',
         projectId: delivery.projectId,
         projectName: projectMap.get(delivery.projectId).name,
-        title: `Phát sinh gửi kho tạm ${offsiteSum} đơn vị (${delivery.code})`,
-        detail: delivery.incidentNote || 'Điểm nhận không đủ diện tích chứa, cần điều chuyển bổ sung.'
+        title: `Phát sinh gửi kho tạm ${offsiteLabel}`,
+        detail: delivery.offsiteWarehouseNote || delivery.incidentNote || 'Điểm nhận không đủ diện tích chứa, cần điều chuyển bổ sung.'
       });
     }
     if (delivery.status !== DELIVERY_STATUSES.SCHEDULED && (!delivery.handoverReceiptFiles || delivery.handoverReceiptFiles.length === 0)) {
@@ -743,8 +767,80 @@ function buildRiskAlerts(projects, procurements, deliveries, constructions, acce
   return alerts.sort((a, b) => (a.severity === 'high' ? 0 : 1) - (b.severity === 'high' ? 0 : 1));
 }
 
+function buildExceptionItems(allocations, products, deliveries) {
+  const productMap = new Map((products || []).map((p) => [p.id, p]));
+  const offsiteByAlloc = new Map();
+
+  for (const delivery of deliveries || []) {
+    if (!delivery) continue;
+    for (const item of delivery.items || []) {
+      const offQty = Number(item.offsiteStoredQty) || 0;
+      if (offQty <= 0) continue;
+      const prev = offsiteByAlloc.get(item.allocationId) || { qty: 0, note: '' };
+      offsiteByAlloc.set(item.allocationId, {
+        qty: prev.qty + offQty,
+        note: prev.note || item.offsiteWarehouseNote || delivery.offsiteWarehouseNote || delivery.incidentNote || ''
+      });
+    }
+  }
+
+  const exceptions = [];
+  for (const alloc of allocations || []) {
+    if (!alloc) continue;
+    const prod = productMap.get(alloc.productId);
+    const totalQty = Number(alloc.totalQty) || 0;
+    const receivedQty = Number(alloc.receivedQty) || 0;
+    const offsiteInfo = offsiteByAlloc.get(alloc.id) || { qty: 0, note: '' };
+    const isFailed = alloc.fulfillmentStatus === FULFILLMENT_STATUSES.INSTALLATION_FAILED;
+    const isDone =
+      alloc.fulfillmentStatus === FULFILLMENT_STATUSES.COMPLETED ||
+      alloc.fulfillmentStatus === FULFILLMENT_STATUSES.ACCEPTED;
+
+    let issueType = null;
+    let issueLabel = '';
+    let priority = 3;
+
+    if (isFailed) {
+      issueType = 'INSTALL_FAILED';
+      issueLabel = 'Vướng mắc lắp đặt (B4)';
+      priority = 0;
+    } else if (offsiteInfo.qty > 0) {
+      issueType = 'OFFSITE_WAREHOUSE';
+      issueLabel = `Đang gửi kho tạm ${offsiteInfo.qty}/${totalQty}`;
+      priority = 1;
+    } else if (!isDone && receivedQty < totalQty) {
+      issueType = 'SHORT_DELIVERY';
+      issueLabel = `Chưa giao đủ (${receivedQty}/${totalQty})`;
+      priority = 2;
+    }
+
+    if (!issueType) continue;
+
+    exceptions.push({
+      allocationId: alloc.id,
+      productId: alloc.productId,
+      productName: prod ? prod.name : alloc.productId,
+      sku: prod ? (prod.sku || '') : '',
+      unit: prod ? (prod.unit || '') : '',
+      requiresInstallation: alloc.requiresInstallation !== false,
+      totalQty,
+      receivedQty,
+      offsiteStoredQty: offsiteInfo.qty,
+      offsiteWarehouseNote: offsiteInfo.note,
+      fulfillmentStatus: alloc.fulfillmentStatus || FULFILLMENT_STATUSES.PENDING_PURCHASE,
+      issueType,
+      issueLabel,
+      priority
+    });
+  }
+
+  return exceptions
+    .sort((a, b) => a.priority - b.priority || b.offsiteStoredQty - a.offsiteStoredQty || (b.totalQty - b.receivedQty) - (a.totalQty - a.receivedQty))
+    .map(({ priority: _p, ...item }) => item);
+}
+
 /**
- * Build comprehensive overview analytics for a single project (SPEC-003 F7).
+ * Build comprehensive overview analytics for a single project (SPEC-003 F7 + SPEC-006 F4).
  * @param {Record<string, any>} state
  * @param {string} projectId
  * @param {{ now?: string, activeOnly?: boolean }} options
@@ -804,8 +900,9 @@ export function buildProjectOverviewReport(state, projectId, options = {}) {
       acceptances
     ),
     externalCosts: buildExternalCostAnalytics([project], deliveries, constructions),
-    goodsFunnel: buildGoodsFunnel(allocations, procurements, deliveries),
-    riskAlerts: buildRiskAlerts([project], procurements, deliveries, constructions, acceptances, nowMs)
+    goodsFunnel: buildGoodsFunnel(allocations, procurements, deliveries, constructions),
+    riskAlerts: buildRiskAlerts([project], procurements, deliveries, constructions, acceptances, nowMs),
+    exceptionItems: buildExceptionItems(allocations, data.products || [], deliveries)
   };
 }
 
@@ -955,7 +1052,7 @@ export function buildPortfolioReport(state, filters = {}) {
       scopedAcceptances
     ),
     externalCosts,
-    goodsFunnel: buildGoodsFunnel(scopedAllocations, scopedProcurements, scopedDeliveries),
+    goodsFunnel: buildGoodsFunnel(scopedAllocations, scopedProcurements, scopedDeliveries, scopedConstructions),
     riskAlerts,
     projectHealthMatrix,
     businessFunnel

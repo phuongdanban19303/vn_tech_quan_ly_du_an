@@ -21,7 +21,19 @@ export const DELIVERY_STATUSES = Object.freeze({
   DELIVERED: 'delivered'
 });
 
+export const BATCH_GATE_STATUSES = Object.freeze({
+  IN_PROCUREMENT: 'in_procurement',
+  READY_FOR_DELIVERY: 'ready_for_delivery',
+  COMPLETED_NO_INSTALL: 'completed_no_install',
+  WAITING_INSTALLATION: 'waiting_installation',
+  INSTALLING: 'installing',
+  COMPLETED_INSTALLED: 'completed_installed',
+  INSTALLATION_FAILED: 'installation_failed'
+});
+
 const VALID_DELIVERY_STATUSES = Object.values(DELIVERY_STATUSES);
+const PERCENT_MIN = 0;
+const PERCENT_MAX = 100;
 
 function validateCostItems(costItems, label) {
   if (costItems === undefined || costItems === null) {
@@ -71,13 +83,15 @@ function assertValidLeafLocation(locationNodeId, projectId, locations) {
   return node;
 }
 
-function validateDeliveryItems(items, projectId, allocations, incidentNote) {
-  if (!Array.isArray(items) || items.length === 0) {
-    throw new DomainError(
-      ERROR_CODES.INVALID_INPUT,
-      400,
-      'Đợt giao nhận phải có ít nhất 1 mặt hàng.'
-    );
+function validateOptionalDeliveryItems(items, projectId, allocations, incidentNote) {
+  if (items === undefined || items === null) {
+    return [];
+  }
+  if (!Array.isArray(items)) {
+    throw new DomainError(ERROR_CODES.INVALID_INPUT, 400, 'Danh sách mặt hàng giao nhận phải là mảng.');
+  }
+  if (items.length === 0) {
+    return [];
   }
 
   return items.map((entry) => {
@@ -130,6 +144,56 @@ function validateDeliveryItems(items, projectId, allocations, incidentNote) {
   });
 }
 
+function validateSplitPercentages(siteRaw, offsiteRaw, offsiteWarehouseNote, incidentNote, legacyItems = []) {
+  const hasExplicitPercent = siteRaw !== undefined || offsiteRaw !== undefined;
+  let siteReceivedPercent = PERCENT_MAX;
+  let offsiteStoredPercent = PERCENT_MIN;
+
+  if (hasExplicitPercent) {
+    if (siteRaw !== undefined && offsiteRaw !== undefined) {
+      siteReceivedPercent = requireNumber(siteRaw, 'Tỷ lệ % nhận tại điểm', PERCENT_MIN, true);
+      offsiteStoredPercent = requireNumber(offsiteRaw, 'Tỷ lệ % gửi kho tạm', PERCENT_MIN, true);
+    } else if (siteRaw !== undefined) {
+      siteReceivedPercent = requireNumber(siteRaw, 'Tỷ lệ % nhận tại điểm', PERCENT_MIN, true);
+      offsiteStoredPercent = PERCENT_MAX - siteReceivedPercent;
+    } else {
+      offsiteStoredPercent = requireNumber(offsiteRaw, 'Tỷ lệ % gửi kho tạm', PERCENT_MIN, true);
+      siteReceivedPercent = PERCENT_MAX - offsiteStoredPercent;
+    }
+  } else if (legacyItems.length > 0) {
+    const totalQty = legacyItems.reduce((sum, item) => sum + (item.totalDeliveredQty || 0), 0);
+    const offsiteQty = legacyItems.reduce((sum, item) => sum + (item.offsiteStoredQty || 0), 0);
+    if (totalQty > 0 && offsiteQty > 0) {
+      offsiteStoredPercent = Math.round((offsiteQty / totalQty) * PERCENT_MAX);
+      siteReceivedPercent = PERCENT_MAX - offsiteStoredPercent;
+    }
+  }
+
+  if (
+    siteReceivedPercent < PERCENT_MIN ||
+    siteReceivedPercent > PERCENT_MAX ||
+    offsiteStoredPercent < PERCENT_MIN ||
+    offsiteStoredPercent > PERCENT_MAX ||
+    siteReceivedPercent + offsiteStoredPercent !== PERCENT_MAX
+  ) {
+    throw new DomainError(
+      ERROR_CODES.INVALID_SPLIT_QTY,
+      400,
+      `Tỷ lệ nhận tại điểm (${siteReceivedPercent}%) + gửi kho tạm (${offsiteStoredPercent}%) phải nằm trong 0..100 và có tổng đúng bằng 100%.`
+    );
+  }
+
+  if (offsiteStoredPercent > 0 && !offsiteWarehouseNote && !incidentNote) {
+    throw new DomainError(
+      ERROR_CODES.INVALID_INPUT,
+      400,
+      'Khi có hàng gửi kho tạm (> 0%), bắt buộc ghi rõ kho tạm hoặc ghi chú phát sinh.'
+    );
+  }
+
+  return { siteReceivedPercent, offsiteStoredPercent };
+}
+
 function assertReceiptFilesPresent(handoverReceiptFiles) {
   if (!Array.isArray(handoverReceiptFiles) || handoverReceiptFiles.length === 0) {
     throw new DomainError(
@@ -141,14 +205,14 @@ function assertReceiptFilesPresent(handoverReceiptFiles) {
 }
 
 /**
- * Create a Step 2 Delivery Batch with offsite storage tracking and delivery cost calculation.
+ * Create a Step 2 Delivery Batch (Batch-First: linked procurement batch or batchName + % offsite storage split).
  * @param {unknown} input
- * @param {{ users?: Array<Record<string, any>>, locations?: Array<Record<string, any>>, allocations?: Array<Record<string, any>>, existingDeliveries?: Array<Record<string, any>> }} context
+ * @param {{ users?: Array<Record<string, any>>, locations?: Array<Record<string, any>>, allocations?: Array<Record<string, any>>, procurements?: Array<Record<string, any>>, existingDeliveries?: Array<Record<string, any>> }} context
  * @returns {Record<string, any>}
  */
 export function createDeliveryBatch(
   input,
-  { users = [], locations = [], allocations = [], existingDeliveries = [] } = {}
+  { users = [], locations = [], allocations = [], procurements = [], existingDeliveries = [] } = {}
 ) {
   const data = requireObject(input, 'đợt giao nhận');
   const projectId = requireNonEmptyString(data.projectId, 'Mã dự án');
@@ -167,8 +231,42 @@ export function createDeliveryBatch(
     ? locationNode.contacts[0]
     : null;
 
+  const procurementBatchId = data.procurementBatchId
+    ? requireNonEmptyString(data.procurementBatchId, 'Mã đợt nhập mua')
+    : null;
+  const linkedProcurement = procurementBatchId
+    ? procurements.find((batch) => batch && batch.id === procurementBatchId && batch.projectId === projectId)
+    : null;
+
   const incidentNote = optionalString(data.incidentNote, 'Ghi chú phát sinh tại điểm nhận');
-  const items = validateDeliveryItems(data.items, projectId, allocations, incidentNote);
+  const items = validateOptionalDeliveryItems(data.items, projectId, allocations, incidentNote);
+
+  const explicitBatchName = optionalString(data.batchName, 'Tên lô hàng giao nhận');
+  const batchName = explicitBatchName ||
+    (linkedProcurement ? linkedProcurement.batchName : '') ||
+    (items.length > 0 ? `Lô giao nhận ${code}` : '');
+  if (!batchName) {
+    throw new DomainError(
+      ERROR_CODES.INVALID_INPUT,
+      400,
+      'Tên lô hàng giao nhận (batchName) không được để trống.'
+    );
+  }
+
+  const requiresInstallation = data.requiresInstallation !== undefined
+    ? Boolean(data.requiresInstallation)
+    : (linkedProcurement && linkedProcurement.requiresInstallation !== undefined
+      ? Boolean(linkedProcurement.requiresInstallation)
+      : true);
+
+  const offsiteWarehouseNote = optionalString(data.offsiteWarehouseNote, 'Ghi chú kho tạm');
+  const { siteReceivedPercent, offsiteStoredPercent } = validateSplitPercentages(
+    data.siteReceivedPercent,
+    data.offsiteStoredPercent,
+    offsiteWarehouseNote,
+    incidentNote,
+    items
+  );
 
   const shippingCost = data.shippingCost !== undefined
     ? requireNumber(data.shippingCost, 'Chi phí vận chuyển', 0, true)
@@ -193,7 +291,12 @@ export function createDeliveryBatch(
     id,
     projectId,
     code,
-    procurementBatchId: data.procurementBatchId ? requireNonEmptyString(data.procurementBatchId, 'Mã đợt nhập mua') : null,
+    procurementBatchId,
+    batchName,
+    requiresInstallation,
+    siteReceivedPercent,
+    offsiteStoredPercent,
+    offsiteWarehouseNote,
     assigneeId: assignee.id,
     locationNodeId: locationNode.id,
     receiverContactName: optionalString(data.receiverContactName, 'Đầu mối nhận hàng') || (primaryContact ? primaryContact.contactName : ''),
@@ -258,8 +361,34 @@ export function updateDeliveryBatch(delivery, patch, { users = [], locations = [
     : current.incidentNote;
 
   const items = updates.items !== undefined
-    ? validateDeliveryItems(updates.items, current.projectId, allocations, incidentNote)
-    : current.items;
+    ? validateOptionalDeliveryItems(updates.items, current.projectId, allocations, incidentNote)
+    : (current.items || []);
+
+  const batchName = updates.batchName !== undefined
+    ? requireNonEmptyString(updates.batchName, 'Tên lô hàng giao nhận')
+    : (current.batchName || `Lô giao nhận ${current.code}`);
+
+  const requiresInstallation = updates.requiresInstallation !== undefined
+    ? Boolean(updates.requiresInstallation)
+    : (current.requiresInstallation !== undefined ? Boolean(current.requiresInstallation) : true);
+
+  const offsiteWarehouseNote = updates.offsiteWarehouseNote !== undefined
+    ? optionalString(updates.offsiteWarehouseNote, 'Ghi chú kho tạm')
+    : (current.offsiteWarehouseNote || '');
+
+  const splitChanged = updates.siteReceivedPercent !== undefined || updates.offsiteStoredPercent !== undefined;
+  const { siteReceivedPercent, offsiteStoredPercent } = splitChanged
+    ? validateSplitPercentages(
+        updates.siteReceivedPercent,
+        updates.offsiteStoredPercent,
+        offsiteWarehouseNote,
+        incidentNote,
+        items
+      )
+    : {
+        siteReceivedPercent: current.siteReceivedPercent ?? PERCENT_MAX,
+        offsiteStoredPercent: current.offsiteStoredPercent ?? PERCENT_MIN
+      };
 
   const shippingCost = updates.shippingCost !== undefined
     ? requireNumber(updates.shippingCost, 'Chi phí vận chuyển', 0, true)
@@ -279,6 +408,11 @@ export function updateDeliveryBatch(delivery, patch, { users = [], locations = [
 
   return {
     ...current,
+    batchName,
+    requiresInstallation,
+    siteReceivedPercent,
+    offsiteStoredPercent,
+    offsiteWarehouseNote,
     assigneeId,
     locationNodeId,
     receiverContactName: updates.receiverContactName !== undefined
@@ -302,6 +436,159 @@ export function updateDeliveryBatch(delivery, patch, { users = [], locations = [
     extraCosts,
     totalDeliveryCost,
     status
+  };
+}
+
+function resolveBatchGateStatus({ procurementStatus, deliveryStatus, requiresInstallation, relatedConstructions }) {
+  if (deliveryStatus !== DELIVERY_STATUSES.DELIVERED) {
+    return procurementStatus === 'received' || procurementStatus === 'standalone'
+      ? BATCH_GATE_STATUSES.READY_FOR_DELIVERY
+      : BATCH_GATE_STATUSES.IN_PROCUREMENT;
+  }
+
+  if (!requiresInstallation) {
+    return BATCH_GATE_STATUSES.COMPLETED_NO_INSTALL;
+  }
+
+  if (relatedConstructions.some((task) => task.constructionStatus === 'khong_lam_duoc')) {
+    return BATCH_GATE_STATUSES.INSTALLATION_FAILED;
+  }
+
+  if (
+    relatedConstructions.length > 0 &&
+    relatedConstructions.every((task) => task.constructionStatus === 'da_xong' && Boolean(task.handoverConfirmed))
+  ) {
+    return BATCH_GATE_STATUSES.COMPLETED_INSTALLED;
+  }
+
+  if (relatedConstructions.length > 0) {
+    return BATCH_GATE_STATUSES.INSTALLING;
+  }
+
+  return BATCH_GATE_STATUSES.WAITING_INSTALLATION;
+}
+
+/**
+ * Step 3 Batch-First Classification Gate: group logical project batches into Không LĐ vs Có LĐ
+ * and derive automatic routing status across Step 1 -> Step 2 -> Step 4 -> Step 5.
+ * @param {Array<Record<string, any>>} procurements
+ * @param {Array<Record<string, any>>} deliveries
+ * @param {Array<Record<string, any>>} constructions
+ */
+export function evaluateBatchClassificationGate(procurements = [], deliveries = [], constructions = []) {
+  const safeProcs = Array.isArray(procurements) ? procurements.filter(Boolean) : [];
+  const safeDels = Array.isArray(deliveries) ? deliveries.filter(Boolean) : [];
+  const safeCons = Array.isArray(constructions) ? constructions.filter(Boolean) : [];
+
+  const batches = [];
+  const usedDeliveryIds = new Set();
+
+  for (const proc of safeProcs) {
+    const linkedDeliveries = safeDels.filter((d) => d.procurementBatchId === proc.id);
+    linkedDeliveries.forEach((d) => usedDeliveryIds.add(d.id));
+
+    const deliveredOne = linkedDeliveries.find((d) => d.status === DELIVERY_STATUSES.DELIVERED) || linkedDeliveries[0] || null;
+    const deliveryStatus = linkedDeliveries.some((d) => d.status === DELIVERY_STATUSES.DELIVERED)
+      ? DELIVERY_STATUSES.DELIVERED
+      : (deliveredOne ? deliveredOne.status : 'not_delivered');
+
+    const requiresInstallation = proc.requiresInstallation !== undefined
+      ? Boolean(proc.requiresInstallation)
+      : (deliveredOne && deliveredOne.requiresInstallation !== undefined ? Boolean(deliveredOne.requiresInstallation) : true);
+
+    const linkedDelIds = new Set(linkedDeliveries.map((d) => d.id));
+    const relatedConstructions = safeCons.filter(
+      (task) =>
+        task.procurementBatchId === proc.id ||
+        (task.deliveryBatchId && linkedDelIds.has(task.deliveryBatchId))
+    );
+
+    const hasOffsite = linkedDeliveries.some(
+      (d) => (Number(d.offsiteStoredPercent) || 0) > 0 || (d.items || []).some((it) => (Number(it.offsiteStoredQty) || 0) > 0)
+    );
+
+    const gateStatus = resolveBatchGateStatus({
+      procurementStatus: proc.status,
+      deliveryStatus,
+      requiresInstallation,
+      relatedConstructions
+    });
+
+    batches.push({
+      id: proc.id,
+      sourceType: 'PROCUREMENT',
+      procurementBatchId: proc.id,
+      deliveryBatchId: deliveredOne ? deliveredOne.id : null,
+      code: proc.code,
+      batchName: proc.batchName || `Lô nhập mua ${proc.code}`,
+      originScope: proc.originScope || 'DOMESTIC_VN',
+      quantitySummary: proc.quantitySummary || '',
+      requiresInstallation,
+      procurementStatus: proc.status,
+      deliveryStatus,
+      hasOffsiteStorage: hasOffsite,
+      offsiteStoredPercent: deliveredOne ? (Number(deliveredOne.offsiteStoredPercent) || 0) : 0,
+      offsiteWarehouseNote: deliveredOne ? (deliveredOne.offsiteWarehouseNote || deliveredOne.incidentNote || '') : '',
+      constructionCount: relatedConstructions.length,
+      gateStatus
+    });
+  }
+
+  for (const del of safeDels) {
+    if (usedDeliveryIds.has(del.id)) {
+      continue;
+    }
+    const requiresInstallation = del.requiresInstallation !== undefined ? Boolean(del.requiresInstallation) : true;
+    const relatedConstructions = safeCons.filter((task) => task.deliveryBatchId === del.id);
+    const hasOffsite = (Number(del.offsiteStoredPercent) || 0) > 0 ||
+      (del.items || []).some((it) => (Number(it.offsiteStoredQty) || 0) > 0);
+
+    const gateStatus = resolveBatchGateStatus({
+      procurementStatus: 'standalone',
+      deliveryStatus: del.status,
+      requiresInstallation,
+      relatedConstructions
+    });
+
+    batches.push({
+      id: del.id,
+      sourceType: 'DELIVERY',
+      procurementBatchId: null,
+      deliveryBatchId: del.id,
+      code: del.code,
+      batchName: del.batchName || `Lô giao nhận ${del.code}`,
+      originScope: 'DOMESTIC_VN',
+      quantitySummary: '',
+      requiresInstallation,
+      procurementStatus: 'standalone',
+      deliveryStatus: del.status,
+      hasOffsiteStorage: hasOffsite,
+      offsiteStoredPercent: Number(del.offsiteStoredPercent) || 0,
+      offsiteWarehouseNote: del.offsiteWarehouseNote || del.incidentNote || '',
+      constructionCount: relatedConstructions.length,
+      gateStatus
+    });
+  }
+
+  const nonInstallBatches = batches.filter((b) => !b.requiresInstallation);
+  const installBatches = batches.filter((b) => b.requiresInstallation);
+
+  return {
+    batches,
+    nonInstallBatches,
+    installBatches,
+    summary: {
+      totalBatches: batches.length,
+      deliveredBatches: batches.filter((b) => b.deliveryStatus === DELIVERY_STATUSES.DELIVERED).length,
+      offsiteStoredBatches: batches.filter((b) => b.hasOffsiteStorage).length,
+      nonInstallTotalBatches: nonInstallBatches.length,
+      nonInstallDoneBatches: nonInstallBatches.filter((b) => b.gateStatus === BATCH_GATE_STATUSES.COMPLETED_NO_INSTALL).length,
+      installTotalBatches: installBatches.length,
+      installWaitingBatches: installBatches.filter((b) => b.gateStatus === BATCH_GATE_STATUSES.WAITING_INSTALLATION).length,
+      installInProgressBatches: installBatches.filter((b) => b.gateStatus === BATCH_GATE_STATUSES.INSTALLING).length,
+      installDoneBatches: installBatches.filter((b) => b.gateStatus === BATCH_GATE_STATUSES.COMPLETED_INSTALLED).length,
+      installFailedBatches: installBatches.filter((b) => b.gateStatus === BATCH_GATE_STATUSES.INSTALLATION_FAILED).length
+    }
   };
 }
 
@@ -341,8 +628,7 @@ function resolveAllocationFulfillmentStatus(allocation, deliveredQty, relatedCon
 }
 
 /**
- * Step 3 Classification Gate: synchronize delivered quantities and automatically route
- * Không LĐ -> completed vs Có LĐ -> waiting_installation (or construction progress).
+ * Legacy Step 3 helper: synchronize delivered quantities on allocations when allocations are present.
  * @param {Array<Record<string, any>>} allocations
  * @param {Array<Record<string, any>>} deliveries
  * @param {Array<Record<string, any>>} constructions

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { Plus, ShieldCheck } from 'lucide-react';
+import { Plus, ShieldCheck, FileSpreadsheet } from 'lucide-react';
 import { getUserRoleAssignments } from '../domain/users-roles.js';
+import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import { ROLE_BADGE_CLASSES } from '../utils/formatters.js';
+import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 
 export default function UsersPage({
   users,
@@ -11,9 +13,11 @@ export default function UsersPage({
   deliveries = [],
   constructions = [],
   acceptances = [],
-  onAddUser
+  onAddUser,
+  onBulkImportUsers
 }) {
   const [showModal, setShowModal] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [form, setForm] = useState({ fullName: '', phone: '', email: '', department: '' });
 
@@ -39,14 +43,26 @@ export default function UsersPage({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Thêm nhân sự
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onBulkImportUsers && (
+            <button
+              type="button"
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm nhân sự
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -170,6 +186,23 @@ export default function UsersPage({
             </div>
           </form>
         </div>
+      )}
+      {onBulkImportUsers && (
+        <ExcelImportModal
+          open={showImport}
+          entityType={IMPORT_ENTITY_TYPES.USER}
+          title="Import Danh mục Nhân sự từ Excel / CSV"
+          subtitle="Nạp hàng loạt nhân sự (Họ tên, SĐT, Email, Vai trò mặc định, Ghi chú)."
+          templateFilePrefix="danh-muc-nhan-su"
+          previewColumns={[
+            { key: 'fullName', label: 'Họ và tên' },
+            { key: 'phone', label: 'SĐT' },
+            { key: 'email', label: 'Email' },
+            { key: 'defaultRole', label: 'Vai trò mặc định' }
+          ]}
+          onConfirmImport={(rows) => onBulkImportUsers(rows)}
+          onClose={() => setShowImport(false)}
+        />
       )}
     </div>
   );

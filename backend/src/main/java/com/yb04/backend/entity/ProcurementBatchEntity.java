@@ -23,6 +23,22 @@ public class ProcurementBatchEntity {
     @Column(nullable = false, length = 64)
     private String code;
 
+    @Column(name = "batch_name", length = 255)
+    private String batchName = "";
+
+    @Column(name = "origin_scope", nullable = false, length = 32)
+    private String originScope = "DOMESTIC_VN";
+
+    @Column(name = "requires_installation", nullable = false)
+    private Boolean requiresInstallation = true;
+
+    @Column(name = "quantity_summary", length = 255)
+    private String quantitySummary = "";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "item_list_file_json")
+    private Map<String, Object> itemListFile;
+
     @Column(name = "assignee_id", nullable = false, length = 64)
     private String assigneeId;
 
@@ -70,6 +86,16 @@ public class ProcurementBatchEntity {
     public void setProjectId(String projectId) { this.projectId = projectId; }
     public String getCode() { return code; }
     public void setCode(String code) { this.code = code; }
+    public String getBatchName() { return batchName; }
+    public void setBatchName(String batchName) { this.batchName = batchName != null ? batchName : ""; }
+    public String getOriginScope() { return originScope; }
+    public void setOriginScope(String originScope) { this.originScope = originScope != null ? originScope : "DOMESTIC_VN"; }
+    public Boolean getRequiresInstallation() { return requiresInstallation; }
+    public void setRequiresInstallation(Boolean requiresInstallation) { this.requiresInstallation = requiresInstallation != null ? requiresInstallation : true; }
+    public String getQuantitySummary() { return quantitySummary; }
+    public void setQuantitySummary(String quantitySummary) { this.quantitySummary = quantitySummary != null ? quantitySummary : ""; }
+    public Map<String, Object> getItemListFile() { return itemListFile; }
+    public void setItemListFile(Map<String, Object> itemListFile) { this.itemListFile = itemListFile; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
     public String getAssigneeRole() { return assigneeRole; }

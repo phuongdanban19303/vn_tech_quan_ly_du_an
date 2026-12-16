@@ -3,9 +3,8 @@ import {
   LayoutDashboard,
   BarChart3,
   Truck,
-  FolderTree,
   PackageCheck,
-  Boxes,
+  FolderTree,
   Building2,
   Users,
   Gavel,
@@ -21,12 +20,11 @@ const COMPANY_NAV = [
 const PROJECT_NAV = [
   { id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard },
   { id: 'fulfillment', label: 'Quy trình Cấp hàng (5 Bước)', icon: Truck },
-  { id: 'allocations', label: 'Hàng hóa & Phân bổ Dự án', icon: PackageCheck },
+  { id: 'allocations', label: 'Bảng kê Hàng hóa Dự án', icon: PackageCheck },
   { id: 'locations', label: 'Cây Địa điểm Triển khai', icon: FolderTree }
 ];
 
 const MASTER_NAV = [
-  { id: 'products', label: 'Sản phẩm / Thiết bị', icon: Boxes },
   { id: 'partners', label: 'Nhà thầu / NCC / Thợ', icon: Building2 },
   { id: 'users', label: 'Nhân sự (Vai trò động)', icon: Users }
 ];

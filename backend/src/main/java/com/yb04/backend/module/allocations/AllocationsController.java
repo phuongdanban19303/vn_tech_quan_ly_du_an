@@ -33,6 +33,14 @@ public class AllocationsController {
         return allocationsService.create(projectId, body);
     }
 
+    @PostMapping("/import")
+    public Map<String, Object> importBom(
+            @PathVariable String projectId,
+            @RequestBody Map<String, Object> body
+    ) {
+        return allocationsService.importBom(projectId, body);
+    }
+
     @PatchMapping("/{allocationId}")
     public ProjectAllocationEntity update(
             @PathVariable String projectId,

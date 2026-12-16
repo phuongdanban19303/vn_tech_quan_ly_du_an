@@ -1,12 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { Upload, FileCheck2, ArrowRightCircle, CheckCircle2 } from 'lucide-react';
+import { Upload, FileCheck2, ArrowRightCircle, CheckCircle2, Eye } from 'lucide-react';
 import {
-  buildFilePayloadFromInput,
   formatVnDateTime,
   fromDatetimeLocalVn,
   toDatetimeLocalVn
 } from '../../utils/biddingFormatters.js';
 import { formatVnd } from '../../utils/formatters.js';
+import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 
 export default function Step4ContractPanel({
   pkg,
@@ -16,6 +17,7 @@ export default function Step4ContractPanel({
   onConvertToProject,
   onOpenLinkedProject
 }) {
+  const { openFileViewer } = useFileViewer();
   const step4 = pkg.step4;
   const fileRef = useRef(null);
   const [form, setForm] = useState({
@@ -39,10 +41,13 @@ export default function Step4ContractPanel({
     });
   };
 
-  const handleFilePick = (e) => {
+  const handleFilePick = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    onAddFile(buildFilePayloadFromInput(file, form.signerId || pkg.createdBy));
+    const payload = await prepareUploadedFilePayload(file, {
+      uploadedBy: form.signerId || pkg.createdBy
+    });
+    onAddFile(payload);
     e.target.value = '';
   };
 
@@ -153,11 +158,17 @@ export default function Step4ContractPanel({
         <div className="space-y-2">
           {step4.files.map((f) => (
             <div key={f.id} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs">
-              <div className="flex items-center gap-2">
-                <FileCheck2 className="w-4 h-4 text-emerald-600" />
-                <span className="font-medium text-slate-800">{f.fileName}</span>
+              <button
+                type="button"
+                onClick={() => openFileViewer(f)}
+                className="flex items-center gap-2 text-left hover:text-blue-700 cursor-pointer"
+                title="Bấm để xem file hợp đồng"
+              >
+                <FileCheck2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="font-medium text-slate-800 hover:underline">{f.fileName}</span>
                 <span className="text-[11px] text-slate-400">v{f.version}</span>
-              </div>
+                <Eye className="w-3.5 h-3.5 text-blue-600 opacity-70" />
+              </button>
               <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
             </div>
           ))}

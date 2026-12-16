@@ -8,12 +8,27 @@ describe('T14: App Shell & Danh mục Nền', () => {
     window.localStorage.clear();
   });
 
-  it('hiển thị Dashboard Yên Bài 04 và điều hướng sang Sản phẩm, Đối tác, Nhân sự vai trò động', () => {
+  it('hiển thị Dashboard Yên Bài 04, hỗ trợ Bảng kê Hàng hóa Dự án (Import Excel không nặng kế toán), Đối tác, Nhân sự và vẫn ẩn tab Sản phẩm chung', () => {
     render(<App />);
     expect(screen.getAllByText(/Gói thầu 04 Yên Bài/i).length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('button', { name: /Sản phẩm \/ Thiết bị/i }));
-    expect(screen.getByText(/Hiển thị 86 mặt hàng/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sản phẩm \/ Thiết bị/i })).not.toBeInTheDocument();
+
+    // Mở Bảng kê Hàng hóa Dự án & kiểm tra Modal Import Excel
+    fireEvent.click(screen.getAllByRole('button', { name: /Bảng kê Hàng hóa Dự án/i })[0]);
+    expect(screen.getByText(/Import từ Excel \/ Dán bảng/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Thành tiền/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Import từ Excel \/ Dán bảng/i }));
+    const textarea = screen.getByPlaceholderText(/Smart Tivi Samsung 65 inch/i);
+    fireEvent.change(textarea, {
+      target: {
+        value: 'Tên hàng hóa\tĐVT\tSố lượng\nMáy lọc nước Kangaroo\tChiếc\t5'
+      }
+    });
+    expect(screen.getByText(/Hợp lệ: 1 mặt hàng/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận nhập 1 mặt hàng/i }));
+    expect(screen.getByText(/Máy lọc nước Kangaroo/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Nhà thầu \/ NCC \/ Thợ/i }));
     expect(screen.getByText(/Công ty TNHH Phát triển VN Tech/i)).toBeInTheDocument();

@@ -23,6 +23,15 @@ public class ConstructionTaskEntity {
     @Column(nullable = false, length = 64)
     private String code;
 
+    @Column(name = "delivery_batch_id", length = 64)
+    private String deliveryBatchId;
+
+    @Column(name = "procurement_batch_id", length = 64)
+    private String procurementBatchId;
+
+    @Column(name = "work_title", length = 255)
+    private String workTitle = "";
+
     @Column(name = "assignee_id", nullable = false, length = 64)
     private String assigneeId;
 
@@ -81,6 +90,12 @@ public class ConstructionTaskEntity {
     public void setProjectId(String projectId) { this.projectId = projectId; }
     public String getCode() { return code; }
     public void setCode(String code) { this.code = code; }
+    public String getDeliveryBatchId() { return deliveryBatchId; }
+    public void setDeliveryBatchId(String deliveryBatchId) { this.deliveryBatchId = deliveryBatchId; }
+    public String getProcurementBatchId() { return procurementBatchId; }
+    public void setProcurementBatchId(String procurementBatchId) { this.procurementBatchId = procurementBatchId; }
+    public String getWorkTitle() { return workTitle; }
+    public void setWorkTitle(String workTitle) { this.workTitle = workTitle != null ? workTitle : ""; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
     public String getLocationNodeId() { return locationNodeId; }

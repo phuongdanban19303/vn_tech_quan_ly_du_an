@@ -72,8 +72,9 @@ import {
   buildPortfolioReport,
   buildProjectOverviewReport
 } from '../domain/project-analytics.js';
+import { applyProjectBomImport } from '../domain/project-bom-import.js';
 
-const STORAGE_KEY = 'yb04_project_management_state_v2';
+const STORAGE_KEY = 'yb04_project_management_state_v3';
 
 function cloneSeed() {
   return JSON.parse(JSON.stringify(seedData));
@@ -111,8 +112,17 @@ export function createDataStore() {
   }
 
   const persist = () => {
-    if (typeof window !== 'undefined') {
+    if (typeof window === 'undefined') return;
+    try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // If localStorage quota is exceeded by large dataUrls, strip dataUrl while keeping blobKey in memory
+      const stripped = JSON.stringify(state, (key, val) => (key === 'dataUrl' ? '' : val));
+      try {
+        window.localStorage.setItem(STORAGE_KEY, stripped);
+      } catch {
+        // Ignore storage errors in restricted environments
+      }
     }
   };
 
@@ -145,6 +155,20 @@ export function createDataStore() {
       return created;
     },
 
+    bulkAddUsers(rows = []) {
+      let added = 0;
+      let skipped = 0;
+      for (const row of rows) {
+        try {
+          this.addUser(row);
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      return { added, skipped };
+    },
+
     editUser(userId, patch) {
       const updated = updateUser(userId, patch, state.users);
       state = {
@@ -162,6 +186,20 @@ export function createDataStore() {
       return created;
     },
 
+    bulkAddPartners(rows = []) {
+      let added = 0;
+      let skipped = 0;
+      for (const row of rows) {
+        try {
+          this.addPartner(row);
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      return { added, skipped };
+    },
+
     editPartner(partnerId, patch) {
       const updated = updatePartner(partnerId, patch, state.partners);
       state = {
@@ -177,6 +215,27 @@ export function createDataStore() {
       state = { ...state, locations: [...state.locations, created] };
       persist();
       return created;
+    },
+
+    bulkAddLocations(projectId, rows = []) {
+      let added = 0;
+      let skipped = 0;
+      for (const row of rows) {
+        try {
+          let parentId = row.parentId || null;
+          if (!parentId && row.parentCode) {
+            const parent = state.locations.find(
+              (l) => l.projectId === projectId && String(l.code || '').toUpperCase() === row.parentCode.toUpperCase()
+            );
+            parentId = parent ? parent.id : null;
+          }
+          this.addLocation({ ...row, projectId, parentId });
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      return { added, skipped };
     },
 
     editLocation(nodeId, patch) {
@@ -244,6 +303,17 @@ export function createDataStore() {
       };
       persist();
       return updated;
+    },
+
+    importProjectBom(projectId, rows, options = {}) {
+      const result = applyProjectBomImport(state, projectId, rows, options);
+      state = {
+        ...state,
+        products: result.products,
+        allocations: result.allocations
+      };
+      persist();
+      return result;
     },
 
     addStep(projectId, input) {
@@ -522,6 +592,20 @@ export function createDataStore() {
       return created;
     },
 
+    bulkAddProcurements(projectId, rows = []) {
+      let added = 0;
+      let skipped = 0;
+      for (const row of rows) {
+        try {
+          this.addProcurement(projectId, row);
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      return { added, skipped };
+    },
+
     editProcurement(batchId, patch) {
       const list = state.procurements || [];
       const current = list.find((b) => b.id === batchId);
@@ -534,6 +618,18 @@ export function createDataStore() {
         allocations: state.allocations
       });
       const nextProcs = list.map((b) => (b.id === batchId ? updated : b));
+      let nextDeliveries = state.deliveries || [];
+      if (patch.requiresInstallation !== undefined || patch.batchName !== undefined) {
+        nextDeliveries = nextDeliveries.map((d) => (
+          d.procurementBatchId === batchId
+            ? {
+                ...d,
+                ...(patch.requiresInstallation !== undefined ? { requiresInstallation: updated.requiresInstallation } : {}),
+                ...(patch.batchName !== undefined ? { batchName: updated.batchName } : {})
+              }
+            : d
+        ));
+      }
       let nextAllocs = state.allocations;
       if (updated.status === 'received') {
         const receivedIds = new Set((updated.items || []).map((i) => i.allocationId));
@@ -543,7 +639,7 @@ export function createDataStore() {
             : a
         ));
       }
-      state = { ...state, procurements: nextProcs, allocations: nextAllocs };
+      state = { ...state, procurements: nextProcs, deliveries: nextDeliveries, allocations: nextAllocs };
       persist();
       return updated;
     },
@@ -568,6 +664,7 @@ export function createDataStore() {
           users: state.users,
           locations: state.locations,
           allocations: state.allocations,
+          procurements: state.procurements || [],
           existingDeliveries: list
         }
       );
@@ -576,6 +673,20 @@ export function createDataStore() {
       state = { ...state, deliveries: nextDeliveries, allocations: nextAllocs };
       persist();
       return created;
+    },
+
+    bulkAddDeliveries(projectId, rows = []) {
+      let added = 0;
+      let skipped = 0;
+      for (const row of rows) {
+        try {
+          this.addDelivery(projectId, row);
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      return { added, skipped };
     },
 
     editDelivery(batchId, patch) {
@@ -617,6 +728,8 @@ export function createDataStore() {
           partners: state.partners,
           locations: state.locations,
           allocations: state.allocations,
+          procurements: state.procurements || [],
+          deliveries: state.deliveries || [],
           existingTasks: list
         }
       );
@@ -625,6 +738,20 @@ export function createDataStore() {
       state = { ...state, constructions: nextConstructions, allocations: nextAllocs };
       persist();
       return created;
+    },
+
+    bulkAddConstructions(projectId, rows = []) {
+      let added = 0;
+      let skipped = 0;
+      for (const row of rows) {
+        try {
+          this.addConstruction(projectId, row);
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      return { added, skipped };
     },
 
     editConstruction(taskId, patch) {
@@ -637,7 +764,9 @@ export function createDataStore() {
         users: state.users,
         partners: state.partners,
         locations: state.locations,
-        allocations: state.allocations
+        allocations: state.allocations,
+        procurements: state.procurements || [],
+        deliveries: state.deliveries || []
       });
       const nextConstructions = list.map((c) => (c.id === taskId ? updated : c));
       const nextAllocs = syncProjectAllocations(state.allocations, current.projectId, state.deliveries || [], nextConstructions);
@@ -712,8 +841,15 @@ export function createDataStore() {
     completeAcceptance(projectId) {
       const current = this.getOrInitAcceptance(projectId);
       const pAllocs = state.allocations.filter((a) => a.projectId === projectId);
+      const pProcs = (state.procurements || []).filter((p) => p.projectId === projectId);
+      const pDels = (state.deliveries || []).filter((d) => d.projectId === projectId);
       const pCons = (state.constructions || []).filter((c) => c.projectId === projectId);
-      const updated = completeAcceptanceDossier(current, { allocations: pAllocs, constructions: pCons });
+      const updated = completeAcceptanceDossier(current, {
+        allocations: pAllocs,
+        procurements: pProcs,
+        deliveries: pDels,
+        constructions: pCons
+      });
       const nextAllocs = state.allocations.map((a) => (
         a.projectId === projectId ? { ...a, fulfillmentStatus: 'accepted' } : a
       ));

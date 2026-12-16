@@ -80,3 +80,44 @@ test('T5: Bước 5 BGNThu kế thừa Hợp đồng từ SPEC-002, kiểm soát
   });
   assert.equal(completed.acceptanceStatus, 'completed');
 });
+
+test('SPEC-005 F5: Cổng đóng Bước 5 BGNThu kiểm tra theo Lô hàng (chặn Lô Có LĐ chưa thi công / Lô Không LĐ chưa giao)', () => {
+  let dossier = initializeAcceptanceDossier(
+    { projectId: 'proj-1', assigneeId: 'user-2', assigneeRole: 'KE_TOAN' },
+    { users: USERS }
+  );
+  for (const doc of dossier.documents) {
+    dossier = uploadAcceptanceFile(dossier, doc.id, { fileName: `${doc.docType}.pdf`, sizeBytes: 1000, uploadedBy: 'user-2' }, { users: USERS });
+    dossier = updateAcceptanceDocumentStatus(dossier, doc.id, { approvalStatus: 'da_duoc_duyet', reviewerId: 'user-1' }, { users: USERS });
+  }
+
+  const procurements = [
+    { id: 'p-cm', projectId: 'proj-1', code: 'NM-CM', batchName: 'Lô Chăn màn', requiresInstallation: false, status: 'received' },
+    { id: 'p-tv', projectId: 'proj-1', code: 'NM-TV', batchName: 'Lô TV', requiresInstallation: true, status: 'received' }
+  ];
+
+  // Lô Không LĐ chưa giao (chưa delivered) -> chặn 409 STEP_PREREQUISITE_NOT_MET
+  assert.throws(
+    () => completeAcceptanceDossier(dossier, { procurements, deliveries: [], constructions: [] }),
+    (err) => (err.code === ERROR_CODES.CONSTRUCTION_NOT_COMPLETED || err.code === ERROR_CODES.STEP_PREREQUISITE_NOT_MET) && err.status === 409
+  );
+
+  const deliveries = [
+    { id: 'd-cm', projectId: 'proj-1', code: 'GN-CM', procurementBatchId: 'p-cm', batchName: 'Lô Chăn màn', requiresInstallation: false, status: 'delivered' },
+    { id: 'd-tv', projectId: 'proj-1', code: 'GN-TV', procurementBatchId: 'p-tv', batchName: 'Lô TV', requiresInstallation: true, status: 'delivered' }
+  ];
+
+  // Lô Có LĐ đã giao nhưng chưa có phiếu Bước 4 -> chặn 409 CONSTRUCTION_NOT_COMPLETED
+  assert.throws(
+    () => completeAcceptanceDossier(dossier, { procurements, deliveries, constructions: [] }),
+    (err) => err.code === ERROR_CODES.CONSTRUCTION_NOT_COMPLETED && err.status === 409
+  );
+
+  // Khi Lô Có LĐ đã có phiếu thi công da_xong + handoverConfirmed -> đóng thành công
+  const completed = completeAcceptanceDossier(dossier, {
+    procurements,
+    deliveries,
+    constructions: [{ id: 'c-tv', deliveryBatchId: 'd-tv', procurementBatchId: 'p-tv', constructionStatus: 'da_xong', handoverConfirmed: true }]
+  });
+  assert.equal(completed.acceptanceStatus, 'completed');
+});

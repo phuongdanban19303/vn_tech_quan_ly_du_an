@@ -32,7 +32,8 @@ export default function DashboardPage({
     twoPhaseProgress,
     externalCosts,
     goodsFunnel,
-    riskAlerts
+    riskAlerts,
+    exceptionItems = []
   } = overviewReport;
 
   const highRiskCount = riskAlerts.filter((r) => r.severity === 'high').length;
@@ -169,6 +170,65 @@ export default function DashboardPage({
         riskAlerts={riskAlerts}
         onOpenFulfillment={() => onNavigateTab('fulfillment')}
       />
+
+      {/* Contextual Exception Items (Only Offsite / Short Delivery / Install Failed) */}
+      {exceptionItems.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Mặt hàng cần theo dõi tiến độ ({exceptionItems.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Chỉ lọc các mặt hàng đang gửi kho tạm, chưa giao đủ số lượng hoặc gặp vướng mắc lắp đặt.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('allocations')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+            >
+              Xem Bảng kê Hàng hóa Dự án <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="py-2 px-3 font-semibold">Mặt hàng</th>
+                  <th className="py-2 px-3 font-semibold text-right">Đã giao / Tổng SL</th>
+                  <th className="py-2 px-3 font-semibold">Tình trạng cần xử lý</th>
+                  <th className="py-2 px-3 font-semibold">Ghi chú kho tạm</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {exceptionItems.slice(0, 6).map((item) => (
+                  <tr key={item.allocationId} className="hover:bg-slate-50">
+                    <td className="py-2 px-3 font-semibold text-slate-900">{item.productName}</td>
+                    <td className="py-2 px-3 text-right tabular-nums">
+                      <strong>{item.receivedQty}</strong> / {item.totalQty} {item.unit}
+                    </td>
+                    <td className="py-2 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
+                          item.issueType === 'INSTALL_FAILED'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : item.issueType === 'OFFSITE_WAREHOUSE'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {item.issueLabel}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-slate-600">{item.offsiteWarehouseNote || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

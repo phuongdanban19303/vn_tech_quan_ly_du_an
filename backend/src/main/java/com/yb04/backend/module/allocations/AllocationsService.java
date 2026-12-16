@@ -12,10 +12,13 @@ import com.yb04.backend.module.projects.ProjectsService;
 import com.yb04.backend.repository.ProductRepository;
 import com.yb04.backend.repository.ProjectAllocationRepository;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -172,6 +175,112 @@ public class AllocationsService {
             current.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         }
         return allocationRepository.save(current);
+    }
+
+    @Transactional
+    public Map<String, Object> importBom(String projectId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        if (body == null || !(body.get("rows") instanceof List<?> rawRows) || rawRows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách mặt hàng import (rows) không được trống.");
+        }
+        String mode = body.get("mode") != null && !asString(body.get("mode")).isBlank()
+                ? asString(body.get("mode")).trim().toLowerCase(Locale.ROOT)
+                : "append";
+        if (!"append".equals(mode) && !"replace".equals(mode)) {
+            throw DomainException.badRequest(ErrorCode.INVALID_ENUM_VALUE, "Chế độ import \"" + mode + "\" không hợp lệ (append | replace).");
+        }
+
+        List<ProjectAllocationEntity> existingAllocs = allocationRepository.findByProjectId(projectId);
+        if ("replace".equals(mode) && !existingAllocs.isEmpty()) {
+            allocationRepository.deleteAll(existingAllocs);
+            existingAllocs = new ArrayList<>();
+        }
+        Map<String, ProjectAllocationEntity> allocByProduct = existingAllocs.stream()
+                .collect(Collectors.toMap(ProjectAllocationEntity::getProductId, a -> a, (a, b) -> a));
+
+        int importedCount = 0;
+        int updatedCount = 0;
+        int index = 0;
+
+        for (Object entry : rawRows) {
+            index++;
+            if (!(entry instanceof Map<?, ?> row)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dòng bảng kê số " + index + " không hợp lệ.");
+            }
+            String name = ValidationUtils.requireNonEmpty(asString(row.get("name")), "Tên hàng hóa dòng " + index);
+            int qty = ValidationUtils.requirePositiveInt(asInt(row.get("qty")), "Số lượng dòng " + index);
+            String rawSku = asString(row.get("sku"));
+            String sku = (rawSku != null && !rawSku.isBlank())
+                    ? rawSku.trim().toUpperCase(Locale.ROOT)
+                    : "IMP-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+            String unit = (row.get("unit") != null && !asString(row.get("unit")).isBlank())
+                    ? asString(row.get("unit")).trim()
+                    : "Chiếc";
+            String category = (row.get("category") != null && !asString(row.get("category")).isBlank())
+                    ? asString(row.get("category")).trim().toUpperCase(Locale.ROOT)
+                    : "KHAC";
+            String originType = "IMPORTED".equalsIgnoreCase(asString(row.get("originType"))) ? "IMPORTED" : "DOMESTIC_VN";
+            boolean requiresInstall = row.get("requiresInstallation") == null || Boolean.TRUE.equals(row.get("requiresInstallation"));
+            String note = ValidationUtils.optionalString(asString(row.get("note")));
+
+            ProductEntity product = productRepository.findBySkuIgnoreCase(sku).orElse(null);
+            if (product == null) {
+                product = new ProductEntity();
+                product.setId("prod-imp-" + UUID.randomUUID().toString().substring(0, 8));
+                product.setSku(sku);
+                product.setName(name);
+                product.setCategory(category);
+                product.setUnit(unit);
+                product.setUnitPriceVat(0.0);
+                product.setOriginType(originType);
+                product.setDefaultRequiresInstallation(requiresInstall);
+                product.setNote(note);
+                product.setActive(true);
+                product = productRepository.save(product);
+            }
+
+            List<Map<String, Object>> siteAllocs = new ArrayList<>();
+            String locId = asString(row.get("locationNodeId"));
+            if (locId != null && !locId.isBlank()) {
+                String validLocId = locationsService.assertValidLeafLocation(locId.trim(), projectId, "Điểm triển khai").getId();
+                siteAllocs.add(Map.of("locationNodeId", validLocId, "qty", qty, "note", ""));
+            }
+
+            ProjectAllocationEntity existing = allocByProduct.get(product.getId());
+            if (existing != null) {
+                existing.setTotalQty(qty);
+                existing.setOriginType(originType);
+                existing.setRequiresInstallation(requiresInstall);
+                if (!siteAllocs.isEmpty()) {
+                    existing.setSiteAllocations(siteAllocs);
+                }
+                allocationRepository.save(existing);
+                updatedCount++;
+            } else {
+                ProjectAllocationEntity created = new ProjectAllocationEntity();
+                created.setId("alloc-imp-" + UUID.randomUUID().toString().substring(0, 8));
+                created.setProjectId(projectId);
+                created.setProductId(product.getId());
+                created.setTotalQty(qty);
+                created.setUnitPriceVat(0.0);
+                created.setOriginType(originType);
+                created.setRequiresInstallation(requiresInstall);
+                created.setFulfillmentStatus("pending_purchase");
+                created.setSiteAllocations(siteAllocs);
+                created.setNote(note);
+                created = allocationRepository.save(created);
+                allocByProduct.put(product.getId(), created);
+                importedCount++;
+            }
+        }
+
+        List<ProjectAllocationEntity> finalList = allocationRepository.findByProjectId(projectId);
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("importedCount", importedCount);
+        summary.put("updatedCount", updatedCount);
+        summary.put("totalCount", finalList.size());
+        summary.put("items", finalList);
+        return summary;
     }
 
     private List<Map<String, Object>> validateContractorSplits(Object raw, int totalQty, List<String> contractorIds) {

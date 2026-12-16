@@ -1,0 +1,632 @@
+import { DomainError, ERROR_CODES, requireNonEmptyString } from './errors.js';
+import { normalizeViText } from './project-bom-import.js';
+import { ORIGIN_SCOPES, PROCUREMENT_ROLES } from './fulfillment-procurement.js';
+import { LOCATION_LEVELS, PARTNER_TYPES, isLeafLocation } from './partners-locations.js';
+
+export const IMPORT_ENTITY_TYPES = Object.freeze({
+  PROCUREMENT: 'PROCUREMENT',
+  DELIVERY: 'DELIVERY',
+  CONSTRUCTION: 'CONSTRUCTION',
+  LOCATION: 'LOCATION',
+  PARTNER: 'PARTNER',
+  USER: 'USER'
+});
+
+const VALID_ENTITY_TYPES = Object.values(IMPORT_ENTITY_TYPES);
+const HEADER_SCAN_LIMIT = 10;
+const PERCENT_MIN = 0;
+const PERCENT_MAX = 100;
+
+function splitDelimitedLine(line, delimiter) {
+  const cells = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+    if (ch === delimiter && !inQuotes) {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function detectDelimiter(lines) {
+  const sample = lines.slice(0, HEADER_SCAN_LIMIT).join('\n');
+  const tabCount = (sample.match(/\t/g) || []).length;
+  const semiCount = (sample.match(/;/g) || []).length;
+  const commaCount = (sample.match(/,/g) || []).length;
+  if (tabCount >= semiCount && tabCount >= commaCount && tabCount > 0) return '\t';
+  if (semiCount > commaCount && semiCount > 0) return ';';
+  return ',';
+}
+
+function parseNumberOrZero(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (raw === null || raw === undefined) return 0;
+  const cleaned = String(raw).trim().replace(/[đd₫%\s]/gi, '');
+  if (!cleaned) return 0;
+  const normalized = cleaned.replace(/[.,](?=\d{3}(?:[^\d]|$))/g, '').replace(',', '.');
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : NaN;
+}
+
+function parseBooleanVi(raw, defaultValue = true) {
+  const n = normalizeViText(raw);
+  if (!n) return defaultValue;
+  if (n.includes('khong') || n === 'no' || n === 'false' || n === '0' || n === 'kld') return false;
+  if (n.includes('co') || n === 'yes' || n === 'true' || n === '1' || n === 'cld') return true;
+  return defaultValue;
+}
+
+function parseOriginScope(raw) {
+  const n = normalizeViText(raw);
+  if (n.includes('hon hop') || n === 'mixed') return ORIGIN_SCOPES.MIXED;
+  if (n.includes('nhap khau') || n === 'imported') return ORIGIN_SCOPES.IMPORTED;
+  return ORIGIN_SCOPES.DOMESTIC_VN;
+}
+
+function parseProcurementRole(raw) {
+  const n = normalizeViText(raw);
+  if (n.includes('ke toan') || n === 'ke_toan_mua_hang') return PROCUREMENT_ROLES.KE_TOAN_MUA_HANG;
+  return PROCUREMENT_ROLES.NGUOI_MUA_HANG;
+}
+
+function parseLocationLevel(raw) {
+  const n = normalizeViText(raw);
+  if (n === 'area' || n.includes('xa') || n.includes('khu vuc')) return LOCATION_LEVELS.AREA;
+  if (n === 'school' || n.includes('truong')) return LOCATION_LEVELS.SCHOOL;
+  if (n === 'branch' || n.includes('phan hieu') || n.includes('nhanh')) return LOCATION_LEVELS.BRANCH;
+  return LOCATION_LEVELS.FACILITY;
+}
+
+function parsePartnerType(raw) {
+  const n = normalizeViText(raw);
+  if (n === 'contractor' || n.includes('nha thau') || n.includes('lien danh')) return PARTNER_TYPES.CONTRACTOR;
+  if (n === 'installer' || n.includes('tho') || n.includes('thi cong') || n.includes('lap dat')) return PARTNER_TYPES.INSTALLER;
+  if (n === 'supplier' || n.includes('ncc') || n.includes('cung cap')) return PARTNER_TYPES.SUPPLIER;
+  return null;
+}
+
+function findUser(raw, users = []) {
+  const n = normalizeViText(raw);
+  if (!n) return users[0] || null;
+  return (
+    users.find((u) => u && (normalizeViText(u.id) === n || normalizeViText(u.fullName) === n)) ||
+    users.find((u) => u && normalizeViText(u.fullName).includes(n)) ||
+    null
+  );
+}
+
+function findPartnerByType(raw, type, partners = []) {
+  const n = normalizeViText(raw);
+  const scoped = partners.filter((p) => p && p.type === type && p.active !== false);
+  if (!n) return null;
+  return (
+    scoped.find((p) => normalizeViText(p.code) === n || normalizeViText(p.name) === n || normalizeViText(p.id) === n) ||
+    scoped.find((p) => normalizeViText(p.name).includes(n)) ||
+    null
+  );
+}
+
+function findLeafLocation(raw, locations = []) {
+  const active = locations.filter((l) => l && l.active !== false);
+  const leaves = active.filter((l) => isLeafLocation(l.id, active));
+  const n = normalizeViText(raw);
+  if (!n) return leaves[0] || null;
+  return (
+    leaves.find((l) => normalizeViText(l.code) === n || normalizeViText(l.name) === n || normalizeViText(l.id) === n) ||
+    leaves.find((l) => normalizeViText(l.name).includes(n)) ||
+    null
+  );
+}
+
+const COLUMN_MATCHERS = {
+  [IMPORT_ENTITY_TYPES.PROCUREMENT]: {
+    required: ['code'],
+    match(h) {
+      if (h.includes('ma lo') || h === 'ma' || h === 'code') return 'code';
+      if (h.includes('ten lo') || h.includes('ten hang') || h === 'name') return 'batchName';
+      if (h.includes('nguon goc') || h.includes('origin')) return 'originScope';
+      if (h.includes('phan loai') || h.includes('lap dat') || h === 'ld') return 'requiresInstallation';
+      if (h.includes('quy mo') || h.includes('so luong')) return 'quantitySummary';
+      if (h.includes('nha cung cap') || h.includes('ncc') || h === 'supplier') return 'supplier';
+      if (h.includes('nguoi phu trach') || h.includes('dam nhiem') || h === 'assignee') return 'assignee';
+      if (h.includes('vai tro') || h === 'role') return 'assigneeRole';
+      if (h.includes('ngay dat') || h === 'orderedat') return 'orderedAt';
+      if (h.includes('hua giao') || h.includes('promised')) return 'supplierPromisedAt';
+      if (h.includes('lo trinh') || h === 'route') return 'routeNote';
+      if (h.includes('ghi chu') || h === 'note') return 'note';
+      return null;
+    }
+  },
+  [IMPORT_ENTITY_TYPES.DELIVERY]: {
+    required: ['code'],
+    match(h) {
+      if (h.includes('ma dot') || h === 'ma' || h === 'code') return 'code';
+      if (h.includes('ma lo b1') || h.includes('lo nhap') || h.includes('procurement')) return 'procurementCode';
+      if (h.includes('ten lo') || h.includes('ten hang')) return 'batchName';
+      if (h.includes('phan loai') || h.includes('lap dat') || h === 'ld') return 'requiresInstallation';
+      if (h.includes('diem nhan') || h.includes('dia diem') || h.includes('truong')) return 'location';
+      if (h.includes('nguoi phu trach') || h === 'assignee') return 'assignee';
+      if (h.includes('ngay du kien') || h.includes('ngay giao')) return 'plannedDeliveryAt';
+      if (h.includes('tai diem')) return 'siteReceivedPercent';
+      if (h.includes('gui kho tam') && !h.includes('ghi chu')) return 'offsiteStoredPercent';
+      if (h.includes('ghi chu kho') || h.includes('phat sinh tai diem')) return 'offsiteWarehouseNote';
+      if (h.includes('van chuyen') || h.includes('shipping')) return 'shippingCost';
+      if (h.includes('khoan phat sinh') || h.includes('ten khoan')) return 'extraCostName';
+      if (h.includes('so tien phat sinh') || h.includes('tien phat sinh')) return 'extraCostAmount';
+      return null;
+    }
+  },
+  [IMPORT_ENTITY_TYPES.CONSTRUCTION]: {
+    required: ['code'],
+    match(h) {
+      if (h.includes('ma phieu') || h === 'ma' || h === 'code') return 'code';
+      if (h.includes('ma lo') || h.includes('lo hang')) return 'batchCode';
+      if (h.includes('ten hang muc') || h.includes('hang muc') || h.includes('ten lo')) return 'workTitle';
+      if (h.includes('diem thi cong') || h.includes('dia diem') || h.includes('truong')) return 'location';
+      if (h.includes('giam sat') || h.includes('phu trach')) return 'assignee';
+      if (h.includes('doi tac') || h.includes('doi tho')) return 'installer';
+      if (h.includes('cam ket') || h.includes('promised')) return 'promisedHandoverAt';
+      if (h.includes('dung nctm') || h.includes('co nctm')) return 'usesExternalWorkers';
+      if (h.includes('ho ten tho') || h.includes('ten tho')) return 'workerName';
+      if (h.includes('sdt tho') || h.includes('dien thoai tho')) return 'workerPhone';
+      if (h.includes('cp thi cong') || h.includes('chi phi thi cong') || h.includes('thue tho')) return 'laborCost';
+      if (h.includes('khoan phu cap') || h.includes('ten phu cap')) return 'allowanceName';
+      if (h.includes('so tien phu cap') || h.includes('tien phu cap')) return 'allowanceAmount';
+      if (h.includes('ghi chu') || h === 'note') return 'note';
+      return null;
+    }
+  },
+  [IMPORT_ENTITY_TYPES.LOCATION]: {
+    required: ['code', 'name'],
+    match(h) {
+      if (h.includes('ma cap cha') || h.includes('cap cha') || h === 'parentcode') return 'parentCode';
+      if (h.includes('ma diem') || h === 'ma' || h === 'code') return 'code';
+      if (h.includes('ten diem') || h.includes('ten dia diem') || h === 'ten' || h === 'name') return 'name';
+      if (h.includes('cap dia diem') || h === 'cap' || h === 'level') return 'levelType';
+      if (h.includes('dia chi') || h === 'address') return 'address';
+      if (h.includes('nguoi lien he') || h.includes('dau moi')) return 'contactName';
+      if (h.includes('sdt') || h.includes('dien thoai') || h === 'phone') return 'phone';
+      return null;
+    }
+  },
+  [IMPORT_ENTITY_TYPES.PARTNER]: {
+    required: ['code', 'name'],
+    match(h) {
+      if (h.includes('ma doi tac') || h === 'ma' || h === 'code') return 'code';
+      if (h.includes('ten doi tac') || h === 'ten' || h === 'name') return 'name';
+      if (h.includes('loai') || h === 'type') return 'type';
+      if (h.includes('nguoi lien he') || h.includes('dau moi')) return 'contactName';
+      if (h.includes('vai tro') || h.includes('chuc vu')) return 'contactRole';
+      if (h.includes('sdt') || h.includes('dien thoai') || h === 'phone') return 'phone';
+      if (h.includes('ghi chu') || h === 'note') return 'note';
+      return null;
+    }
+  },
+  [IMPORT_ENTITY_TYPES.USER]: {
+    required: ['fullName'],
+    match(h) {
+      if (h.includes('ho va ten') || h.includes('ho ten') || h === 'ten' || h === 'fullname') return 'fullName';
+      if (h.includes('sdt') || h.includes('dien thoai') || h === 'phone') return 'phone';
+      if (h.includes('email')) return 'email';
+      if (h.includes('vai tro') || h.includes('chuc vu') || h === 'role') return 'defaultRole';
+      if (h.includes('ghi chu') || h === 'note') return 'note';
+      return null;
+    }
+  }
+};
+
+function findHeaderRow(entityType, rows) {
+  const matcher = COLUMN_MATCHERS[entityType];
+  const limit = Math.min(rows.length, HEADER_SCAN_LIMIT);
+  for (let r = 0; r < limit; r += 1) {
+    const row = rows[r];
+    if (!Array.isArray(row)) continue;
+    const mapping = {};
+    row.forEach((cell, idx) => {
+      const key = matcher.match(normalizeViText(cell));
+      if (key && mapping[key] === undefined) {
+        mapping[key] = idx;
+      }
+    });
+    const hasRequired = matcher.required.every((reqKey) => mapping[reqKey] !== undefined);
+    if (hasRequired) {
+      return { headerIndex: r, mapping };
+    }
+  }
+  return null;
+}
+
+function cellVal(row, mapping, key) {
+  if (mapping[key] === undefined) return '';
+  return String(row[mapping[key]] ?? '').trim();
+}
+
+function orderLocationsParentFirst(rows) {
+  const codeSet = new Set(rows.map((r) => r.code));
+  const placed = new Set();
+  const ordered = [];
+  let remaining = [...rows];
+  let guard = rows.length + 2;
+
+  while (remaining.length > 0 && guard > 0) {
+    guard -= 1;
+    const nextRemaining = [];
+    for (const row of remaining) {
+      const needsLocalParent = row.parentCode && codeSet.has(row.parentCode);
+      if (!needsLocalParent || placed.has(row.parentCode)) {
+        ordered.push(row);
+        placed.add(row.code);
+      } else {
+        nextRemaining.push(row);
+      }
+    }
+    if (nextRemaining.length === remaining.length) {
+      ordered.push(...nextRemaining);
+      break;
+    }
+    remaining = nextRemaining;
+  }
+  return ordered;
+}
+
+/**
+ * Generate a UTF-8 BOM CSV template with realistic sample rows for Excel testing.
+ * @param {string} entityType
+ * @returns {string}
+ */
+export function buildEntityCsvTemplate(entityType) {
+  if (!VALID_ENTITY_TYPES.includes(entityType)) {
+    throw new DomainError(ERROR_CODES.INVALID_ENUM_VALUE, 400, `Loại thực thể "${entityType}" không hợp lệ.`);
+  }
+
+  const templates = {
+    [IMPORT_ENTITY_TYPES.PROCUREMENT]: [
+      'Mã lô,Tên lô hàng,Nguồn gốc,Phân loại LĐ,Quy mô,Nhà cung cấp,Người phụ trách,Vai trò,Ngày đặt mua,Ngày NCC hứa giao,Lộ trình,Ghi chú',
+      'NM-MAU-01,Lô Smart TV Samsung 65 inch,Nhập khẩu,Có LĐ,30 chiếc TV,Samsung,Trần Thị Hương,Kế toán mua hàng,2026-12-01,2026-12-10,Kho Bắc Ninh về Ba Vì,Đủ CO-CQ',
+      'NM-MAU-02,Lô Chăn màn bán trú,SX tại VN,Không LĐ,200 bộ chăn màn,Samsung,Nguyễn Văn Minh,Người mua hàng,2026-12-02,2026-12-12,Xưởng Chương Mỹ về trường,Giao thẳng điểm trường'
+    ],
+    [IMPORT_ENTITY_TYPES.DELIVERY]: [
+      'Mã đợt,Mã lô B1,Tên lô hàng,Phân loại LĐ,Điểm nhận,Người phụ trách,Ngày dự kiến giao,% Tại điểm,% Gửi kho tạm,Ghi chú kho tạm,CP Vận chuyển,Khoản phát sinh,Số tiền phát sinh',
+      'GN-MAU-01,,Lô Chăn màn bán trú,Không LĐ,,Nguyễn Văn Minh,2026-12-14,50,50,50% gửi tạm kho Ba Vì,3000000,Phí bốc xếp & kho phụ,1200000',
+      'GN-MAU-02,,Lô Smart TV 65 inch,Có LĐ,,Nguyễn Văn Minh,2026-12-15,100,0,,2500000,,0'
+    ],
+    [IMPORT_ENTITY_TYPES.CONSTRUCTION]: [
+      'Mã phiếu,Mã lô,Tên hạng mục thi công,Điểm thi công,Giám sát phụ trách,Đối tác thi công,Ngày thợ cam kết,Dùng NCTM,Họ tên thợ NCTM,SĐT thợ NCTM,CP Thi công,Khoản phụ cấp,Số tiền phụ cấp,Ghi chú',
+      'TC-MAU-01,,Lắp đặt Lô Smart TV 65 inch,,Nguyễn Văn Minh,,2026-12-18,Có,Nguyễn Văn Thợ,0988777666,12000000,Phụ cấp đi lại vùng xa,1500000,Lắp 30 phòng học',
+      'TC-MAU-02,,Lắp đặt Thiết bị Bếp Inox,,Nguyễn Văn Minh,,2026-12-20,Không,,,8000000,,0,Đấu điện 3 pha'
+    ],
+    [IMPORT_ENTITY_TYPES.LOCATION]: [
+      'Mã điểm,Tên điểm,Cấp địa điểm,Mã cấp cha,Địa chỉ,Người liên hệ,SĐT',
+      'TR-MAU-01,Trường Tiểu học Mẫu Ba Vì,SCHOOL,,Xã Yên Bài - Ba Vì,Thầy Hiệu trưởng,0981112233',
+      'DIEM-MAU-A,Điểm trường A (Khu chính),FACILITY,TR-MAU-01,Thôn 1 - Yên Bài,Anh Bảo vệ A,0982223344',
+      'DIEM-MAU-B,Điểm trường B (Khu lẻ),FACILITY,TR-MAU-01,Thôn 2 - Yên Bài,Cô Phụ trách B,0983334455'
+    ],
+    [IMPORT_ENTITY_TYPES.PARTNER]: [
+      'Mã đối tác,Tên đối tác,Loại,Người liên hệ,Vai trò liên hệ,SĐT,Ghi chú',
+      'NCC-SONY,Công ty Điện tử Sony VN,SUPPLIER,Anh Nam,Kinh doanh DA,0904556677,Cấp TV & loa',
+      'THO-BA-VI,Đội Thi công Điện nước Ba Vì,INSTALLER,Anh Hùng,Đội trưởng,0912667788,Thi công khu vực Ba Vì',
+      'NT-HANOI,Công ty Liên danh Thiết bị Hà Nội,CONTRACTOR,Chị Lan,Giám đốc DA,0989112233,Liên danh gói thầu'
+    ],
+    [IMPORT_ENTITY_TYPES.USER]: [
+      'Họ và tên,SĐT,Email,Vai trò mặc định,Ghi chú',
+      'Ngô Quang Huy,0905123456,huy.nq@company.vn,Giám sát thi công,Phụ trách khu vực Ba Vì',
+      'Đặng Thu Trang,0916789123,trang.dt@company.vn,Kế toán mua hàng,Kiểm soát chứng từ CO-CQ'
+    ]
+  };
+
+  return `\uFEFF${templates[entityType].join('\r\n')}\r\n`;
+}
+
+/**
+ * Parse a 2D array of spreadsheet cells for one of the 6 operational entities.
+ * @param {string} entityType
+ * @param {Array<Array<unknown>>} rawRows
+ * @param {{ users?: Array<any>, partners?: Array<any>, locations?: Array<any>, procurements?: Array<any>, deliveries?: Array<any> }} context
+ */
+export function parseEntityImportRows(entityType, rawRows, context = {}) {
+  if (!VALID_ENTITY_TYPES.includes(entityType)) {
+    throw new DomainError(ERROR_CODES.INVALID_ENUM_VALUE, 400, `Loại thực thể "${entityType}" không hợp lệ.`);
+  }
+  if (!Array.isArray(rawRows) || rawRows.length === 0) {
+    throw new DomainError(ERROR_CODES.INVALID_INPUT, 400, 'Dữ liệu bảng Excel trống hoặc không hợp lệ.');
+  }
+
+  const detected = findHeaderRow(entityType, rawRows);
+  if (!detected) {
+    throw new DomainError(
+      ERROR_CODES.INVALID_INPUT,
+      400,
+      'Không tìm thấy dòng tiêu đề cột hợp lệ. Hãy tải File Excel mẫu để đối chiếu tên cột.'
+    );
+  }
+
+  const { headerIndex, mapping } = detected;
+  const { users = [], partners = [], locations = [], procurements = [], deliveries = [] } = context;
+  const validRows = [];
+  const errorRows = [];
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  for (let i = headerIndex + 1; i < rawRows.length; i += 1) {
+    const row = Array.isArray(rawRows[i]) ? rawRows[i] : [];
+    const hasAnyValue = row.some((c) => c !== null && c !== undefined && String(c).trim() !== '');
+    if (!hasAnyValue) continue;
+    const rowNumber = i + 1;
+
+    if (entityType === IMPORT_ENTITY_TYPES.PROCUREMENT) {
+      const code = cellVal(row, mapping, 'code').toUpperCase();
+      const batchName = cellVal(row, mapping, 'batchName');
+      if (!code || !batchName) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Mã lô hoặc Tên lô hàng.' });
+        continue;
+      }
+      const supplierRaw = cellVal(row, mapping, 'supplier');
+      const supplier = findPartnerByType(supplierRaw, PARTNER_TYPES.SUPPLIER, partners) ||
+        partners.find((p) => p && p.type === PARTNER_TYPES.SUPPLIER);
+      if (!supplier) {
+        errorRows.push({ rowNumber, reason: `Không tìm thấy Nhà cung cấp "${supplierRaw}".` });
+        continue;
+      }
+      const assignee = findUser(cellVal(row, mapping, 'assignee'), users);
+      if (!assignee) {
+        errorRows.push({ rowNumber, reason: 'Không tìm thấy Người phụ trách hợp lệ.' });
+        continue;
+      }
+      validRows.push({
+        rowNumber,
+        code,
+        batchName,
+        originScope: parseOriginScope(cellVal(row, mapping, 'originScope')),
+        requiresInstallation: parseBooleanVi(cellVal(row, mapping, 'requiresInstallation'), true),
+        quantitySummary: cellVal(row, mapping, 'quantitySummary'),
+        supplierId: supplier.id,
+        supplierLabel: supplier.name,
+        assigneeId: assignee.id,
+        assigneeLabel: assignee.fullName,
+        assigneeRole: parseProcurementRole(cellVal(row, mapping, 'assigneeRole')),
+        orderedAt: cellVal(row, mapping, 'orderedAt') || todayIso,
+        supplierPromisedAt: cellVal(row, mapping, 'supplierPromisedAt') || null,
+        routeNote: cellVal(row, mapping, 'routeNote'),
+        note: cellVal(row, mapping, 'note')
+      });
+      continue;
+    }
+
+    if (entityType === IMPORT_ENTITY_TYPES.DELIVERY) {
+      const code = cellVal(row, mapping, 'code').toUpperCase();
+      if (!code) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Mã đợt giao nhận.' });
+        continue;
+      }
+      const procCode = cellVal(row, mapping, 'procurementCode').toUpperCase();
+      const linkedProc = procCode
+        ? procurements.find((p) => p && p.code.toUpperCase() === procCode)
+        : null;
+      const batchName = cellVal(row, mapping, 'batchName') || (linkedProc ? linkedProc.batchName : '');
+      if (!batchName) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Tên lô hàng (hoặc Mã lô B1 không tồn tại).' });
+        continue;
+      }
+      const loc = findLeafLocation(cellVal(row, mapping, 'location'), locations);
+      if (!loc) {
+        errorRows.push({ rowNumber, reason: 'Không tìm thấy Điểm nhận (nút lá) hợp lệ.' });
+        continue;
+      }
+      const assignee = findUser(cellVal(row, mapping, 'assignee'), users);
+      if (!assignee) {
+        errorRows.push({ rowNumber, reason: 'Không tìm thấy Người phụ trách hợp lệ.' });
+        continue;
+      }
+      const rawSite = cellVal(row, mapping, 'siteReceivedPercent');
+      const rawOff = cellVal(row, mapping, 'offsiteStoredPercent');
+      const sitePct = rawSite !== '' ? parseNumberOrZero(rawSite) : (rawOff !== '' ? PERCENT_MAX - parseNumberOrZero(rawOff) : PERCENT_MAX);
+      const offPct = rawOff !== '' ? parseNumberOrZero(rawOff) : PERCENT_MAX - sitePct;
+      if (
+        !Number.isFinite(sitePct) ||
+        !Number.isFinite(offPct) ||
+        sitePct < PERCENT_MIN ||
+        offPct < PERCENT_MIN ||
+        sitePct + offPct !== PERCENT_MAX
+      ) {
+        errorRows.push({ rowNumber, reason: `Tỷ lệ % tại điểm (${sitePct}%) + gửi kho tạm (${offPct}%) phải bằng 100%.` });
+        continue;
+      }
+      const offsiteWarehouseNote = cellVal(row, mapping, 'offsiteWarehouseNote');
+      if (offPct > 0 && !offsiteWarehouseNote) {
+        errorRows.push({ rowNumber, reason: 'Có gửi kho tạm (> 0%) nhưng thiếu Ghi chú kho tạm.' });
+        continue;
+      }
+      const shippingCost = Math.max(0, parseNumberOrZero(cellVal(row, mapping, 'shippingCost')) || 0);
+      const extraName = cellVal(row, mapping, 'extraCostName');
+      const extraAmount = Math.max(0, parseNumberOrZero(cellVal(row, mapping, 'extraCostAmount')) || 0);
+      const requiresInstallation = cellVal(row, mapping, 'requiresInstallation')
+        ? parseBooleanVi(cellVal(row, mapping, 'requiresInstallation'), true)
+        : (linkedProc ? linkedProc.requiresInstallation !== false : true);
+
+      validRows.push({
+        rowNumber,
+        code,
+        procurementBatchId: linkedProc ? linkedProc.id : null,
+        batchName,
+        requiresInstallation,
+        locationNodeId: loc.id,
+        locationLabel: loc.name,
+        assigneeId: assignee.id,
+        assigneeLabel: assignee.fullName,
+        plannedDeliveryAt: cellVal(row, mapping, 'plannedDeliveryAt') || todayIso,
+        siteReceivedPercent: sitePct,
+        offsiteStoredPercent: offPct,
+        offsiteWarehouseNote,
+        shippingCost,
+        extraCosts: extraName ? [{ name: extraName, amount: extraAmount }] : []
+      });
+      continue;
+    }
+
+    if (entityType === IMPORT_ENTITY_TYPES.CONSTRUCTION) {
+      const code = cellVal(row, mapping, 'code').toUpperCase();
+      if (!code) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Mã phiếu thi công.' });
+        continue;
+      }
+      const batchCode = cellVal(row, mapping, 'batchCode').toUpperCase();
+      const linkedDel = batchCode ? deliveries.find((d) => d && d.code.toUpperCase() === batchCode) : null;
+      const linkedProc = !linkedDel && batchCode ? procurements.find((p) => p && p.code.toUpperCase() === batchCode) : null;
+      if ((linkedDel && linkedDel.requiresInstallation === false) || (linkedProc && linkedProc.requiresInstallation === false)) {
+        errorRows.push({ rowNumber, reason: `Lô "${batchCode}" thuộc nhóm Không lắp đặt (Không LĐ), không được lập phiếu Bước 4.` });
+        continue;
+      }
+      const workTitle = cellVal(row, mapping, 'workTitle') || linkedDel?.batchName || linkedProc?.batchName || '';
+      if (!workTitle) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Tên hạng mục thi công.' });
+        continue;
+      }
+      const loc = findLeafLocation(cellVal(row, mapping, 'location'), locations);
+      if (!loc) {
+        errorRows.push({ rowNumber, reason: 'Không tìm thấy Điểm thi công (nút lá) hợp lệ.' });
+        continue;
+      }
+      const assignee = findUser(cellVal(row, mapping, 'assignee'), users);
+      if (!assignee) {
+        errorRows.push({ rowNumber, reason: 'Không tìm thấy Giám sát phụ trách hợp lệ.' });
+        continue;
+      }
+      const installerRaw = cellVal(row, mapping, 'installer');
+      const installer = installerRaw ? findPartnerByType(installerRaw, PARTNER_TYPES.INSTALLER, partners) : null;
+      const usesExternalWorkers = parseBooleanVi(cellVal(row, mapping, 'usesExternalWorkers'), false);
+      const workerName = cellVal(row, mapping, 'workerName');
+      const workerPhone = cellVal(row, mapping, 'workerPhone');
+      if (usesExternalWorkers && (!workerName || !workerPhone)) {
+        errorRows.push({ rowNumber, reason: 'Chọn Dùng NCTM = Có nhưng thiếu Họ tên hoặc SĐT thợ NCTM.' });
+        continue;
+      }
+      const laborCost = Math.max(0, parseNumberOrZero(cellVal(row, mapping, 'laborCost')) || 0);
+      const allowName = cellVal(row, mapping, 'allowanceName');
+      const allowAmount = Math.max(0, parseNumberOrZero(cellVal(row, mapping, 'allowanceAmount')) || 0);
+
+      validRows.push({
+        rowNumber,
+        code,
+        deliveryBatchId: linkedDel ? linkedDel.id : null,
+        procurementBatchId: linkedProc ? linkedProc.id : (linkedDel?.procurementBatchId || null),
+        workTitle,
+        locationNodeId: loc.id,
+        locationLabel: loc.name,
+        assigneeId: assignee.id,
+        assigneeLabel: assignee.fullName,
+        installerId: installer ? installer.id : null,
+        promisedHandoverAt: cellVal(row, mapping, 'promisedHandoverAt') || null,
+        usesExternalWorkers,
+        externalWorkers: usesExternalWorkers ? [{ fullName: workerName, phone: workerPhone }] : [],
+        laborCost,
+        allowanceExtraCosts: allowName ? [{ name: allowName, amount: allowAmount }] : [],
+        note: cellVal(row, mapping, 'note')
+      });
+      continue;
+    }
+
+    if (entityType === IMPORT_ENTITY_TYPES.LOCATION) {
+      const code = cellVal(row, mapping, 'code').toUpperCase();
+      const name = cellVal(row, mapping, 'name');
+      if (!code || !name) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Mã điểm hoặc Tên điểm.' });
+        continue;
+      }
+      const contactName = cellVal(row, mapping, 'contactName');
+      const phone = cellVal(row, mapping, 'phone');
+      validRows.push({
+        rowNumber,
+        code,
+        name,
+        levelType: parseLocationLevel(cellVal(row, mapping, 'levelType')),
+        parentCode: cellVal(row, mapping, 'parentCode').toUpperCase() || null,
+        address: cellVal(row, mapping, 'address'),
+        contacts: contactName ? [{ contactName, contactRole: 'Đầu mối', phone }] : []
+      });
+      continue;
+    }
+
+    if (entityType === IMPORT_ENTITY_TYPES.PARTNER) {
+      const code = cellVal(row, mapping, 'code').toUpperCase();
+      const name = cellVal(row, mapping, 'name');
+      const type = parsePartnerType(cellVal(row, mapping, 'type'));
+      if (!code || !name || !type) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Mã, Tên hoặc Loại đối tác không hợp lệ (CONTRACTOR/SUPPLIER/INSTALLER).' });
+        continue;
+      }
+      const contactName = cellVal(row, mapping, 'contactName');
+      const contactRole = cellVal(row, mapping, 'contactRole') || 'Đầu mối';
+      const phone = cellVal(row, mapping, 'phone');
+      validRows.push({
+        rowNumber,
+        code,
+        name,
+        type,
+        contacts: contactName ? [{ contactName, contactRole, phone }] : [],
+        note: cellVal(row, mapping, 'note')
+      });
+      continue;
+    }
+
+    if (entityType === IMPORT_ENTITY_TYPES.USER) {
+      const fullName = cellVal(row, mapping, 'fullName');
+      if (!fullName) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Họ và tên nhân sự.' });
+        continue;
+      }
+      validRows.push({
+        rowNumber,
+        fullName,
+        phone: cellVal(row, mapping, 'phone'),
+        email: cellVal(row, mapping, 'email'),
+        defaultRole: cellVal(row, mapping, 'defaultRole'),
+        note: cellVal(row, mapping, 'note')
+      });
+    }
+  }
+
+  const finalRows = entityType === IMPORT_ENTITY_TYPES.LOCATION
+    ? orderLocationsParentFirst(validRows)
+    : validRows;
+
+  return {
+    validRows: finalRows,
+    errorRows,
+    summary: {
+      totalRows: finalRows.length,
+      errorCount: errorRows.length
+    }
+  };
+}
+
+/**
+ * Parse CSV / TSV / directly pasted Excel text for one of the 6 operational entities.
+ * @param {string} entityType
+ * @param {string} rawText
+ * @param {Record<string, any>} context
+ */
+export function parseEntityImportText(entityType, rawText, context = {}) {
+  if (!VALID_ENTITY_TYPES.includes(entityType)) {
+    throw new DomainError(ERROR_CODES.INVALID_ENUM_VALUE, 400, `Loại thực thể "${entityType}" không hợp lệ.`);
+  }
+  const text = requireNonEmptyString(rawText, 'Nội dung bảng Excel/CSV').replace(/^\uFEFF/, '');
+  const lines = text.split(/\r?\n/);
+  const delimiter = detectDelimiter(lines);
+  const rows = lines.map((line) => splitDelimitedLine(line, delimiter));
+  return parseEntityImportRows(entityType, rows, context);
+}

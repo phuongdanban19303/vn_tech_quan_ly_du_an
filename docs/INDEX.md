@@ -20,6 +20,9 @@ last_updated: 2026-12-16
 | SPEC-002 | Quy trình Đấu thầu & Nhận Dự án (4 Bước) | [SPEC-002](specs/SPEC-002-quy-trinh-dau-thau-nhan-du-an.md) | [PLAN-002](plans/PLAN-002-quy-trinh-dau-thau-nhan-du-an.md) | done | 2026-12-15 |
 | SPEC-003 | Tái cấu trúc Không gian Dự án (5 Bước Cấp hàng–Thi công), Tổng quan & Báo cáo Tổng | [SPEC-003](specs/SPEC-003-quy-trinh-hang-hoa-du-an-va-bao-cao-tong-quan.md) | [PLAN-003](plans/PLAN-003-quy-trinh-hang-hoa-du-an-va-bao-cao-tong-quan.md) | done | 2026-12-16 |
 | SPEC-004 | Chuyển đổi Backend sang Java 21 (Spring Boot 3 + Spring Data JPA + PostgreSQL) | [SPEC-004](specs/SPEC-004-chuyen-doi-backend-java-spring-boot-postgresql.md) | [PLAN-004](plans/PLAN-004-chuyen-doi-backend-java-spring-boot-postgresql.md) | done | 2026-12-16 |
+| SPEC-005 | Tinh gọn Quy trình 5 Bước theo Lô hàng (Bỏ chọn sản phẩm lẻ) | [SPEC-005](specs/SPEC-005-tinh-gon-5-buoc-quan-ly-theo-lo-hang.md) | [PLAN-005](plans/PLAN-005-tinh-gon-5-buoc-quan-ly-theo-lo-hang.md) | done | 2026-12-16 |
+| SPEC-006 | Bảng kê Hàng hóa Dự án (Import Excel) & Chi tiết SP theo Ngữ cảnh | [SPEC-006](specs/SPEC-006-bang-ke-hang-hoa-du-an-va-chi-tiet-theo-ngu-canh.md) | [PLAN-006](plans/PLAN-006-bang-ke-hang-hoa-du-an-va-chi-tiet-theo-ngu-canh.md) | done | 2026-12-16 |
+| SPEC-007 | Import Excel & File Mẫu Toàn Hệ Thống + Trình Xem File Đính Kèm | [SPEC-007](specs/SPEC-007-import-excel-toan-he-thong-va-xem-file-dinh-kem.md) | [PLAN-007](plans/PLAN-007-import-excel-toan-he-thong-va-xem-file-dinh-kem.md) | done | 2026-12-16 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)
