@@ -1,0 +1,1066 @@
+package com.yb04.backend.module.fulfillment;
+
+import com.yb04.backend.common.DomainException;
+import com.yb04.backend.common.ErrorCode;
+import com.yb04.backend.common.ValidationUtils;
+import com.yb04.backend.entity.AcceptanceDossierEntity;
+import com.yb04.backend.entity.BidPackageEntity;
+import com.yb04.backend.entity.ConstructionTaskEntity;
+import com.yb04.backend.entity.DeliveryBatchEntity;
+import com.yb04.backend.entity.LocationNodeEntity;
+import com.yb04.backend.entity.PartnerEntity;
+import com.yb04.backend.entity.ProcurementBatchEntity;
+import com.yb04.backend.entity.ProjectAllocationEntity;
+import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.module.locations.LocationsService;
+import com.yb04.backend.module.partners.PartnersService;
+import com.yb04.backend.module.products.ProductsService;
+import com.yb04.backend.module.projects.ProjectsService;
+import com.yb04.backend.module.users.UsersService;
+import com.yb04.backend.repository.AcceptanceDossierRepository;
+import com.yb04.backend.repository.BidPackageRepository;
+import com.yb04.backend.repository.ConstructionTaskRepository;
+import com.yb04.backend.repository.DeliveryBatchRepository;
+import com.yb04.backend.repository.ProcurementBatchRepository;
+import com.yb04.backend.repository.ProjectAllocationRepository;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class FulfillmentService {
+    private static final Set<String> FULFILLMENT_EXT = Set.of(".pdf", ".doc", ".docx", ".xlsx", ".xls", ".png", ".jpg", ".jpeg", ".zip");
+    private static final Set<String> PROCUREMENT_ROLES = Set.of("NGUOI_MUA_HANG", "KE_TOAN_MUA_HANG");
+    private static final Set<String> PROCUREMENT_STATUSES = Set.of("ordered", "in_transit", "received");
+    private static final Set<String> PROCUREMENT_DOC_TYPES = Set.of("HD_VAO", "CO_CQ", "GTCNXX");
+    private static final Set<String> DELIVERY_STATUSES = Set.of("scheduled", "in_delivery", "delivered");
+    private static final Set<String> CONSTRUCTION_STATUSES = Set.of("dang_nhan_lam", "da_xong", "khong_lam_duoc");
+    private static final Set<String> ACCEPTANCE_ROLES = Set.of("NGUOI_PHU_TRACH_DA", "KE_TOAN");
+    private static final Set<String> ACCEPTANCE_APPROVAL_STATUSES = Set.of("chua_nop", "chua_duoc_duyet", "da_duoc_duyet");
+
+    private final ProjectsService projectsService;
+    private final UsersService usersService;
+    private final PartnersService partnersService;
+    private final ProductsService productsService;
+    private final LocationsService locationsService;
+    private final ProjectAllocationRepository allocationRepository;
+    private final BidPackageRepository bidPackageRepository;
+    private final ProcurementBatchRepository procurementRepository;
+    private final DeliveryBatchRepository deliveryRepository;
+    private final ConstructionTaskRepository constructionRepository;
+    private final AcceptanceDossierRepository acceptanceRepository;
+
+    public FulfillmentService(
+            ProjectsService projectsService,
+            UsersService usersService,
+            PartnersService partnersService,
+            ProductsService productsService,
+            LocationsService locationsService,
+            ProjectAllocationRepository allocationRepository,
+            BidPackageRepository bidPackageRepository,
+            ProcurementBatchRepository procurementRepository,
+            DeliveryBatchRepository deliveryRepository,
+            ConstructionTaskRepository constructionRepository,
+            AcceptanceDossierRepository acceptanceRepository
+    ) {
+        this.projectsService = projectsService;
+        this.usersService = usersService;
+        this.partnersService = partnersService;
+        this.productsService = productsService;
+        this.locationsService = locationsService;
+        this.allocationRepository = allocationRepository;
+        this.bidPackageRepository = bidPackageRepository;
+        this.procurementRepository = procurementRepository;
+        this.deliveryRepository = deliveryRepository;
+        this.constructionRepository = constructionRepository;
+        this.acceptanceRepository = acceptanceRepository;
+    }
+
+    // ==================== STEP 1: PROCUREMENT ====================
+    public List<ProcurementBatchEntity> listProcurements(String projectId) {
+        projectsService.getOrThrow(projectId);
+        return procurementRepository.findByProjectId(projectId);
+    }
+
+    @Transactional
+    public ProcurementBatchEntity createProcurement(String projectId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        if (body == null) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu đợt nhập mua không hợp lệ.");
+        }
+        String code = ValidationUtils.requireNonEmpty(asString(body.get("code")), "Mã đợt nhập mua").toUpperCase(Locale.ROOT);
+        if (procurementRepository.existsByProjectIdAndCodeIgnoreCase(projectId, code)) {
+            throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Mã đợt nhập mua \"" + code + "\" đã tồn tại.");
+        }
+
+        String assigneeId = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người đảm nhiệm nhập mua").getId();
+        String assigneeRole = body.get("assigneeRole") != null && !asString(body.get("assigneeRole")).isBlank()
+                ? ValidationUtils.requireEnum(asString(body.get("assigneeRole")), PROCUREMENT_ROLES, "Vai trò phụ trách nhập mua")
+                : "NGUOI_MUA_HANG";
+        PartnerEntity supplier = partnersService.assertValidPartnerReference(asString(body.get("supplierId")), "SUPPLIER", "Nhà cung cấp");
+
+        String orderedAt = ValidationUtils.requireNonEmpty(asString(body.get("orderedAt")), "Ngày đặt mua");
+        ValidationUtils.parseIsoOrDate(orderedAt, "Ngày đặt mua");
+        String promisedAt = ValidationUtils.optionalIsoOrDate(asString(body.get("supplierPromisedAt")), "Ngày NCC hứa giao");
+        String receivedAt = ValidationUtils.optionalIsoOrDate(asString(body.get("receivedAt")), "Ngày nhập hàng thực tế");
+        ValidationUtils.validateDateRange(orderedAt, promisedAt, "Ngày đặt mua", "Ngày NCC hứa giao");
+        ValidationUtils.validateDateRange(orderedAt, receivedAt, "Ngày đặt mua", "Ngày nhập hàng thực tế");
+
+        List<Map<String, Object>> items = validateProcurementItems(body.get("items"), projectId);
+        List<Map<String, Object>> docs = copyList(body.get("documents"));
+        String status = body.get("status") != null && !asString(body.get("status")).isBlank()
+                ? ValidationUtils.requireEnum(asString(body.get("status")), PROCUREMENT_STATUSES, "Trạng thái nhập mua")
+                : "ordered";
+        if ("received".equals(status)) {
+            assertProcurementDocsComplete(items, docs);
+            ValidationUtils.requireNonEmpty(receivedAt, "Ngày nhập hàng thực tế");
+        }
+
+        Map<String, Object> primaryContact = supplier.getContacts() != null && !supplier.getContacts().isEmpty()
+                ? supplier.getContacts().get(0)
+                : Map.of();
+
+        ProcurementBatchEntity entity = new ProcurementBatchEntity();
+        entity.setId(body.get("id") != null && !asString(body.get("id")).isBlank()
+                ? asString(body.get("id")).trim()
+                : "proc-" + UUID.randomUUID().toString().substring(0, 8));
+        entity.setProjectId(projectId);
+        entity.setCode(code);
+        entity.setAssigneeId(assigneeId);
+        entity.setAssigneeRole(assigneeRole);
+        entity.setSupplierId(supplier.getId());
+        entity.setSupplierContactName(firstNonBlank(asString(body.get("supplierContactName")), asString(primaryContact.get("contactName"))));
+        entity.setSupplierContactPhone(firstNonBlank(asString(body.get("supplierContactPhone")), asString(primaryContact.get("phone"))));
+        entity.setRouteNote(ValidationUtils.optionalString(asString(body.get("routeNote"))));
+        entity.setOrderedAt(orderedAt);
+        entity.setSupplierPromisedAt(promisedAt);
+        entity.setReceivedAt(receivedAt);
+        entity.setItems(items);
+        entity.setDocuments(docs);
+        entity.setStatus(status);
+        entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
+        return procurementRepository.save(entity);
+    }
+
+    @Transactional
+    public ProcurementBatchEntity addProcurementFile(String projectId, String batchId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        ProcurementBatchEntity batch = procurementRepository.findById(batchId)
+                .filter(b -> b.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt nhập mua \"" + batchId + "\"."));
+
+        String docType = ValidationUtils.requireEnum(asString(body.get("docType")), PROCUREMENT_DOC_TYPES, "Loại chứng từ nhập mua");
+        List<Map<String, Object>> docs = copyList(batch.getDocuments());
+        Map<String, Object> attachment = buildAttachment(body, docs);
+        attachment.put("docType", docType);
+        docs.add(attachment);
+        batch.setDocuments(docs);
+        return procurementRepository.save(batch);
+    }
+
+    @Transactional
+    public ProcurementBatchEntity updateProcurement(String projectId, String batchId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        ProcurementBatchEntity batch = procurementRepository.findById(batchId)
+                .filter(b -> b.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt nhập mua \"" + batchId + "\"."));
+
+        if (body.containsKey("assigneeId")) {
+            batch.setAssigneeId(usersService.assertActiveUser(asString(body.get("assigneeId")), "Người đảm nhiệm nhập mua").getId());
+        }
+        if (body.containsKey("assigneeRole")) {
+            batch.setAssigneeRole(ValidationUtils.requireEnum(asString(body.get("assigneeRole")), PROCUREMENT_ROLES, "Vai trò phụ trách nhập mua"));
+        }
+        if (body.containsKey("supplierId")) {
+            batch.setSupplierId(partnersService.assertValidPartnerReference(asString(body.get("supplierId")), "SUPPLIER", "Nhà cung cấp").getId());
+        }
+        if (body.containsKey("orderedAt")) {
+            String nextOrdered = ValidationUtils.requireNonEmpty(asString(body.get("orderedAt")), "Ngày đặt mua");
+            ValidationUtils.parseIsoOrDate(nextOrdered, "Ngày đặt mua");
+            batch.setOrderedAt(nextOrdered);
+        }
+        if (body.containsKey("supplierPromisedAt")) {
+            batch.setSupplierPromisedAt(ValidationUtils.optionalIsoOrDate(asString(body.get("supplierPromisedAt")), "Ngày NCC hứa giao"));
+        }
+        if (body.containsKey("receivedAt")) {
+            batch.setReceivedAt(ValidationUtils.optionalIsoOrDate(asString(body.get("receivedAt")), "Ngày nhập hàng thực tế"));
+        }
+        ValidationUtils.validateDateRange(batch.getOrderedAt(), batch.getSupplierPromisedAt(), "Ngày đặt mua", "Ngày NCC hứa giao");
+        ValidationUtils.validateDateRange(batch.getOrderedAt(), batch.getReceivedAt(), "Ngày đặt mua", "Ngày nhập hàng thực tế");
+
+        if (body.containsKey("items")) {
+            batch.setItems(validateProcurementItems(body.get("items"), projectId));
+        }
+        if (body.containsKey("routeNote")) {
+            batch.setRouteNote(ValidationUtils.optionalString(asString(body.get("routeNote"))));
+        }
+        if (body.containsKey("note")) {
+            batch.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
+        }
+        if (body.containsKey("status")) {
+            String nextStatus = ValidationUtils.requireEnum(asString(body.get("status")), PROCUREMENT_STATUSES, "Trạng thái nhập mua");
+            if ("received".equals(nextStatus)) {
+                assertProcurementDocsComplete(batch.getItems(), batch.getDocuments());
+                ValidationUtils.requireNonEmpty(batch.getReceivedAt(), "Ngày nhập hàng thực tế");
+            }
+            batch.setStatus(nextStatus);
+        }
+        return procurementRepository.save(batch);
+    }
+
+    // ==================== STEP 2 & 3: DELIVERY & CLASSIFICATION ====================
+    public List<DeliveryBatchEntity> listDeliveries(String projectId) {
+        projectsService.getOrThrow(projectId);
+        return deliveryRepository.findByProjectId(projectId);
+    }
+
+    @Transactional
+    public DeliveryBatchEntity createDelivery(String projectId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        if (body == null) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu đợt giao nhận không hợp lệ.");
+        }
+        String code = ValidationUtils.requireNonEmpty(asString(body.get("code")), "Mã đợt giao nhận").toUpperCase(Locale.ROOT);
+        if (deliveryRepository.existsByProjectIdAndCodeIgnoreCase(projectId, code)) {
+            throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Mã đợt giao nhận \"" + code + "\" đã tồn tại.");
+        }
+
+        String assigneeId = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người phụ trách giao nhận").getId();
+        LocationNodeEntity location = locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm giao nhận");
+        String incidentNote = ValidationUtils.optionalString(asString(body.get("incidentNote")));
+        List<Map<String, Object>> items = validateDeliveryItems(body.get("items"), projectId, incidentNote);
+
+        double shippingCost = body.get("shippingCost") != null
+                ? ValidationUtils.requireNonNegative(asDouble(body.get("shippingCost")), "Chi phí vận chuyển")
+                : 0.0;
+        List<Map<String, Object>> extraCosts = validateCostItems(body.get("extraCosts"), "chi phí phát sinh giao nhận");
+        double totalDeliveryCost = shippingCost + sumCosts(extraCosts);
+
+        List<Map<String, Object>> receipts = copyList(body.get("handoverReceiptFiles"));
+        String status = body.get("status") != null && !asString(body.get("status")).isBlank()
+                ? ValidationUtils.requireEnum(asString(body.get("status")), DELIVERY_STATUSES, "Trạng thái giao nhận")
+                : "scheduled";
+        if ("delivered".equals(status) && receipts.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.MISSING_REQUIRED_FILE, "Bắt buộc đính kèm ít nhất 1 file Biên bản giao nhận.");
+        }
+
+        Map<String, Object> primaryContact = location.getContacts() != null && !location.getContacts().isEmpty()
+                ? location.getContacts().get(0)
+                : Map.of();
+
+        DeliveryBatchEntity entity = new DeliveryBatchEntity();
+        entity.setId(body.get("id") != null && !asString(body.get("id")).isBlank()
+                ? asString(body.get("id")).trim()
+                : "del-" + UUID.randomUUID().toString().substring(0, 8));
+        entity.setProjectId(projectId);
+        entity.setCode(code);
+        entity.setProcurementBatchId(body.get("procurementBatchId") != null && !asString(body.get("procurementBatchId")).isBlank()
+                ? asString(body.get("procurementBatchId")).trim()
+                : null);
+        entity.setAssigneeId(assigneeId);
+        entity.setLocationNodeId(location.getId());
+        entity.setReceiverContactName(firstNonBlank(asString(body.get("receiverContactName")), asString(primaryContact.get("contactName"))));
+        entity.setReceiverContactPhone(firstNonBlank(asString(body.get("receiverContactPhone")), asString(primaryContact.get("phone"))));
+        entity.setPlannedDeliveryAt(ValidationUtils.optionalIsoOrDate(asString(body.get("plannedDeliveryAt")), "Ngày dự kiến giao"));
+        entity.setDeliveredAt(ValidationUtils.optionalIsoOrDate(asString(body.get("deliveredAt")), "Ngày giao thực tế"));
+        entity.setDeliveryTermsNote(ValidationUtils.optionalString(asString(body.get("deliveryTermsNote"))));
+        entity.setIncidentNote(incidentNote);
+        entity.setItems(items);
+        entity.setShippingCost(shippingCost);
+        entity.setExtraCosts(extraCosts);
+        entity.setTotalDeliveryCost(totalDeliveryCost);
+        entity.setHandoverReceiptFiles(receipts);
+        entity.setStatus(status);
+
+        DeliveryBatchEntity saved = deliveryRepository.save(entity);
+        syncAllocationsForProject(projectId);
+        return saved;
+    }
+
+    @Transactional
+    public DeliveryBatchEntity addDeliveryFile(String projectId, String batchId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        DeliveryBatchEntity batch = deliveryRepository.findById(batchId)
+                .filter(d -> d.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt giao nhận \"" + batchId + "\"."));
+
+        List<Map<String, Object>> files = copyList(batch.getHandoverReceiptFiles());
+        files.add(buildAttachment(body, files));
+        batch.setHandoverReceiptFiles(files);
+        return deliveryRepository.save(batch);
+    }
+
+    @Transactional
+    public DeliveryBatchEntity updateDelivery(String projectId, String batchId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        DeliveryBatchEntity batch = deliveryRepository.findById(batchId)
+                .filter(d -> d.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt giao nhận \"" + batchId + "\"."));
+
+        if (body.containsKey("assigneeId")) {
+            batch.setAssigneeId(usersService.assertActiveUser(asString(body.get("assigneeId")), "Người phụ trách giao nhận").getId());
+        }
+        if (body.containsKey("locationNodeId")) {
+            batch.setLocationNodeId(locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm giao nhận").getId());
+        }
+        if (body.containsKey("incidentNote")) {
+            batch.setIncidentNote(ValidationUtils.optionalString(asString(body.get("incidentNote"))));
+        }
+        if (body.containsKey("items")) {
+            batch.setItems(validateDeliveryItems(body.get("items"), projectId, batch.getIncidentNote()));
+        }
+        if (body.containsKey("shippingCost")) {
+            batch.setShippingCost(ValidationUtils.requireNonNegative(asDouble(body.get("shippingCost")), "Chi phí vận chuyển"));
+        }
+        if (body.containsKey("extraCosts")) {
+            batch.setExtraCosts(validateCostItems(body.get("extraCosts"), "chi phí phát sinh giao nhận"));
+        }
+        batch.setTotalDeliveryCost(batch.getShippingCost() + sumCosts(batch.getExtraCosts()));
+
+        if (body.containsKey("plannedDeliveryAt")) {
+            batch.setPlannedDeliveryAt(ValidationUtils.optionalIsoOrDate(asString(body.get("plannedDeliveryAt")), "Ngày dự kiến giao"));
+        }
+        if (body.containsKey("deliveredAt")) {
+            batch.setDeliveredAt(ValidationUtils.optionalIsoOrDate(asString(body.get("deliveredAt")), "Ngày giao thực tế"));
+        }
+        if (body.containsKey("status")) {
+            String nextStatus = ValidationUtils.requireEnum(asString(body.get("status")), DELIVERY_STATUSES, "Trạng thái giao nhận");
+            if ("delivered".equals(nextStatus) && copyList(batch.getHandoverReceiptFiles()).isEmpty()) {
+                throw DomainException.badRequest(ErrorCode.MISSING_REQUIRED_FILE, "Bắt buộc có file Biên bản giao nhận trước khi chốt Đã giao nhận.");
+            }
+            batch.setStatus(nextStatus);
+        }
+
+        DeliveryBatchEntity saved = deliveryRepository.save(batch);
+        syncAllocationsForProject(projectId);
+        return saved;
+    }
+
+    @Transactional
+    public ProjectAllocationEntity updateClassification(String projectId, String allocId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        ProjectAllocationEntity alloc = allocationRepository.findById(allocId)
+                .filter(a -> a.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy phân bổ \"" + allocId + "\"."));
+
+        if (body.containsKey("requiresInstallation")) {
+            if (!(body.get("requiresInstallation") instanceof Boolean b)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Phân loại Có LĐ / Không LĐ phải là giá trị boolean.");
+            }
+            alloc.setRequiresInstallation(b);
+        }
+        if (body.containsKey("originType")) {
+            alloc.setOriginType(productsService.validateOriginType(asString(body.get("originType"))));
+        }
+        allocationRepository.save(alloc);
+        syncAllocationsForProject(projectId);
+        return allocationRepository.findById(allocId).orElseThrow();
+    }
+
+    // ==================== STEP 4: CONSTRUCTION ====================
+    public List<ConstructionTaskEntity> listConstructions(String projectId) {
+        projectsService.getOrThrow(projectId);
+        return constructionRepository.findByProjectId(projectId);
+    }
+
+    @Transactional
+    public ConstructionTaskEntity createConstruction(String projectId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        if (body == null) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu phiếu thi công không hợp lệ.");
+        }
+        String code = ValidationUtils.requireNonEmpty(asString(body.get("code")), "Mã phiếu thi công").toUpperCase(Locale.ROOT);
+        if (constructionRepository.existsByProjectIdAndCodeIgnoreCase(projectId, code)) {
+            throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Mã phiếu thi công \"" + code + "\" đã tồn tại.");
+        }
+
+        String assigneeId = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người phụ trách giám sát thi công").getId();
+        LocationNodeEntity location = locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm thi công");
+
+        String installerId = null;
+        if (body.get("installerId") != null && !asString(body.get("installerId")).isBlank()) {
+            installerId = partnersService.assertValidPartnerReference(asString(body.get("installerId")), "INSTALLER", "Đối tác thi công").getId();
+        }
+
+        List<Map<String, Object>> items = validateConstructionItems(body.get("items"), projectId);
+        boolean usesExternal = Boolean.TRUE.equals(body.get("usesExternalWorkers"));
+        List<Map<String, Object>> workers = validateExternalWorkers(usesExternal, body.get("externalWorkers"));
+        List<Map<String, Object>> commitments = copyList(body.get("paymentCommitmentFiles"));
+
+        String status = body.get("constructionStatus") != null && !asString(body.get("constructionStatus")).isBlank()
+                ? validateConstructionStatus(asString(body.get("constructionStatus")))
+                : "dang_nhan_lam";
+        String promisedAt = ValidationUtils.optionalIsoOrDate(asString(body.get("promisedHandoverAt")), "Ngày thợ cam kết bàn giao");
+        String completedAt = ValidationUtils.optionalIsoOrDate(asString(body.get("completedAt")), "Ngày hoàn thành thi công");
+        boolean handoverConfirmed = Boolean.TRUE.equals(body.get("handoverConfirmed"));
+        String issueReason = ValidationUtils.optionalString(asString(body.get("issueReason")));
+
+        assertConstructionStatusRules(status, usesExternal, commitments, completedAt, handoverConfirmed, issueReason);
+
+        double laborCost = body.get("laborCost") != null
+                ? ValidationUtils.requireNonNegative(asDouble(body.get("laborCost")), "Chi phí thi công / thuê thợ")
+                : 0.0;
+        List<Map<String, Object>> allowances = validateCostItems(body.get("allowanceExtraCosts"), "phụ cấp thi công");
+        double totalConstructionCost = laborCost + sumCosts(allowances);
+
+        ConstructionTaskEntity entity = new ConstructionTaskEntity();
+        entity.setId(body.get("id") != null && !asString(body.get("id")).isBlank()
+                ? asString(body.get("id")).trim()
+                : "con-" + UUID.randomUUID().toString().substring(0, 8));
+        entity.setProjectId(projectId);
+        entity.setCode(code);
+        entity.setAssigneeId(assigneeId);
+        entity.setLocationNodeId(location.getId());
+        entity.setInstallerId(installerId);
+        entity.setUsesExternalWorkers(usesExternal);
+        entity.setExternalWorkers(workers);
+        entity.setPaymentCommitmentFiles(commitments);
+        entity.setPromisedHandoverAt(promisedAt);
+        entity.setCompletedAt(completedAt);
+        entity.setHandoverConfirmed(handoverConfirmed);
+        entity.setItems(items);
+        entity.setConstructionStatus(status);
+        entity.setIssueReason(issueReason);
+        entity.setLaborCost(laborCost);
+        entity.setAllowanceExtraCosts(allowances);
+        entity.setTotalConstructionCost(totalConstructionCost);
+        entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
+
+        ConstructionTaskEntity saved = constructionRepository.save(entity);
+        syncAllocationsForProject(projectId);
+        return saved;
+    }
+
+    @Transactional
+    public ConstructionTaskEntity addConstructionCommitment(String projectId, String taskId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        ConstructionTaskEntity task = constructionRepository.findById(taskId)
+                .filter(c -> c.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy phiếu thi công \"" + taskId + "\"."));
+
+        List<Map<String, Object>> files = copyList(task.getPaymentCommitmentFiles());
+        files.add(buildAttachment(body, files));
+        task.setPaymentCommitmentFiles(files);
+        return constructionRepository.save(task);
+    }
+
+    @Transactional
+    public ConstructionTaskEntity updateConstruction(String projectId, String taskId, Map<String, Object> body) {
+        projectsService.getOrThrow(projectId);
+        ConstructionTaskEntity task = constructionRepository.findById(taskId)
+                .filter(c -> c.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy phiếu thi công \"" + taskId + "\"."));
+
+        if (body.containsKey("assigneeId")) {
+            task.setAssigneeId(usersService.assertActiveUser(asString(body.get("assigneeId")), "Người giám sát thi công").getId());
+        }
+        if (body.containsKey("locationNodeId")) {
+            task.setLocationNodeId(locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm thi công").getId());
+        }
+        if (body.containsKey("installerId")) {
+            String rawInst = asString(body.get("installerId"));
+            task.setInstallerId(rawInst == null || rawInst.isBlank()
+                    ? null
+                    : partnersService.assertValidPartnerReference(rawInst, "INSTALLER", "Đối tác thi công").getId());
+        }
+        if (body.containsKey("items")) {
+            task.setItems(validateConstructionItems(body.get("items"), projectId));
+        }
+        if (body.containsKey("usesExternalWorkers") && body.get("usesExternalWorkers") != null) {
+            task.setUsesExternalWorkers(Boolean.TRUE.equals(body.get("usesExternalWorkers")));
+        }
+        if (body.containsKey("externalWorkers") || body.containsKey("usesExternalWorkers")) {
+            Object rawWorkers = body.containsKey("externalWorkers") ? body.get("externalWorkers") : task.getExternalWorkers();
+            task.setExternalWorkers(validateExternalWorkers(Boolean.TRUE.equals(task.getUsesExternalWorkers()), rawWorkers));
+        }
+        if (body.containsKey("constructionStatus")) {
+            task.setConstructionStatus(validateConstructionStatus(asString(body.get("constructionStatus"))));
+        }
+        if (body.containsKey("promisedHandoverAt")) {
+            task.setPromisedHandoverAt(ValidationUtils.optionalIsoOrDate(asString(body.get("promisedHandoverAt")), "Ngày cam kết bàn giao"));
+        }
+        if (body.containsKey("completedAt")) {
+            task.setCompletedAt(ValidationUtils.optionalIsoOrDate(asString(body.get("completedAt")), "Ngày hoàn thành thi công"));
+        }
+        if (body.containsKey("handoverConfirmed") && body.get("handoverConfirmed") != null) {
+            task.setHandoverConfirmed(Boolean.TRUE.equals(body.get("handoverConfirmed")));
+        }
+        if (body.containsKey("issueReason")) {
+            task.setIssueReason(ValidationUtils.optionalString(asString(body.get("issueReason"))));
+        }
+        assertConstructionStatusRules(
+                task.getConstructionStatus(),
+                Boolean.TRUE.equals(task.getUsesExternalWorkers()),
+                task.getPaymentCommitmentFiles(),
+                task.getCompletedAt(),
+                Boolean.TRUE.equals(task.getHandoverConfirmed()),
+                task.getIssueReason()
+        );
+
+        if (body.containsKey("laborCost")) {
+            task.setLaborCost(ValidationUtils.requireNonNegative(asDouble(body.get("laborCost")), "Chi phí thi công"));
+        }
+        if (body.containsKey("allowanceExtraCosts")) {
+            task.setAllowanceExtraCosts(validateCostItems(body.get("allowanceExtraCosts"), "phụ cấp thi công"));
+        }
+        task.setTotalConstructionCost(task.getLaborCost() + sumCosts(task.getAllowanceExtraCosts()));
+        if (body.containsKey("note")) {
+            task.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
+        }
+
+        ConstructionTaskEntity saved = constructionRepository.save(task);
+        syncAllocationsForProject(projectId);
+        return saved;
+    }
+
+    // ==================== STEP 5: ACCEPTANCE ====================
+    @Transactional
+    public AcceptanceDossierEntity getAcceptance(String projectId) {
+        ProjectEntity project = projectsService.getOrThrow(projectId);
+        return acceptanceRepository.findByProjectId(projectId)
+                .orElseGet(() -> initializeAcceptance(project));
+    }
+
+    @Transactional
+    public AcceptanceDossierEntity updateAcceptance(String projectId, Map<String, Object> body) {
+        AcceptanceDossierEntity dossier = getAcceptance(projectId);
+        if (body == null) {
+            return dossier;
+        }
+        if (body.containsKey("assigneeId") && body.get("assigneeId") != null) {
+            dossier.setAssigneeId(usersService.assertActiveUser(asString(body.get("assigneeId")), "Người đảm nhiệm BGNThu").getId());
+        }
+        if (body.containsKey("assigneeRole") && body.get("assigneeRole") != null) {
+            dossier.setAssigneeRole(ValidationUtils.requireEnum(asString(body.get("assigneeRole")), ACCEPTANCE_ROLES, "Vai trò phụ trách BGNThu"));
+        }
+        if (body.containsKey("stakeholderNotes")) {
+            dossier.setStakeholderNotes(ValidationUtils.optionalString(asString(body.get("stakeholderNotes"))));
+        }
+        if (Boolean.TRUE.equals(body.get("complete"))) {
+            completeAcceptanceInternal(projectId, dossier);
+        }
+        return acceptanceRepository.save(dossier);
+    }
+
+    @Transactional
+    public AcceptanceDossierEntity addAcceptanceDoc(String projectId, Map<String, Object> body) {
+        AcceptanceDossierEntity dossier = getAcceptance(projectId);
+        String name = ValidationUtils.requireNonEmpty(asString(body.get("name")), "Tên hồ sơ nghiệm thu");
+        List<Map<String, Object>> docs = copyList(dossier.getDocuments());
+
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", body.get("id") != null && !asString(body.get("id")).isBlank()
+                ? asString(body.get("id")).trim()
+                : "accdoc-" + UUID.randomUUID().toString().substring(0, 8));
+        item.put("docType", "CUSTOM");
+        item.put("name", name);
+        item.put("isRequired", Boolean.TRUE.equals(body.get("isRequired")));
+        item.put("approvalStatus", "chua_nop");
+        item.put("files", new ArrayList<>());
+        item.put("reviewerId", null);
+        item.put("reviewedAt", null);
+        item.put("note", ValidationUtils.optionalString(asString(body.get("note"))));
+        docs.add(item);
+
+        dossier.setDocuments(docs);
+        return acceptanceRepository.save(dossier);
+    }
+
+    @Transactional
+    public AcceptanceDossierEntity uploadAcceptanceDocFile(String projectId, String docId, Map<String, Object> body) {
+        AcceptanceDossierEntity dossier = getAcceptance(projectId);
+        List<Map<String, Object>> docs = copyList(dossier.getDocuments());
+        Map<String, Object> doc = docs.stream()
+                .filter(d -> docId.equals(d.get("id")))
+                .findFirst()
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.DOCUMENT_ITEM_NOT_FOUND, "Không tìm thấy hạng mục hồ sơ \"" + docId + "\"."));
+
+        List<Map<String, Object>> files = copyList(doc.get("files"));
+        files.add(buildAttachment(body, files));
+        doc.put("files", files);
+        if ("chua_nop".equals(doc.get("approvalStatus"))) {
+            doc.put("approvalStatus", "chua_duoc_duyet");
+        }
+        if ("not_started".equals(dossier.getAcceptanceStatus())) {
+            dossier.setAcceptanceStatus("in_progress");
+        }
+        dossier.setDocuments(docs);
+        return acceptanceRepository.save(dossier);
+    }
+
+    @Transactional
+    public AcceptanceDossierEntity updateAcceptanceDocStatus(String projectId, String docId, Map<String, Object> body) {
+        AcceptanceDossierEntity dossier = getAcceptance(projectId);
+        List<Map<String, Object>> docs = copyList(dossier.getDocuments());
+        Map<String, Object> doc = docs.stream()
+                .filter(d -> docId.equals(d.get("id")))
+                .findFirst()
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.DOCUMENT_ITEM_NOT_FOUND, "Không tìm thấy hạng mục hồ sơ \"" + docId + "\"."));
+
+        String approvalStatus = ValidationUtils.requireEnum(
+                asString(body.get("approvalStatus")),
+                ACCEPTANCE_APPROVAL_STATUSES,
+                "Trạng thái duyệt hồ sơ"
+        );
+        if ("da_duoc_duyet".equals(approvalStatus) && copyList(doc.get("files")).isEmpty()) {
+            throw DomainException.badRequest(
+                    ErrorCode.MISSING_REQUIRED_FILE,
+                    "Không thể đánh dấu Đã được duyệt khi chưa có file đính kèm."
+            );
+        }
+        if (body.get("reviewerId") != null && !asString(body.get("reviewerId")).isBlank()) {
+            doc.put("reviewerId", usersService.assertActiveUser(asString(body.get("reviewerId")), "Người duyệt hồ sơ").getId());
+        }
+        doc.put("approvalStatus", approvalStatus);
+        if ("da_duoc_duyet".equals(approvalStatus)) {
+            doc.put("reviewedAt", OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString());
+        }
+        if (body.containsKey("note")) {
+            doc.put("note", ValidationUtils.optionalString(asString(body.get("note"))));
+        }
+        if ("not_started".equals(dossier.getAcceptanceStatus())) {
+            dossier.setAcceptanceStatus("in_progress");
+        }
+        dossier.setDocuments(docs);
+        return acceptanceRepository.save(dossier);
+    }
+
+    // ==================== PRIVATE HELPERS ====================
+    private AcceptanceDossierEntity initializeAcceptance(ProjectEntity project) {
+        BidPackageEntity sourceBid = null;
+        if (project.getSourceBidPackageId() != null && !project.getSourceBidPackageId().isBlank()) {
+            sourceBid = bidPackageRepository.findById(project.getSourceBidPackageId()).orElse(null);
+        }
+        List<Map<String, Object>> inheritedFiles = sourceBid != null
+                ? copyList(sourceBid.getStep4().get("files"))
+                : new ArrayList<>();
+
+        List<Map<String, Object>> docs = new ArrayList<>();
+        Map<String, Object> contractDoc = new LinkedHashMap<>();
+        contractDoc.put("id", "accdoc-" + project.getId() + "-hd");
+        contractDoc.put("docType", "HOP_DONG");
+        contractDoc.put("name", "Hợp đồng dự án (bản đã ký)");
+        contractDoc.put("isRequired", true);
+        contractDoc.put("approvalStatus", inheritedFiles.isEmpty() ? "chua_nop" : "chua_duoc_duyet");
+        contractDoc.put("files", inheritedFiles);
+        contractDoc.put("reviewerId", null);
+        contractDoc.put("reviewedAt", null);
+        contractDoc.put("note", inheritedFiles.isEmpty() ? "" : "Kế thừa tự động từ Bước 4 Đấu thầu (SPEC-002).");
+        docs.add(contractDoc);
+
+        docs.add(buildEmptyAccDoc("accdoc-" + project.getId() + "-bbbg", "BIEN_BAN_BAN_GIAO", "Biên bản bàn giao & nghiệm thu (đủ chữ ký các bên)"));
+        docs.add(buildEmptyAccDoc("accdoc-" + project.getId() + "-cocq", "BO_CHUNG_TU_CO_CQ", "Bộ chứng từ nguồn gốc (CO-CQ / GTCNXX & Hóa đơn đầu vào)"));
+
+        AcceptanceDossierEntity entity = new AcceptanceDossierEntity();
+        entity.setId("acc-" + project.getId());
+        entity.setProjectId(project.getId());
+        entity.setAssigneeId(project.getLeaderId());
+        entity.setAssigneeRole("NGUOI_PHU_TRACH_DA");
+        entity.setStakeholderNotes("");
+        entity.setDocuments(docs);
+        entity.setAcceptanceStatus(inheritedFiles.isEmpty() ? "not_started" : "in_progress");
+        entity.setCompletedAt(null);
+        return acceptanceRepository.save(entity);
+    }
+
+    private Map<String, Object> buildEmptyAccDoc(String id, String docType, String name) {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("id", id);
+        doc.put("docType", docType);
+        doc.put("name", name);
+        doc.put("isRequired", true);
+        doc.put("approvalStatus", "chua_nop");
+        doc.put("files", new ArrayList<>());
+        doc.put("reviewerId", null);
+        doc.put("reviewedAt", null);
+        doc.put("note", "");
+        return doc;
+    }
+
+    private void completeAcceptanceInternal(String projectId, AcceptanceDossierEntity dossier) {
+        List<Map<String, Object>> docs = copyList(dossier.getDocuments());
+        boolean unapprovedReq = docs.stream()
+                .anyMatch(d -> Boolean.TRUE.equals(d.get("isRequired")) && !"da_duoc_duyet".equals(d.get("approvalStatus")));
+        if (unapprovedReq) {
+            throw DomainException.conflict(
+                    ErrorCode.ACCEPTANCE_DOCS_NOT_APPROVED,
+                    "Chưa thể hoàn tất nghiệm thu vì còn hồ sơ bắt buộc chưa được duyệt."
+            );
+        }
+
+        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        List<ConstructionTaskEntity> constructions = constructionRepository.findByProjectId(projectId);
+        boolean unfinishedInstallAlloc = allocs.stream()
+                .anyMatch(a -> Boolean.TRUE.equals(a.getRequiresInstallation())
+                        && !"completed".equals(a.getFulfillmentStatus())
+                        && !"accepted".equals(a.getFulfillmentStatus()));
+        boolean unfinishedConstruction = constructions.stream()
+                .anyMatch(c -> !"da_xong".equals(c.getConstructionStatus()) || !Boolean.TRUE.equals(c.getHandoverConfirmed()));
+        if (unfinishedInstallAlloc || unfinishedConstruction) {
+            throw DomainException.conflict(
+                    ErrorCode.CONSTRUCTION_NOT_COMPLETED,
+                    "Chưa thể đóng nghiệm thu vì còn hạng mục Có LĐ / phiếu Bước 4 Thi công chưa hoàn thành."
+            );
+        }
+
+        boolean unfinishedNonInstall = allocs.stream()
+                .anyMatch(a -> Boolean.FALSE.equals(a.getRequiresInstallation())
+                        && !"completed".equals(a.getFulfillmentStatus())
+                        && !"accepted".equals(a.getFulfillmentStatus()));
+        if (unfinishedNonInstall) {
+            throw DomainException.conflict(
+                    ErrorCode.STEP_PREREQUISITE_NOT_MET,
+                    "Chưa thể đóng nghiệm thu vì còn hạng mục Không LĐ chưa giao nhận xong ở Bước 2."
+            );
+        }
+
+        dossier.setAcceptanceStatus("completed");
+        dossier.setCompletedAt(OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString());
+        for (ProjectAllocationEntity alloc : allocs) {
+            alloc.setFulfillmentStatus("accepted");
+        }
+        allocationRepository.saveAll(allocs);
+    }
+
+    private void syncAllocationsForProject(String projectId) {
+        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        List<DeliveryBatchEntity> deliveries = deliveryRepository.findByProjectId(projectId);
+        List<ConstructionTaskEntity> constructions = constructionRepository.findByProjectId(projectId);
+
+        Map<String, Integer> deliveredMap = new HashMap<>();
+        for (DeliveryBatchEntity del : deliveries) {
+            if (!"delivered".equals(del.getStatus())) continue;
+            for (Map<String, Object> item : del.getItems()) {
+                String aId = asString(item.get("allocationId"));
+                int qty = asInt(item.get("totalDeliveredQty")) != null ? asInt(item.get("totalDeliveredQty")) : 0;
+                deliveredMap.merge(aId, qty, Integer::sum);
+            }
+        }
+
+        Map<String, List<ConstructionTaskEntity>> conByAlloc = new HashMap<>();
+        for (ConstructionTaskEntity task : constructions) {
+            for (Map<String, Object> item : task.getItems()) {
+                String aId = asString(item.get("allocationId"));
+                conByAlloc.computeIfAbsent(aId, k -> new ArrayList<>()).add(task);
+            }
+        }
+
+        for (ProjectAllocationEntity alloc : allocs) {
+            if ("accepted".equals(alloc.getFulfillmentStatus())) continue;
+            int delivered = deliveredMap.getOrDefault(alloc.getId(), 0);
+            int received = delivered > 0 ? Math.min(alloc.getTotalQty(), delivered) : alloc.getReceivedQty();
+            alloc.setReceivedQty(received);
+            if (received <= 0) continue;
+
+            if (Boolean.FALSE.equals(alloc.getRequiresInstallation())) {
+                alloc.setInstalledQty(0);
+                alloc.setFulfillmentStatus(received >= alloc.getTotalQty() ? "completed" : "delivered");
+                continue;
+            }
+
+            List<ConstructionTaskEntity> related = conByAlloc.getOrDefault(alloc.getId(), List.of());
+            int installed = 0;
+            for (ConstructionTaskEntity t : related) {
+                if ("da_xong".equals(t.getConstructionStatus()) && Boolean.TRUE.equals(t.getHandoverConfirmed())) {
+                    for (Map<String, Object> it : t.getItems()) {
+                        if (alloc.getId().equals(asString(it.get("allocationId")))) {
+                            installed += asInt(it.get("qty")) != null ? asInt(it.get("qty")) : 0;
+                        }
+                    }
+                }
+            }
+            alloc.setInstalledQty(Math.min(installed, received));
+            if (related.stream().anyMatch(t -> "khong_lam_duoc".equals(t.getConstructionStatus()))) {
+                alloc.setFulfillmentStatus("installation_failed");
+            } else if (installed >= alloc.getTotalQty()) {
+                alloc.setFulfillmentStatus("completed");
+            } else if (related.stream().anyMatch(t -> "dang_nhan_lam".equals(t.getConstructionStatus())) || installed > 0) {
+                alloc.setFulfillmentStatus("installing");
+            } else {
+                alloc.setFulfillmentStatus("waiting_installation");
+            }
+        }
+        allocationRepository.saveAll(allocs);
+    }
+
+    private List<Map<String, Object>> validateProcurementItems(Object raw, String projectId) {
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Đợt nhập mua phải có ít nhất 1 mặt hàng.");
+        }
+        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        List<Map<String, Object>> normalized = new ArrayList<>();
+        for (Object entry : list) {
+            if (!(entry instanceof Map<?, ?> map)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Hàng hóa nhập mua không hợp lệ.");
+            }
+            String allocId = ValidationUtils.requireNonEmpty(asString(map.get("allocationId")), "Hạng mục phân bổ");
+            ProjectAllocationEntity alloc = allocs.stream()
+                    .filter(a -> a.getId().equals(allocId))
+                    .findFirst()
+                    .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy hạng mục phân bổ \"" + allocId + "\"."));
+            int qty = ValidationUtils.requirePositiveInt(asInt(map.get("qty")), "Số lượng đặt mua");
+            String originType = map.get("originType") != null && !asString(map.get("originType")).isBlank()
+                    ? productsService.validateOriginType(asString(map.get("originType")))
+                    : alloc.getOriginType();
+            normalized.add(Map.of("allocationId", allocId, "qty", qty, "originType", originType));
+        }
+        return normalized;
+    }
+
+    private void assertProcurementDocsComplete(List<Map<String, Object>> items, List<Map<String, Object>> docs) {
+        Set<String> required = new HashSet<>();
+        required.add("HD_VAO");
+        for (Map<String, Object> item : items) {
+            if ("IMPORTED".equals(item.get("originType"))) required.add("CO_CQ");
+            if ("DOMESTIC_VN".equals(item.get("originType"))) required.add("GTCNXX");
+        }
+        Set<String> uploaded = new HashSet<>();
+        for (Map<String, Object> doc : docs) {
+            if (doc.get("docType") != null) uploaded.add(String.valueOf(doc.get("docType")));
+        }
+        required.removeAll(uploaded);
+        if (!required.isEmpty()) {
+            throw DomainException.badRequest(
+                    ErrorCode.MISSING_ORIGIN_CERTIFICATE,
+                    "Chưa đủ chứng từ bắt buộc để chốt nhập hàng (thiếu: " + String.join(", ", required) + ")."
+            );
+        }
+    }
+
+    private List<Map<String, Object>> validateDeliveryItems(Object raw, String projectId, String incidentNote) {
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Đợt giao nhận phải có ít nhất 1 mặt hàng.");
+        }
+        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        List<Map<String, Object>> normalized = new ArrayList<>();
+        for (Object entry : list) {
+            if (!(entry instanceof Map<?, ?> map)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Hàng hóa giao nhận không hợp lệ.");
+            }
+            String allocId = ValidationUtils.requireNonEmpty(asString(map.get("allocationId")), "Hạng mục phân bổ");
+            if (allocs.stream().noneMatch(a -> a.getId().equals(allocId))) {
+                throw DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy hạng mục phân bổ \"" + allocId + "\".");
+            }
+            int totalQty = ValidationUtils.requirePositiveInt(asInt(map.get("totalDeliveredQty")), "Tổng số lượng giao");
+            boolean hasSplit = map.containsKey("siteReceivedQty") || map.containsKey("offsiteStoredQty");
+            int siteQty = hasSplit
+                    ? ValidationUtils.requireNonNegativeInt(asInt(map.get("siteReceivedQty") != null ? map.get("siteReceivedQty") : 0), "SL nhận tại điểm")
+                    : totalQty;
+            int offsiteQty = hasSplit
+                    ? ValidationUtils.requireNonNegativeInt(asInt(map.get("offsiteStoredQty") != null ? map.get("offsiteStoredQty") : 0), "SL gửi kho tạm")
+                    : 0;
+            if (siteQty + offsiteQty != totalQty) {
+                throw DomainException.badRequest(
+                        ErrorCode.INVALID_SPLIT_QTY,
+                        "Số lượng tại điểm (" + siteQty + ") + gửi kho tạm (" + offsiteQty + ") phải bằng tổng giao (" + totalQty + ")."
+                );
+            }
+            String offsiteNote = ValidationUtils.optionalString(asString(map.get("offsiteWarehouseNote")));
+            if (offsiteQty > 0 && offsiteNote.isEmpty() && incidentNote.isEmpty()) {
+                throw DomainException.badRequest(
+                        ErrorCode.INVALID_INPUT,
+                        "Khi gửi hàng kho tạm (offsiteStoredQty > 0) bắt buộc nhập ghi chú kho tạm hoặc ghi chú phát sinh."
+                );
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("allocationId", allocId);
+            row.put("totalDeliveredQty", totalQty);
+            row.put("siteReceivedQty", siteQty);
+            row.put("offsiteStoredQty", offsiteQty);
+            row.put("offsiteWarehouseNote", offsiteNote);
+            normalized.add(row);
+        }
+        return normalized;
+    }
+
+    private List<Map<String, Object>> validateConstructionItems(Object raw, String projectId) {
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Phiếu thi công phải có ít nhất 1 mặt hàng Có lắp đặt.");
+        }
+        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        List<Map<String, Object>> normalized = new ArrayList<>();
+        for (Object entry : list) {
+            if (!(entry instanceof Map<?, ?> map)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Hạng mục thi công không hợp lệ.");
+            }
+            String allocId = ValidationUtils.requireNonEmpty(asString(map.get("allocationId")), "Hạng mục phân bổ");
+            ProjectAllocationEntity alloc = allocs.stream()
+                    .filter(a -> a.getId().equals(allocId))
+                    .findFirst()
+                    .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy hạng mục phân bổ \"" + allocId + "\"."));
+            if (Boolean.FALSE.equals(alloc.getRequiresInstallation())) {
+                throw DomainException.conflict(
+                        ErrorCode.INSTALLATION_NOT_REQUIRED,
+                        "Hạng mục \"" + allocId + "\" thuộc nhóm Không lắp đặt (Không LĐ), không được lập phiếu Bước 4 Thi công."
+                );
+            }
+            int qty = ValidationUtils.requirePositiveInt(asInt(map.get("qty")), "Số lượng thi công");
+            normalized.add(Map.of("allocationId", allocId, "qty", qty));
+        }
+        return normalized;
+    }
+
+    private List<Map<String, Object>> validateExternalWorkers(boolean usesExternal, Object raw) {
+        if (!usesExternal) {
+            return new ArrayList<>();
+        }
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Khi dùng NCTM bắt buộc nhập ít nhất 1 thợ với Họ tên và SĐT.");
+        }
+        List<Map<String, Object>> workers = new ArrayList<>();
+        for (Object entry : list) {
+            if (!(entry instanceof Map<?, ?> map)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Thông tin thợ NCTM không hợp lệ.");
+            }
+            workers.add(Map.of(
+                    "fullName", ValidationUtils.requireNonEmpty(asString(map.get("fullName")), "Họ tên thợ NCTM"),
+                    "phone", ValidationUtils.requireNonEmpty(asString(map.get("phone")), "SĐT thợ NCTM")
+            ));
+        }
+        return workers;
+    }
+
+    private String validateConstructionStatus(String status) {
+        String normalized = ValidationUtils.requireNonEmpty(status, "Trạng thái thi công");
+        if (!CONSTRUCTION_STATUSES.contains(normalized)) {
+            throw DomainException.badRequest(
+                    ErrorCode.INVALID_CONSTRUCTION_STATUS,
+                    "Trạng thái thi công \"" + normalized + "\" không hợp lệ (chỉ chấp nhận dang_nhan_lam, da_xong, khong_lam_duoc)."
+            );
+        }
+        return normalized;
+    }
+
+    private void assertConstructionStatusRules(
+            String status,
+            boolean usesExternal,
+            List<Map<String, Object>> commitments,
+            String completedAt,
+            boolean handoverConfirmed,
+            String issueReason
+    ) {
+        if ("khong_lam_duoc".equals(status) && (issueReason == null || issueReason.isBlank())) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Chọn Không làm được bắt buộc nhập lý do vướng mắc (issueReason).");
+        }
+        if (!"da_xong".equals(status)) {
+            return;
+        }
+        if (usesExternal && (commitments == null || commitments.isEmpty())) {
+            throw DomainException.badRequest(ErrorCode.MISSING_NCTM_COMMITMENT, "Dùng NCTM bắt buộc đính kèm Văn bản Cam kết thanh toán trước khi chốt Đã xong.");
+        }
+        if (completedAt == null || completedAt.isBlank() || !handoverConfirmed) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Chốt Đã xong bắt buộc có ngày hoàn thành (completedAt) và xác nhận bàn giao (handoverConfirmed).");
+        }
+    }
+
+    private List<Map<String, Object>> validateCostItems(Object raw, String label) {
+        if (raw == null) {
+            return new ArrayList<>();
+        }
+        if (!(raw instanceof List<?> list)) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách " + label + " phải là mảng.");
+        }
+        List<Map<String, Object>> normalized = new ArrayList<>();
+        int idx = 1;
+        for (Object entry : list) {
+            if (!(entry instanceof Map<?, ?> map)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Khoản " + label + " không hợp lệ.");
+            }
+            String name = ValidationUtils.requireNonEmpty(asString(map.get("name")), "Tên khoản " + label);
+            double amount = ValidationUtils.requireNonNegative(asDouble(map.get("amount")), "Số tiền " + label);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", map.get("id") != null && !asString(map.get("id")).isBlank()
+                    ? asString(map.get("id")).trim()
+                    : "cost-" + UUID.randomUUID().toString().substring(0, 6) + "-" + idx++);
+            row.put("name", name);
+            row.put("amount", amount);
+            row.put("note", ValidationUtils.optionalString(asString(map.get("note"))));
+            normalized.add(row);
+        }
+        return normalized;
+    }
+
+    private double sumCosts(List<Map<String, Object>> costs) {
+        double sum = 0.0;
+        if (costs == null) return 0.0;
+        for (Map<String, Object> c : costs) {
+            Double amt = asDouble(c.get("amount"));
+            if (amt != null) sum += amt;
+        }
+        return sum;
+    }
+
+    private Map<String, Object> buildAttachment(Map<String, Object> input, List<Map<String, Object>> existing) {
+        if (input == null) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu tài liệu đính kèm không hợp lệ.");
+        }
+        String fileName = ValidationUtils.requireNonEmpty(asString(input.get("fileName")), "Tên file");
+        Long sizeBytes = asLong(input.get("sizeBytes"));
+        String ext = ValidationUtils.validateAttachmentExtensionAndSize(fileName, sizeBytes, FULFILLMENT_EXT, "FULFILLMENT");
+
+        String uploadedBy = null;
+        if (input.get("uploadedBy") != null && !asString(input.get("uploadedBy")).isBlank()) {
+            uploadedBy = usersService.assertActiveUser(asString(input.get("uploadedBy")), "Người tải file").getId();
+        }
+        int maxVersion = existing.stream()
+                .map(f -> asInt(f.get("version")))
+                .filter(v -> v != null)
+                .max(Integer::compareTo)
+                .orElse(0);
+
+        Map<String, Object> file = new LinkedHashMap<>();
+        file.put("id", "file-" + UUID.randomUUID().toString().substring(0, 8));
+        file.put("fileName", fileName);
+        file.put("extension", ext);
+        file.put("sizeBytes", sizeBytes);
+        file.put("version", maxVersion + 1);
+        file.put("uploadedAt", OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString());
+        file.put("uploadedBy", uploadedBy);
+        file.put("note", ValidationUtils.optionalString(asString(input.get("note"))));
+        return file;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> copyList(Object raw) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> map) {
+                    out.add(new LinkedHashMap<>((Map<String, Object>) map));
+                }
+            }
+        }
+        return out;
+    }
+
+    private String firstNonBlank(String a, String b) {
+        if (a != null && !a.isBlank()) return a.trim();
+        return b != null ? b.trim() : "";
+    }
+
+    private String asString(Object val) { return val == null ? null : String.valueOf(val); }
+    private Integer asInt(Object val) {
+        if (val == null) return null;
+        if (val instanceof Number n) return n.intValue();
+        try { return Integer.parseInt(String.valueOf(val)); } catch (NumberFormatException ex) { return null; }
+    }
+    private Long asLong(Object val) {
+        if (val == null) return null;
+        if (val instanceof Number n) return n.longValue();
+        try { return Long.parseLong(String.valueOf(val)); } catch (NumberFormatException ex) { return null; }
+    }
+    private Double asDouble(Object val) {
+        if (val == null) return null;
+        if (val instanceof Number n) return n.doubleValue();
+        try { return Double.parseDouble(String.valueOf(val)); } catch (NumberFormatException ex) { return null; }
+    }
+}

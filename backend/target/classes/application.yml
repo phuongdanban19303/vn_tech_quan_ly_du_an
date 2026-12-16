@@ -1,0 +1,23 @@
+server:
+  port: ${PORT:3001}
+
+spring:
+  application:
+    name: yb04-project-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/yb04_project_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+app:
+  seed:
+    enabled: ${SEED_ENABLED:true}
+    file-path: ${SEED_FILE_PATH:data/seed.json}

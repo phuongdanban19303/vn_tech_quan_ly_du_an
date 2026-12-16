@@ -1,0 +1,331 @@
+import React, { useRef, useState } from 'react';
+import { Upload, CheckCircle2, AlertCircle, Trash2, Plus, History, Lock, Unlock } from 'lucide-react';
+import {
+  DOC_DEADLINE_STATUS_LABELS,
+  DOC_REVIEW_STATUS_LABELS,
+  buildFilePayloadFromInput,
+  formatDurationDaysHours,
+  formatVnDateTime,
+  fromDatetimeLocalVn,
+  toDatetimeLocalVn
+} from '../../utils/biddingFormatters.js';
+
+export default function Step3DocumentChecklist({
+  step3,
+  docStatuses,
+  users,
+  onUpdateDocConfig,
+  onUploadDocFile,
+  onRemoveDocFile,
+  onReviewDoc,
+  onUnlockDoc,
+  onAddCustomDoc
+}) {
+  const [uploadTargetId, setUploadTargetId] = useState(null);
+  const [expandedDocId, setExpandedDocId] = useState(null);
+  const [showAddCustom, setShowAddCustom] = useState(false);
+  const [customForm, setCustomForm] = useState({ name: '', isRequired: false });
+  const fileInputRef = useRef(null);
+
+  const statusMap = new Map((docStatuses || []).map((s) => [s.docId, s]));
+  const activeUsers = users.filter((u) => u.active !== false);
+
+  const triggerUpload = (docId) => {
+    setUploadTargetId(docId);
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !uploadTargetId) return;
+    const doc = step3.requiredDocuments.find((d) => d.id === uploadTargetId);
+    const uploaderId = doc?.ownerId || step3.assigneeId;
+    const note = doc?.files?.length > 0 ? 'Bản chỉnh sửa cập nhật trong quá trình rà soát' : 'Bản nộp lần đầu';
+    onUploadDocFile(uploadTargetId, buildFilePayloadFromInput(file, uploaderId, note));
+    e.target.value = '';
+    setUploadTargetId(null);
+  };
+
+  const handleAddCustomSubmit = (e) => {
+    e.preventDefault();
+    if (!customForm.name.trim()) return;
+    onAddCustomDoc({ name: customForm.name.trim(), isRequired: customForm.isRequired });
+    setCustomForm({ name: '', isRequired: false });
+    setShowAddCustom(false);
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+        <div>
+          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800">
+            Checklist 6 Bộ Hồ sơ Bắt buộc &amp; Thời hạn Nội bộ (Ngắn hơn hạn đóng thầu)
+          </h4>
+          <p className="text-[11px] text-slate-500">
+            Hồ sơ đã được duyệt sẽ bị khóa sửa; cần Leader mở khóa nếu muốn chỉnh sửa lại.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowAddCustom((v) => !v)}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Thêm hồ sơ bổ sung
+        </button>
+      </div>
+
+      {showAddCustom && (
+        <form onSubmit={handleAddCustomSubmit} className="px-4 py-3 bg-blue-50/50 border-b border-blue-100 flex flex-wrap items-center gap-2 text-xs">
+          <input
+            value={customForm.name}
+            onChange={(e) => setCustomForm({ ...customForm, name: e.target.value })}
+            placeholder="Tên hồ sơ bổ sung..."
+            className="flex-1 min-w-[200px] rounded-lg border border-slate-200 bg-white px-3 py-1.5"
+          />
+          <label className="inline-flex items-center gap-1.5 text-slate-700">
+            <input
+              type="checkbox"
+              checked={customForm.isRequired}
+              onChange={(e) => setCustomForm({ ...customForm, isRequired: e.target.checked })}
+            />
+            Bắt buộc nộp
+          </label>
+          <button
+            type="submit"
+            className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium cursor-pointer"
+          >
+            Thêm
+          </button>
+        </form>
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,.doc,.docx,.xlsx,.xls,.png,.jpg,.jpeg,.zip"
+        className="hidden"
+        onChange={handleFileChange}
+      />
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">
+              <th className="px-4 py-2.5">Bộ hồ sơ</th>
+              <th className="px-3 py-2.5">Người phụ trách</th>
+              <th className="px-3 py-2.5">Hạn hoàn thành nội bộ (&lt; hạn thầu)</th>
+              <th className="px-3 py-2.5">Trạng thái hạn</th>
+              <th className="px-3 py-2.5">Rà soát &amp; File</th>
+              <th className="px-4 py-2.5 text-right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 text-xs">
+            {step3.requiredDocuments.map((doc) => {
+              const evalInfo = statusMap.get(doc.id);
+              const deadlineKey = evalInfo?.docDeadlineStatus || doc.docDeadlineStatus || 'on_track';
+              const deadlineMeta = DOC_DEADLINE_STATUS_LABELS[deadlineKey] || DOC_DEADLINE_STATUS_LABELS.on_track;
+              const reviewMeta = DOC_REVIEW_STATUS_LABELS[doc.status] || DOC_REVIEW_STATUS_LABELS.missing;
+              const isExpanded = expandedDocId === doc.id;
+              const isApproved = doc.status === 'approved';
+              const hasFile = doc.files.length > 0;
+
+              let dueCountdownText = null;
+              if (hasFile) {
+                dueCountdownText = deadlineKey === 'late_uploaded'
+                  ? `Đã nộp trễ ${formatDurationDaysHours(evalInfo?.lateHours)}`
+                  : 'Đã nộp đúng hạn nội bộ';
+              } else if (evalInfo?.remainingHoursToDocDue !== null && evalInfo?.remainingHoursToDocDue !== undefined) {
+                dueCountdownText = evalInfo.remainingHoursToDocDue >= 0
+                  ? `Còn ${formatDurationDaysHours(evalInfo.remainingHoursToDocDue)} tới hạn nội bộ`
+                  : `Quá hạn nội bộ ${formatDurationDaysHours(Math.abs(evalInfo.remainingHoursToDocDue))}`;
+              }
+
+              return (
+                <React.Fragment key={doc.id}>
+                  <tr className="hover:bg-slate-50/70 align-top">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                        <span>{doc.name}</span>
+                        {doc.isRequired && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-semibold">
+                            Bắt buộc
+                          </span>
+                        )}
+                        {isApproved && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                            <Lock className="w-2.5 h-2.5" />
+                            Khóa sửa
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {doc.firstUploadedAt
+                          ? `Nộp lần đầu: ${formatVnDateTime(doc.firstUploadedAt)}`
+                          : 'Chưa có file hợp lệ'}
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-3">
+                      <select
+                        aria-label={`Người phụ trách ${doc.name}`}
+                        disabled={isApproved}
+                        value={doc.ownerId || ''}
+                        onChange={(e) => onUpdateDocConfig(doc.id, { ownerId: e.target.value })}
+                        className="w-full max-w-[180px] rounded border border-slate-200 px-2 py-1 bg-white text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                      >
+                        {activeUsers.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.fullName}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+
+                    <td className="px-3 py-3 space-y-1">
+                      <input
+                        type="datetime-local"
+                        aria-label={`Hạn nội bộ ${doc.name}`}
+                        disabled={isApproved}
+                        value={toDatetimeLocalVn(doc.targetDueAt)}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          onUpdateDocConfig(doc.id, { targetDueAt: fromDatetimeLocalVn(e.target.value) });
+                        }}
+                        className="rounded border border-slate-200 px-2 py-1 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                      />
+                      {dueCountdownText && (
+                        <div className={`text-[11px] ${hasFile && deadlineKey === 'on_track' ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
+                          {dueCountdownText}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="px-3 py-3">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full border text-[11px] font-medium ${deadlineMeta.badgeClass}`}>
+                        {deadlineMeta.label}
+                      </span>
+                      {evalInfo?.lateHours > 0 && (
+                        <div className="mt-1 text-[11px] text-rose-600">
+                          Trễ {formatDurationDaysHours(evalInfo.lateHours)}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="px-3 py-3 space-y-1.5">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full border text-[11px] font-medium ${reviewMeta.badgeClass}`}>
+                        {reviewMeta.label}
+                      </span>
+                      <div className="text-[11px] text-slate-600">
+                        {doc.files.length > 0
+                          ? `${doc.files.length} phiên bản (mới nhất: v${doc.files[doc.files.length - 1].version})`
+                          : '0 file'}
+                      </div>
+                    </td>
+
+                    <td className="px-4 py-3 text-right space-y-1.5">
+                      <div className="flex justify-end flex-wrap gap-1.5">
+                        {!isApproved && (
+                          <button
+                            type="button"
+                            onClick={() => triggerUpload(doc.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium cursor-pointer"
+                          >
+                            <Upload className="w-3 h-3" />
+                            {doc.files.length > 0 ? 'Tải bản sửa' : 'Tải file'}
+                          </button>
+                        )}
+
+                        {!isApproved && doc.files.length > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onReviewDoc(doc.id, { status: 'approved', reviewNote: 'Đã kiểm tra đạt yêu cầu' })}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-medium cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              Duyệt
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onReviewDoc(doc.id, { status: 'revision_needed', reviewNote: 'Cần sửa sai sót' })}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-medium cursor-pointer"
+                            >
+                              <AlertCircle className="w-3 h-3" />
+                              Cần sửa
+                            </button>
+                          </>
+                        )}
+
+                        {isApproved && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUnlockDoc(doc.id, {
+                                leaderId: activeUsers[0]?.id,
+                                reason: 'Leader mở khóa chỉnh sửa'
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium cursor-pointer"
+                          >
+                            <Unlock className="w-3 h-3" />
+                            Leader mở khóa
+                          </button>
+                        )}
+
+                        {doc.files.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedDocId(isExpanded ? null : doc.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] cursor-pointer"
+                          >
+                            <History className="w-3 h-3" />
+                            {doc.files.length}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+
+                  {isExpanded && doc.files.length > 0 && (
+                    <tr className="bg-slate-50/70">
+                      <td colSpan={6} className="px-6 py-3">
+                        <div className="text-[11px] font-semibold text-slate-700 mb-2">
+                          Lịch sử phiên bản file — {doc.name}
+                        </div>
+                        <div className="space-y-1.5">
+                          {doc.files.map((f) => (
+                            <div key={f.id} className="flex items-center justify-between bg-white rounded border border-slate-200 px-3 py-1.5 text-xs">
+                              <div>
+                                <span className="font-semibold text-blue-700 mr-2">v{f.version}</span>
+                                <span className="font-medium text-slate-800">{f.fileName}</span>
+                                {f.note && <span className="text-slate-500 ml-2">— {f.note}</span>}
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
+                                {!isApproved && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemoveDocFile(doc.id, f.id)}
+                                    className="text-rose-600 hover:text-rose-800 cursor-pointer"
+                                    title="Xóa phiên bản này"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

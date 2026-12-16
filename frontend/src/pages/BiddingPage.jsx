@@ -1,0 +1,159 @@
+import React, { useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import BidPackageList from '../components/Bidding/BidPackageList.jsx';
+import BidStepperHeader from '../components/Bidding/BidStepperHeader.jsx';
+import Step1QuotationPanel from '../components/Bidding/Step1QuotationPanel.jsx';
+import Step2EstimationPanel from '../components/Bidding/Step2EstimationPanel.jsx';
+import Step3BiddingPanel from '../components/Bidding/Step3BiddingPanel.jsx';
+import Step4ContractPanel from '../components/Bidding/Step4ContractPanel.jsx';
+import { OVERALL_BID_STATUS_LABELS } from '../utils/biddingFormatters.js';
+
+function resolveDefaultStep(pkg) {
+  if (!pkg) return 1;
+  if (pkg.overallStatus === 'step4_contracting' || pkg.overallStatus === 'won_contract_signed') return 4;
+  if (pkg.overallStatus === 'step3_bidding' || pkg.overallStatus === 'step3_rejected') return 3;
+  if (pkg.overallStatus === 'step2_estimating') return 2;
+  return 1;
+}
+
+export default function BiddingPage({
+  bidPackages,
+  users,
+  onCreatePackage,
+  onUpdateStep1,
+  onAddStep1File,
+  onUpdateStep2,
+  onAddStep2File,
+  onInitStep3,
+  onUpdateStep3,
+  onAddStep3Doc,
+  onUpdateStep3Doc,
+  onUploadStep3DocFile,
+  onRemoveStep3DocFile,
+  onReviewStep3Doc,
+  onUnlockStep3Doc,
+  onFinalizeStep3,
+  onUpdateStep4,
+  onAddStep4File,
+  onConvertToProject,
+  onOpenLinkedProject
+}) {
+  const [selectedBidId, setSelectedBidId] = useState(null);
+  const [activeStep, setActiveStep] = useState(1);
+
+  const selectedPkg = bidPackages.find((b) => b.id === selectedBidId) || null;
+
+  const handleSelectPackage = (bidId) => {
+    const found = bidPackages.find((b) => b.id === bidId);
+    setSelectedBidId(bidId);
+    setActiveStep(resolveDefaultStep(found));
+  };
+
+  if (!selectedPkg) {
+    return (
+      <BidPackageList
+        bidPackages={bidPackages}
+        users={users}
+        onSelectPackage={handleSelectPackage}
+        onCreatePackage={(input) => {
+          const created = onCreatePackage(input);
+          if (created?.id) {
+            setSelectedBidId(created.id);
+            setActiveStep(1);
+          }
+        }}
+      />
+    );
+  }
+
+  const statusMeta = OVERALL_BID_STATUS_LABELS[selectedPkg.overallStatus] || OVERALL_BID_STATUS_LABELS.step1_quoting;
+
+  return (
+    <div className="space-y-5">
+      {/* Header breadcrumb */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setSelectedBidId(null)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Danh sách gói thầu
+          </button>
+          <div>
+            <div className="text-[11px] font-mono text-slate-500">
+              {selectedPkg.code} · Thư mục {selectedPkg.folderPeriod}
+            </div>
+            <h2 className="text-base font-bold text-slate-900">{selectedPkg.displayName}</h2>
+          </div>
+        </div>
+
+        <span className={`px-3 py-1 rounded-full border text-xs font-semibold ${statusMeta.badgeClass}`}>
+          {statusMeta.label}
+        </span>
+      </div>
+
+      {/* Stepper 4 bước */}
+      <BidStepperHeader
+        pkg={selectedPkg}
+        activeStep={activeStep}
+        onSelectStep={setActiveStep}
+      />
+
+      {activeStep === 1 && (
+        <Step1QuotationPanel
+          pkg={selectedPkg}
+          users={users}
+          onUpdateStep1={(patch) => {
+            const updated = onUpdateStep1(selectedPkg.id, patch);
+            if (updated?.overallStatus === 'step2_estimating') setActiveStep(2);
+          }}
+          onAddFile={(fileInput) => onAddStep1File(selectedPkg.id, fileInput)}
+        />
+      )}
+
+      {activeStep === 2 && (
+        <Step2EstimationPanel
+          pkg={selectedPkg}
+          users={users}
+          onUpdateStep2={(patch) => {
+            const updated = onUpdateStep2(selectedPkg.id, patch);
+            if (updated?.overallStatus === 'step3_bidding') setActiveStep(3);
+          }}
+          onAddFile={(fileInput) => onAddStep2File(selectedPkg.id, fileInput)}
+        />
+      )}
+
+      {activeStep === 3 && (
+        <Step3BiddingPanel
+          pkg={selectedPkg}
+          users={users}
+          onInitStep3={(input) => onInitStep3(selectedPkg.id, input)}
+          onUpdateStep3={(patch) => onUpdateStep3(selectedPkg.id, patch)}
+          onAddCustomDoc={(input) => onAddStep3Doc(selectedPkg.id, input)}
+          onUpdateDocConfig={(docId, patch) => onUpdateStep3Doc(selectedPkg.id, docId, patch)}
+          onUploadDocFile={(docId, fileInput) => onUploadStep3DocFile(selectedPkg.id, docId, fileInput)}
+          onRemoveDocFile={(docId, fileId) => onRemoveStep3DocFile(selectedPkg.id, docId, fileId)}
+          onReviewDoc={(docId, input) => onReviewStep3Doc(selectedPkg.id, docId, input)}
+          onUnlockDoc={(docId, input) => onUnlockStep3Doc(selectedPkg.id, docId, input)}
+          onFinalizeStep3={(input) => {
+            const updated = onFinalizeStep3(selectedPkg.id, input);
+            if (updated?.overallStatus === 'step4_contracting') setActiveStep(4);
+          }}
+        />
+      )}
+
+      {activeStep === 4 && (
+        <Step4ContractPanel
+          pkg={selectedPkg}
+          users={users}
+          onUpdateStep4={(patch) => onUpdateStep4(selectedPkg.id, patch)}
+          onAddFile={(fileInput) => onAddStep4File(selectedPkg.id, fileInput)}
+          onConvertToProject={() => onConvertToProject(selectedPkg.id)}
+          onOpenLinkedProject={onOpenLinkedProject}
+        />
+      )}
+    </div>
+  );
+}

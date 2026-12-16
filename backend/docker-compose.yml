@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: yb04-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: yb04_project_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - yb04_pg_data:/var/lib/postgresql/data
+
+volumes:
+  yb04_pg_data:

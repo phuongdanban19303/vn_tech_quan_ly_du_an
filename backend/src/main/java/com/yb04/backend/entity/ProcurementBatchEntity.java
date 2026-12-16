@@ -1,0 +1,99 @@
+package com.yb04.backend.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+@Entity
+@Table(name = "procurement_batches")
+public class ProcurementBatchEntity {
+    @Id
+    @Column(length = 64)
+    private String id;
+
+    @Column(name = "project_id", nullable = false, length = 64)
+    private String projectId;
+
+    @Column(nullable = false, length = 64)
+    private String code;
+
+    @Column(name = "assignee_id", nullable = false, length = 64)
+    private String assigneeId;
+
+    @Column(name = "assignee_role", nullable = false, length = 32)
+    private String assigneeRole = "NGUOI_MUA_HANG";
+
+    @Column(name = "supplier_id", nullable = false, length = 64)
+    private String supplierId;
+
+    @Column(name = "supplier_contact_name")
+    private String supplierContactName = "";
+
+    @Column(name = "supplier_contact_phone", length = 64)
+    private String supplierContactPhone = "";
+
+    @Column(name = "route_note", columnDefinition = "TEXT")
+    private String routeNote = "";
+
+    @Column(name = "ordered_at", nullable = false, length = 64)
+    private String orderedAt;
+
+    @Column(name = "supplier_promised_at", length = 64)
+    private String supplierPromisedAt;
+
+    @Column(name = "received_at", length = 64)
+    private String receivedAt;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "items_json")
+    private List<Map<String, Object>> items = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "documents_json")
+    private List<Map<String, Object>> documents = new ArrayList<>();
+
+    @Column(nullable = false, length = 32)
+    private String status = "ordered";
+
+    @Column(columnDefinition = "TEXT")
+    private String note = "";
+
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
+    public String getProjectId() { return projectId; }
+    public void setProjectId(String projectId) { this.projectId = projectId; }
+    public String getCode() { return code; }
+    public void setCode(String code) { this.code = code; }
+    public String getAssigneeId() { return assigneeId; }
+    public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
+    public String getAssigneeRole() { return assigneeRole; }
+    public void setAssigneeRole(String assigneeRole) { this.assigneeRole = assigneeRole; }
+    public String getSupplierId() { return supplierId; }
+    public void setSupplierId(String supplierId) { this.supplierId = supplierId; }
+    public String getSupplierContactName() { return supplierContactName; }
+    public void setSupplierContactName(String supplierContactName) { this.supplierContactName = supplierContactName; }
+    public String getSupplierContactPhone() { return supplierContactPhone; }
+    public void setSupplierContactPhone(String supplierContactPhone) { this.supplierContactPhone = supplierContactPhone; }
+    public String getRouteNote() { return routeNote; }
+    public void setRouteNote(String routeNote) { this.routeNote = routeNote; }
+    public String getOrderedAt() { return orderedAt; }
+    public void setOrderedAt(String orderedAt) { this.orderedAt = orderedAt; }
+    public String getSupplierPromisedAt() { return supplierPromisedAt; }
+    public void setSupplierPromisedAt(String supplierPromisedAt) { this.supplierPromisedAt = supplierPromisedAt; }
+    public String getReceivedAt() { return receivedAt; }
+    public void setReceivedAt(String receivedAt) { this.receivedAt = receivedAt; }
+    public List<Map<String, Object>> getItems() { return items; }
+    public void setItems(List<Map<String, Object>> items) { this.items = items != null ? items : new ArrayList<>(); }
+    public List<Map<String, Object>> getDocuments() { return documents; }
+    public void setDocuments(List<Map<String, Object>> documents) { this.documents = documents != null ? documents : new ArrayList<>(); }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public String getNote() { return note; }
+    public void setNote(String note) { this.note = note; }
+}

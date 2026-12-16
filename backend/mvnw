@@ -1,0 +1,25 @@
+#!/bin/sh
+set -e
+
+MAVEN_VERSION="3.9.9"
+DIST_URL="https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VERSION}/apache-maven-${MAVEN_VERSION}-bin.zip"
+WRAPPER_DISTS="${HOME}/.m2/wrapper/dists/apache-maven-${MAVEN_VERSION}-bin"
+
+MVN_BIN="$(find "${WRAPPER_DISTS}" -name mvn -type f 2>/dev/null | head -n 1 || true)"
+
+if [ -z "${MVN_BIN}" ] && command -v mvn >/dev/null 2>&1; then
+  MVN_BIN="$(command -v mvn)"
+fi
+
+if [ -z "${MVN_BIN}" ]; then
+  TARGET_DIR="${WRAPPER_DISTS}/dist"
+  mkdir -p "${TARGET_DIR}"
+  ZIP_PATH="${TARGET_DIR}/maven.zip"
+  curl -fsSL "${DIST_URL}" -o "${ZIP_PATH}"
+  unzip -qo "${ZIP_PATH}" -d "${TARGET_DIR}"
+  rm -f "${ZIP_PATH}"
+  MVN_BIN="${TARGET_DIR}/apache-maven-${MAVEN_VERSION}/bin/mvn"
+  chmod +x "${MVN_BIN}"
+fi
+
+exec "${MVN_BIN}" "$@"

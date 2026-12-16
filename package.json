@@ -1,0 +1,17 @@
+{
+  "name": "quan-ly-du-an-yen-bai-04",
+  "version": "1.0.0",
+  "description": "Dự án quản lý gói thầu Yên Bài 04 — khung làm việc tinh gọn Spec -> Plan -> Test -> Code -> Update",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "start": "node src/index.js"
+  },
+  "keywords": [
+    "yen-bai-04",
+    "spec-first",
+    "tdd"
+  ],
+  "license": "ISC"
+}

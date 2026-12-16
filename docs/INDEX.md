@@ -1,0 +1,26 @@
+---
+project: "Quản lý dự án Yên Bài 04"
+last_updated: 2026-12-16
+---
+
+# Bảng Điều Hướng Dự Án (`docs/INDEX.md`)
+
+> Điểm bắt đầu cho mọi phiên làm việc: đọc file này trước để biết trạng thái Spec & Plan hiện tại.
+
+## 1. Dữ liệu gốc (Chỉ đọc)
+- [15.12 Thông tin theo dõi quản lý dự án Yên Bài 04.xlsx](../Document/15.12%20Th%C3%B4ng%20tin%20theo%20d%C3%B5i%20qu%E1%BA%A3n%20l%C3%BD%20d%E1%BB%B1%20%C3%A1n%20Y%C3%AAn%20B%C3%A0i%2004.xlsx)
+- [Quy trình đấu thầu nhận dự án.docx](../Document/Quy%20tr%C3%ACnh%20%C4%91%E1%BA%A5u%20th%E1%BA%A7u%20nh%E1%BA%ADn%20d%E1%BB%B1%20%C3%A1n.docx)
+- [Quy_Trinh_Quan_Ly_Hang_Hoa_Mua_Vao_Va_Cap_Du_An.docx](../Document/Quy_Trinh_Quan_Ly_Hang_Hoa_Mua_Vao_Va_Cap_Du_An.docx)
+
+## 2. Bảng theo dõi Spec & Plan
+
+| Mã | Tên chức năng | Spec | Plan | Trạng thái | Cập nhật lần cuối |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| SPEC-001 | Hệ thống Quản lý Dự án Phân phối & Triển khai Thiết bị | [SPEC-001](specs/SPEC-001-he-thong-quan-ly-du-an-phan-phoi-thiet-bi.md) | [PLAN-001](plans/PLAN-001-he-thong-quan-ly-du-an-phan-phoi-thiet-bi.md) | done | 2026-12-15 |
+| SPEC-002 | Quy trình Đấu thầu & Nhận Dự án (4 Bước) | [SPEC-002](specs/SPEC-002-quy-trinh-dau-thau-nhan-du-an.md) | [PLAN-002](plans/PLAN-002-quy-trinh-dau-thau-nhan-du-an.md) | done | 2026-12-15 |
+| SPEC-003 | Tái cấu trúc Không gian Dự án (5 Bước Cấp hàng–Thi công), Tổng quan & Báo cáo Tổng | [SPEC-003](specs/SPEC-003-quy-trinh-hang-hoa-du-an-va-bao-cao-tong-quan.md) | [PLAN-003](plans/PLAN-003-quy-trinh-hang-hoa-du-an-va-bao-cao-tong-quan.md) | done | 2026-12-16 |
+| SPEC-004 | Chuyển đổi Backend sang Java 21 (Spring Boot 3 + Spring Data JPA + PostgreSQL) | [SPEC-004](specs/SPEC-004-chuyen-doi-backend-java-spring-boot-postgresql.md) | [PLAN-004](plans/PLAN-004-chuyen-doi-backend-java-spring-boot-postgresql.md) | done | 2026-12-16 |
+
+## 3. Khuôn mẫu (Templates)
+- Mẫu Spec: [T_Spec.md](templates/T_Spec.md)
+- Mẫu Plan: [T_Plan.md](templates/T_Plan.md)

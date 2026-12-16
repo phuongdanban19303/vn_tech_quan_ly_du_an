@@ -1,0 +1,400 @@
+import {
+  DomainError,
+  ERROR_CODES,
+  optionalString,
+  requireNonEmptyString,
+  requireNumber,
+  requireObject
+} from './errors.js';
+import {
+  assertActiveUser,
+  assertEnumValue,
+  optionalIsoTimestamp,
+  validateDocumentAttachment
+} from './bidding-common.js';
+import { isLeafLocation } from './partners-locations.js';
+import { FULFILLMENT_STATUSES } from './allocations.js';
+
+export const DELIVERY_STATUSES = Object.freeze({
+  SCHEDULED: 'scheduled',
+  IN_DELIVERY: 'in_delivery',
+  DELIVERED: 'delivered'
+});
+
+const VALID_DELIVERY_STATUSES = Object.values(DELIVERY_STATUSES);
+
+function validateCostItems(costItems, label) {
+  if (costItems === undefined || costItems === null) {
+    return [];
+  }
+  if (!Array.isArray(costItems)) {
+    throw new DomainError(ERROR_CODES.INVALID_INPUT, 400, `${label} phải là mảng.`);
+  }
+
+  return costItems.map((entry, idx) => {
+    const item = requireObject(entry, label);
+    const name = requireNonEmptyString(item.name, `Tên khoản ${label}`);
+    const amount = requireNumber(item.amount, `Số tiền ${label}`, 0, true);
+    const id = item.id ? requireNonEmptyString(item.id, 'ID khoản chi phí') : `cost-${Date.now()}-${idx + 1}`;
+    return {
+      id,
+      name,
+      amount,
+      note: optionalString(item.note, 'Ghi chú chi phí')
+    };
+  });
+}
+
+function computeTotalDeliveryCost(shippingCost, extraCosts) {
+  const extraSum = extraCosts.reduce((sum, item) => sum + item.amount, 0);
+  return shippingCost + extraSum;
+}
+
+function assertValidLeafLocation(locationNodeId, projectId, locations) {
+  const targetId = requireNonEmptyString(locationNodeId, 'Điểm giao nhận');
+  const projectNodes = locations.filter((node) => node && node.projectId === projectId && node.active !== false);
+  const node = projectNodes.find((item) => item.id === targetId);
+  if (!node) {
+    throw new DomainError(
+      ERROR_CODES.ENTITY_NOT_FOUND,
+      404,
+      `Điểm giao nhận "${targetId}" không tồn tại trong dự án.`
+    );
+  }
+  if (!isLeafLocation(targetId, projectNodes)) {
+    throw new DomainError(
+      ERROR_CODES.ALLOCATION_NON_LEAF_NODE,
+      400,
+      `Chỉ được lập đợt giao nhận tại điểm nhận thực tế (nút lá), "${node.name}" đang có điểm con.`
+    );
+  }
+  return node;
+}
+
+function validateDeliveryItems(items, projectId, allocations, incidentNote) {
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new DomainError(
+      ERROR_CODES.INVALID_INPUT,
+      400,
+      'Đợt giao nhận phải có ít nhất 1 mặt hàng.'
+    );
+  }
+
+  return items.map((entry) => {
+    const item = requireObject(entry, 'hàng hóa giao nhận');
+    const allocationId = requireNonEmptyString(item.allocationId, 'Hạng mục phân bổ');
+    const allocation = allocations.find(
+      (alloc) => alloc && alloc.id === allocationId && alloc.projectId === projectId
+    );
+    if (!allocation) {
+      throw new DomainError(
+        ERROR_CODES.ENTITY_NOT_FOUND,
+        404,
+        `Không tìm thấy hạng mục phân bổ "${allocationId}" trong dự án.`
+      );
+    }
+
+    const totalDeliveredQty = requireNumber(item.totalDeliveredQty, 'Tổng số lượng giao', 0, false);
+    const hasSplitFields = item.siteReceivedQty !== undefined || item.offsiteStoredQty !== undefined;
+    const siteReceivedQty = hasSplitFields
+      ? requireNumber(item.siteReceivedQty ?? 0, 'SL nhận tại điểm', 0, true)
+      : totalDeliveredQty;
+    const offsiteStoredQty = hasSplitFields
+      ? requireNumber(item.offsiteStoredQty ?? 0, 'SL gửi kho tạm', 0, true)
+      : 0;
+
+    if (siteReceivedQty + offsiteStoredQty !== totalDeliveredQty) {
+      throw new DomainError(
+        ERROR_CODES.INVALID_SPLIT_QTY,
+        400,
+        `Số lượng nhận tại điểm (${siteReceivedQty}) + gửi kho tạm (${offsiteStoredQty}) phải bằng tổng giao (${totalDeliveredQty}).`
+      );
+    }
+
+    const offsiteWarehouseNote = optionalString(item.offsiteWarehouseNote, 'Ghi chú kho tạm');
+    if (offsiteStoredQty > 0 && !offsiteWarehouseNote && !incidentNote) {
+      throw new DomainError(
+        ERROR_CODES.INVALID_INPUT,
+        400,
+        'Khi có hàng gửi kho tạm (offsiteStoredQty > 0), bắt buộc ghi rõ kho tạm hoặc ghi chú phát sinh.'
+      );
+    }
+
+    return {
+      allocationId,
+      totalDeliveredQty,
+      siteReceivedQty,
+      offsiteStoredQty,
+      offsiteWarehouseNote
+    };
+  });
+}
+
+function assertReceiptFilesPresent(handoverReceiptFiles) {
+  if (!Array.isArray(handoverReceiptFiles) || handoverReceiptFiles.length === 0) {
+    throw new DomainError(
+      ERROR_CODES.MISSING_REQUIRED_FILE,
+      400,
+      'Bắt buộc đính kèm ít nhất 1 file Biên bản giao nhận trước khi chốt Đã giao nhận.'
+    );
+  }
+}
+
+/**
+ * Create a Step 2 Delivery Batch with offsite storage tracking and delivery cost calculation.
+ * @param {unknown} input
+ * @param {{ users?: Array<Record<string, any>>, locations?: Array<Record<string, any>>, allocations?: Array<Record<string, any>>, existingDeliveries?: Array<Record<string, any>> }} context
+ * @returns {Record<string, any>}
+ */
+export function createDeliveryBatch(
+  input,
+  { users = [], locations = [], allocations = [], existingDeliveries = [] } = {}
+) {
+  const data = requireObject(input, 'đợt giao nhận');
+  const projectId = requireNonEmptyString(data.projectId, 'Mã dự án');
+  const code = requireNonEmptyString(data.code, 'Mã đợt giao nhận').toUpperCase();
+
+  const duplicate = existingDeliveries.some(
+    (item) => item && item.projectId === projectId && item.code.trim().toUpperCase() === code
+  );
+  if (duplicate) {
+    throw new DomainError(ERROR_CODES.DUPLICATE_CODE, 409, `Mã đợt giao nhận "${code}" đã tồn tại.`);
+  }
+
+  const assignee = assertActiveUser(data.assigneeId, users, 'Người phụ trách giao nhận');
+  const locationNode = assertValidLeafLocation(data.locationNodeId, projectId, locations);
+  const primaryContact = Array.isArray(locationNode.contacts) && locationNode.contacts.length > 0
+    ? locationNode.contacts[0]
+    : null;
+
+  const incidentNote = optionalString(data.incidentNote, 'Ghi chú phát sinh tại điểm nhận');
+  const items = validateDeliveryItems(data.items, projectId, allocations, incidentNote);
+
+  const shippingCost = data.shippingCost !== undefined
+    ? requireNumber(data.shippingCost, 'Chi phí vận chuyển', 0, true)
+    : 0;
+  const extraCosts = validateCostItems(data.extraCosts, 'chi phí phát sinh giao nhận');
+  const totalDeliveryCost = computeTotalDeliveryCost(shippingCost, extraCosts);
+
+  const handoverReceiptFiles = Array.isArray(data.handoverReceiptFiles) ? [...data.handoverReceiptFiles] : [];
+  const status = data.status !== undefined && data.status !== null && data.status !== ''
+    ? assertEnumValue(data.status, VALID_DELIVERY_STATUSES, 'Trạng thái giao nhận')
+    : DELIVERY_STATUSES.SCHEDULED;
+
+  if (status === DELIVERY_STATUSES.DELIVERED) {
+    assertReceiptFilesPresent(handoverReceiptFiles);
+  }
+
+  const id = data.id
+    ? requireNonEmptyString(data.id, 'ID đợt giao nhận')
+    : `del-${Date.now()}-${existingDeliveries.length + 1}`;
+
+  return {
+    id,
+    projectId,
+    code,
+    procurementBatchId: data.procurementBatchId ? requireNonEmptyString(data.procurementBatchId, 'Mã đợt nhập mua') : null,
+    assigneeId: assignee.id,
+    locationNodeId: locationNode.id,
+    receiverContactName: optionalString(data.receiverContactName, 'Đầu mối nhận hàng') || (primaryContact ? primaryContact.contactName : ''),
+    receiverContactPhone: optionalString(data.receiverContactPhone, 'SĐT đầu mối nhận hàng') || (primaryContact ? primaryContact.phone : ''),
+    plannedDeliveryAt: optionalIsoTimestamp(data.plannedDeliveryAt, 'Ngày dự kiến giao'),
+    deliveredAt: optionalIsoTimestamp(data.deliveredAt, 'Ngày giao thực tế'),
+    deliveryTermsNote: optionalString(data.deliveryTermsNote, 'Lưu ý giao nhận'),
+    incidentNote,
+    items,
+    shippingCost,
+    extraCosts,
+    totalDeliveryCost,
+    handoverReceiptFiles,
+    status
+  };
+}
+
+/**
+ * Attach a signed Handover Receipt file (Biên bản giao nhận) to a Step 2 Delivery Batch.
+ * @param {Record<string, any>} delivery
+ * @param {unknown} fileInput
+ * @param {{ users?: Array<Record<string, any>>, now?: string }} context
+ * @returns {Record<string, any>}
+ */
+export function addDeliveryReceiptFile(delivery, fileInput, { users = [], now = new Date().toISOString() } = {}) {
+  const current = requireObject(delivery, 'đợt giao nhận');
+  const existingFiles = Array.isArray(current.handoverReceiptFiles) ? current.handoverReceiptFiles : [];
+  const attachment = validateDocumentAttachment(fileInput, {
+    step: 'FULFILLMENT',
+    existingFiles,
+    users,
+    now
+  });
+
+  return {
+    ...current,
+    handoverReceiptFiles: [...existingFiles, attachment]
+  };
+}
+
+/**
+ * Update a Step 2 Delivery Batch, recompute totalDeliveryCost, and enforce handover receipt file on delivered.
+ * @param {Record<string, any>} delivery
+ * @param {unknown} patch
+ * @param {{ users?: Array<Record<string, any>>, locations?: Array<Record<string, any>>, allocations?: Array<Record<string, any>> }} context
+ * @returns {Record<string, any>}
+ */
+export function updateDeliveryBatch(delivery, patch, { users = [], locations = [], allocations = [] } = {}) {
+  const current = requireObject(delivery, 'đợt giao nhận');
+  const updates = requireObject(patch, 'cập nhật đợt giao nhận');
+
+  const assigneeId = updates.assigneeId !== undefined
+    ? assertActiveUser(updates.assigneeId, users, 'Người phụ trách giao nhận').id
+    : current.assigneeId;
+
+  const locationNodeId = updates.locationNodeId !== undefined
+    ? assertValidLeafLocation(updates.locationNodeId, current.projectId, locations).id
+    : current.locationNodeId;
+
+  const incidentNote = updates.incidentNote !== undefined
+    ? optionalString(updates.incidentNote, 'Ghi chú phát sinh tại điểm nhận')
+    : current.incidentNote;
+
+  const items = updates.items !== undefined
+    ? validateDeliveryItems(updates.items, current.projectId, allocations, incidentNote)
+    : current.items;
+
+  const shippingCost = updates.shippingCost !== undefined
+    ? requireNumber(updates.shippingCost, 'Chi phí vận chuyển', 0, true)
+    : current.shippingCost;
+  const extraCosts = updates.extraCosts !== undefined
+    ? validateCostItems(updates.extraCosts, 'chi phí phát sinh giao nhận')
+    : (current.extraCosts || []);
+  const totalDeliveryCost = computeTotalDeliveryCost(shippingCost, extraCosts);
+
+  const status = updates.status !== undefined
+    ? assertEnumValue(updates.status, VALID_DELIVERY_STATUSES, 'Trạng thái giao nhận')
+    : current.status;
+
+  if (status === DELIVERY_STATUSES.DELIVERED) {
+    assertReceiptFilesPresent(current.handoverReceiptFiles);
+  }
+
+  return {
+    ...current,
+    assigneeId,
+    locationNodeId,
+    receiverContactName: updates.receiverContactName !== undefined
+      ? optionalString(updates.receiverContactName, 'Đầu mối nhận hàng')
+      : current.receiverContactName,
+    receiverContactPhone: updates.receiverContactPhone !== undefined
+      ? optionalString(updates.receiverContactPhone, 'SĐT đầu mối nhận hàng')
+      : current.receiverContactPhone,
+    plannedDeliveryAt: updates.plannedDeliveryAt !== undefined
+      ? optionalIsoTimestamp(updates.plannedDeliveryAt, 'Ngày dự kiến giao')
+      : current.plannedDeliveryAt,
+    deliveredAt: updates.deliveredAt !== undefined
+      ? optionalIsoTimestamp(updates.deliveredAt, 'Ngày giao thực tế')
+      : current.deliveredAt,
+    deliveryTermsNote: updates.deliveryTermsNote !== undefined
+      ? optionalString(updates.deliveryTermsNote, 'Lưu ý giao nhận')
+      : current.deliveryTermsNote,
+    incidentNote,
+    items,
+    shippingCost,
+    extraCosts,
+    totalDeliveryCost,
+    status
+  };
+}
+
+function resolveAllocationFulfillmentStatus(allocation, deliveredQty, relatedConstructions) {
+  if (allocation.fulfillmentStatus === FULFILLMENT_STATUSES.ACCEPTED) {
+    return { fulfillmentStatus: FULFILLMENT_STATUSES.ACCEPTED, installedQty: allocation.installedQty || 0 };
+  }
+
+  if (deliveredQty <= 0) {
+    return {
+      fulfillmentStatus: allocation.fulfillmentStatus || FULFILLMENT_STATUSES.PENDING_PURCHASE,
+      installedQty: allocation.installedQty || 0
+    };
+  }
+
+  if (!allocation.requiresInstallation) {
+    const status = deliveredQty >= allocation.totalQty
+      ? FULFILLMENT_STATUSES.COMPLETED
+      : FULFILLMENT_STATUSES.DELIVERED;
+    return { fulfillmentStatus: status, installedQty: 0 };
+  }
+
+  const installedQty = relatedConstructions
+    .filter((task) => task.constructionStatus === 'da_xong' && task.handoverConfirmed)
+    .reduce((sum, task) => sum + task.qty, 0);
+
+  if (relatedConstructions.some((task) => task.constructionStatus === 'khong_lam_duoc')) {
+    return { fulfillmentStatus: FULFILLMENT_STATUSES.INSTALLATION_FAILED, installedQty: Math.min(installedQty, deliveredQty) };
+  }
+  if (installedQty >= allocation.totalQty) {
+    return { fulfillmentStatus: FULFILLMENT_STATUSES.COMPLETED, installedQty: allocation.totalQty };
+  }
+  if (relatedConstructions.some((task) => task.constructionStatus === 'dang_nhan_lam') || installedQty > 0) {
+    return { fulfillmentStatus: FULFILLMENT_STATUSES.INSTALLING, installedQty: Math.min(installedQty, deliveredQty) };
+  }
+  return { fulfillmentStatus: FULFILLMENT_STATUSES.WAITING_INSTALLATION, installedQty: 0 };
+}
+
+/**
+ * Step 3 Classification Gate: synchronize delivered quantities and automatically route
+ * Không LĐ -> completed vs Có LĐ -> waiting_installation (or construction progress).
+ * @param {Array<Record<string, any>>} allocations
+ * @param {Array<Record<string, any>>} deliveries
+ * @param {Array<Record<string, any>>} constructions
+ * @returns {Array<Record<string, any>>}
+ */
+export function applyDeliveryAndClassifyAllocations(allocations = [], deliveries = [], constructions = []) {
+  if (!Array.isArray(allocations) || !Array.isArray(deliveries)) {
+    throw new DomainError(ERROR_CODES.INVALID_INPUT, 400, 'Dữ liệu phân bổ hoặc đợt giao nhận không hợp lệ.');
+  }
+
+  const deliveredByAlloc = new Map();
+  for (const delivery of deliveries) {
+    if (!delivery || delivery.status !== DELIVERY_STATUSES.DELIVERED) {
+      continue;
+    }
+    for (const item of delivery.items || []) {
+      const prev = deliveredByAlloc.get(item.allocationId) || 0;
+      deliveredByAlloc.set(item.allocationId, prev + (item.totalDeliveredQty || 0));
+    }
+  }
+
+  const constructionsByAlloc = new Map();
+  for (const task of constructions || []) {
+    if (!task) {
+      continue;
+    }
+    for (const item of task.items || []) {
+      const list = constructionsByAlloc.get(item.allocationId) || [];
+      list.push({
+        constructionStatus: task.constructionStatus,
+        handoverConfirmed: Boolean(task.handoverConfirmed),
+        qty: item.qty || 0
+      });
+      constructionsByAlloc.set(item.allocationId, list);
+    }
+  }
+
+  return allocations.map((allocation) => {
+    const deliveredQty = deliveredByAlloc.get(allocation.id) || 0;
+    const receivedQty = deliveredQty > 0 ? Math.min(allocation.totalQty, deliveredQty) : (allocation.receivedQty || 0);
+    const relatedConstructions = constructionsByAlloc.get(allocation.id) || [];
+    const { fulfillmentStatus, installedQty } = resolveAllocationFulfillmentStatus(
+      allocation,
+      receivedQty,
+      relatedConstructions
+    );
+
+    return {
+      ...allocation,
+      receivedQty,
+      installedQty,
+      fulfillmentStatus
+    };
+  });
+}

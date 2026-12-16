@@ -1,0 +1,211 @@
+import React, { useRef, useState } from 'react';
+import { Upload, FileCheck2, ArrowRightCircle, CheckCircle2 } from 'lucide-react';
+import {
+  buildFilePayloadFromInput,
+  formatVnDateTime,
+  fromDatetimeLocalVn,
+  toDatetimeLocalVn
+} from '../../utils/biddingFormatters.js';
+import { formatVnd } from '../../utils/formatters.js';
+
+export default function Step4ContractPanel({
+  pkg,
+  users,
+  onUpdateStep4,
+  onAddFile,
+  onConvertToProject,
+  onOpenLinkedProject
+}) {
+  const step4 = pkg.step4;
+  const fileRef = useRef(null);
+  const [form, setForm] = useState({
+    signerId: step4.signerId || users.find((u) => u.active !== false)?.id || '',
+    counterpartyName: step4.counterpartyName || '',
+    expectedSignDate: step4.expectedSignDate || '',
+    signedAtLocal: toDatetimeLocalVn(step4.signedAt),
+    contractValue: step4.contractValue || pkg.step2?.estimatedAmount || 0,
+    note: step4.note || ''
+  });
+
+  const handleSave = (signStatus) => {
+    onUpdateStep4({
+      signerId: form.signerId,
+      counterpartyName: form.counterpartyName,
+      expectedSignDate: form.expectedSignDate || null,
+      signedAt: form.signedAtLocal ? fromDatetimeLocalVn(form.signedAtLocal) : null,
+      contractValue: Number(form.contractValue || 0),
+      signStatus,
+      note: form.note
+    });
+  };
+
+  const handleFilePick = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    onAddFile(buildFilePayloadFromInput(file, form.signerId || pkg.createdBy));
+    e.target.value = '';
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">Bước 4: Ký hợp đồng</h3>
+          <p className="text-xs text-slate-500">
+            Cập nhật người ký, thời gian ký và file hợp đồng. Sau khi <strong>Đã ký</strong> có thể chuyển giao sang Dự án triển khai.
+          </p>
+        </div>
+        <span
+          className={`px-2.5 py-1 rounded-full border text-xs font-semibold ${
+            step4.signStatus === 'da_ky'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : 'bg-amber-50 text-amber-800 border-amber-200'
+          }`}
+        >
+          {step4.signStatus === 'da_ky' ? 'Đã ký hợp đồng' : 'Chờ ký'}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div>
+          <label className="block font-medium text-slate-700 mb-1">Người ký đại diện *</label>
+          <select
+            value={form.signerId}
+            onChange={(e) => setForm({ ...form, signerId: e.target.value })}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2 bg-white"
+          >
+            {users.filter((u) => u.active !== false).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.fullName}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block font-medium text-slate-700 mb-1">Chủ đầu tư / Đối tác ký</label>
+          <input
+            value={form.counterpartyName}
+            onChange={(e) => setForm({ ...form, counterpartyName: e.target.value })}
+            placeholder="Tên Chủ đầu tư..."
+            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+          />
+        </div>
+        <div>
+          <label className="block font-medium text-slate-700 mb-1">
+            Giá trị hợp đồng ({formatVnd(form.contractValue)})
+          </label>
+          <input
+            type="number"
+            min="0"
+            value={form.contractValue}
+            onChange={(e) => setForm({ ...form, contractValue: e.target.value })}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+          />
+        </div>
+        <div>
+          <label className="block font-medium text-slate-700 mb-1">Ngày dự kiến ký</label>
+          <input
+            type="date"
+            value={form.expectedSignDate}
+            onChange={(e) => setForm({ ...form, expectedSignDate: e.target.value })}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+          />
+        </div>
+        <div>
+          <label className="block font-medium text-slate-700 mb-1">Thời gian ký thực tế *</label>
+          <input
+            type="datetime-local"
+            value={form.signedAtLocal}
+            onChange={(e) => setForm({ ...form, signedAtLocal: e.target.value })}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+          />
+        </div>
+        <div>
+          <label className="block font-medium text-slate-700 mb-1">Ghi chú hợp đồng</label>
+          <input
+            value={form.note}
+            onChange={(e) => setForm({ ...form, note: e.target.value })}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+          />
+        </div>
+      </div>
+
+      {/* Files */}
+      <div className="border-t border-slate-100 pt-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h4 className="text-xs font-semibold text-slate-800">File hợp đồng ({step4.files.length})</h4>
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-medium cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Tải file hợp đồng (.pdf/.docx)
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".pdf,.doc,.docx"
+            className="hidden"
+            onChange={handleFilePick}
+          />
+        </div>
+        <div className="space-y-2">
+          {step4.files.map((f) => (
+            <div key={f.id} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <FileCheck2 className="w-4 h-4 text-emerald-600" />
+                <span className="font-medium text-slate-800">{f.fileName}</span>
+                <span className="text-[11px] text-slate-400">v{f.version}</span>
+              </div>
+              <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Actions */}
+      <div className="border-t border-slate-100 pt-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSave('cho_ky')}
+            className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-medium cursor-pointer"
+          >
+            Lưu trạng thái Chờ ký
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSave('da_ky')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            Xác nhận Đã ký Hợp đồng
+          </button>
+        </div>
+
+        {step4.signStatus === 'da_ky' && (
+          pkg.linkedProjectId ? (
+            <button
+              type="button"
+              onClick={() => onOpenLinkedProject(pkg.linkedProjectId)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold cursor-pointer"
+            >
+              <ArrowRightCircle className="w-4 h-4" />
+              Mở Dự án triển khai ({pkg.linkedProjectId})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onConvertToProject}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
+            >
+              <ArrowRightCircle className="w-4 h-4" />
+              Chuyển sang Dự án triển khai (SPEC-001)
+            </button>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
