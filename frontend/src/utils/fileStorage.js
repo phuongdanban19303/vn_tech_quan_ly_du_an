@@ -4,6 +4,12 @@
  * for smaller files (<= 1.5MB) so real uploaded files remain viewable across reloads.
  */
 
+import {
+  buildAuthenticatedFileUrl,
+  isBackendLiveMode,
+  uploadFileToServer
+} from '../services/apiClient.js';
+
 const MAX_PERSISTED_DATA_URL_BYTES = 1.5 * 1024 * 1024;
 const blobRegistry = new Map();
 
@@ -55,6 +61,21 @@ export async function prepareUploadedFilePayload(file, extra = {}) {
     }
   }
 
+  if (isBackendLiveMode()) {
+    const uploaded = await uploadFileToServer(file);
+    return {
+      ...extra,
+      fileId: uploaded.fileId || uploaded.id,
+      fileUrl: uploaded.fileUrl,
+      fileName: uploaded.fileName || file.name,
+      sizeBytes: Math.max(uploaded.sizeBytes || file.size || 1024, 1),
+      mimeType: uploaded.mimeType || mimeType,
+      uploadedBy: uploaded.uploadedBy || extra.uploadedBy,
+      uploadedAt: uploaded.uploadedAt,
+      blobKey
+    };
+  }
+
   let dataUrl = '';
   if (file.size <= MAX_PERSISTED_DATA_URL_BYTES) {
     dataUrl = await readFileAsDataUrl(file);
@@ -79,6 +100,9 @@ export function resolveFilePreviewUrl(fileMeta) {
   if (!fileMeta) return null;
   if (fileMeta.blobKey && blobRegistry.has(fileMeta.blobKey)) {
     return blobRegistry.get(fileMeta.blobKey);
+  }
+  if (typeof fileMeta.fileUrl === 'string' && fileMeta.fileUrl.trim()) {
+    return buildAuthenticatedFileUrl(fileMeta.fileUrl.trim());
   }
   if (typeof fileMeta.dataUrl === 'string' && fileMeta.dataUrl.startsWith('data:')) {
     return fileMeta.dataUrl;

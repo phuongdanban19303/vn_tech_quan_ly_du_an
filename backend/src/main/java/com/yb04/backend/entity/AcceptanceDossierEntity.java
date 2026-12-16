@@ -20,7 +20,7 @@ public class AcceptanceDossierEntity {
     @Column(name = "project_id", nullable = false, unique = true, length = 64)
     private String projectId;
 
-    @Column(name = "assignee_id", nullable = false, length = 64)
+    @Column(name = "assignee_id", nullable = true, length = 64)
     private String assigneeId;
 
     @Column(name = "assignee_role", nullable = false, length = 32)

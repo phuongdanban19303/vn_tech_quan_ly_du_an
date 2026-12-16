@@ -25,6 +25,7 @@ last_updated: 2026-12-16
 | SPEC-007 | Import Excel & File Mẫu Toàn Hệ Thống + Trình Xem File Đính Kèm | [SPEC-007](specs/SPEC-007-import-excel-toan-he-thong-va-xem-file-dinh-kem.md) | [PLAN-007](plans/PLAN-007-import-excel-toan-he-thong-va-xem-file-dinh-kem.md) | done | 2026-12-16 |
 | SPEC-008 | Đăng nhập & Phân quyền 2 Vai trò (Leader Dự án & Nhân viên) | [SPEC-008](specs/SPEC-008-dang-nhap-va-phan-quyen.md) | [PLAN-008](plans/PLAN-008-dang-nhap-va-phan-quyen.md) | done | 2026-12-16 |
 | SPEC-009 | Luồng Kế thừa Hàng hóa 1 Lần (Bảng kê → B1 Tập kết → B2 Phân phát) | [SPEC-009](specs/SPEC-009-luong-ke-thua-bang-ke-tap-ket-phan-phat.md) | [PLAN-009](plans/PLAN-009-luong-ke-thua-bang-ke-tap-ket-phan-phat.md) | done | 2026-12-16 |
+| SPEC-010 | Hoàn thiện Backend Java 21 (ApiResponse, JWT, RBAC, File thật) & Kết nối Frontend | [SPEC-010](specs/SPEC-010-hoan-thien-backend-jwt-api-response-va-ket-noi-frontend.md) | [PLAN-010](plans/PLAN-010-hoan-thien-backend-jwt-api-response-va-ket-noi-frontend.md) | done | 2026-12-16 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

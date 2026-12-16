@@ -12,6 +12,8 @@ import com.yb04.backend.entity.PartnerEntity;
 import com.yb04.backend.entity.ProcurementBatchEntity;
 import com.yb04.backend.entity.ProjectAllocationEntity;
 import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.entity.UserEntity;
+import com.yb04.backend.module.auth.AuthService;
 import com.yb04.backend.module.locations.LocationsService;
 import com.yb04.backend.module.partners.PartnersService;
 import com.yb04.backend.module.products.ProductsService;
@@ -52,6 +54,7 @@ public class FulfillmentService {
 
     private final ProjectsService projectsService;
     private final UsersService usersService;
+    private final AuthService authService;
     private final PartnersService partnersService;
     private final ProductsService productsService;
     private final LocationsService locationsService;
@@ -65,6 +68,7 @@ public class FulfillmentService {
     public FulfillmentService(
             ProjectsService projectsService,
             UsersService usersService,
+            AuthService authService,
             PartnersService partnersService,
             ProductsService productsService,
             LocationsService locationsService,
@@ -77,6 +81,7 @@ public class FulfillmentService {
     ) {
         this.projectsService = projectsService;
         this.usersService = usersService;
+        this.authService = authService;
         this.partnersService = partnersService;
         this.productsService = productsService;
         this.locationsService = locationsService;
@@ -90,12 +95,26 @@ public class FulfillmentService {
 
     // ==================== STEP 1: PROCUREMENT ====================
     public List<ProcurementBatchEntity> listProcurements(String projectId) {
-        projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         return procurementRepository.findByProjectId(projectId);
     }
 
     @Transactional
+    public List<ProcurementBatchEntity> bulkCreateProcurements(String projectId, List<Map<String, Object>> rows) {
+        authService.assertLeader();
+        if (rows == null || rows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách đợt nhập mua import không được rỗng.");
+        }
+        List<ProcurementBatchEntity> created = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            created.add(createProcurement(projectId, row));
+        }
+        return created;
+    }
+
+    @Transactional
     public ProcurementBatchEntity createProcurement(String projectId, Map<String, Object> body) {
+        authService.assertLeader();
         projectsService.getOrThrow(projectId);
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu đợt nhập mua không hợp lệ.");
@@ -163,6 +182,7 @@ public class FulfillmentService {
         entity.setSupplierContactName(firstNonBlank(asString(body.get("supplierContactName")), asString(primaryContact.get("contactName"))));
         entity.setSupplierContactPhone(firstNonBlank(asString(body.get("supplierContactPhone")), asString(primaryContact.get("phone"))));
         entity.setRouteNote(ValidationUtils.optionalString(asString(body.get("routeNote"))));
+        entity.setHubLocationNote(ValidationUtils.optionalString(asString(body.get("hubLocationNote"))));
         entity.setOrderedAt(orderedAt);
         entity.setSupplierPromisedAt(promisedAt);
         entity.setReceivedAt(receivedAt);
@@ -179,6 +199,7 @@ public class FulfillmentService {
         ProcurementBatchEntity batch = procurementRepository.findById(batchId)
                 .filter(b -> b.getProjectId().equals(projectId))
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt nhập mua \"" + batchId + "\"."));
+        authService.assertTaskOwnerOrLeader(batch.getAssigneeId());
 
         String docType = ValidationUtils.requireEnum(asString(body.get("docType")), PROCUREMENT_DOC_TYPES, "Loại chứng từ nhập mua");
         List<Map<String, Object>> docs = copyList(batch.getDocuments());
@@ -195,9 +216,14 @@ public class FulfillmentService {
         ProcurementBatchEntity batch = procurementRepository.findById(batchId)
                 .filter(b -> b.getProjectId().equals(projectId))
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt nhập mua \"" + batchId + "\"."));
+        authService.assertTaskOwnerOrLeader(batch.getAssigneeId());
 
         if (body.containsKey("assigneeId")) {
-            batch.setAssigneeId(usersService.assertActiveUser(asString(body.get("assigneeId")), "Người đảm nhiệm nhập mua").getId());
+            String nextAssignee = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người đảm nhiệm nhập mua").getId();
+            if (!nextAssignee.equals(batch.getAssigneeId())) {
+                authService.assertLeader();
+            }
+            batch.setAssigneeId(nextAssignee);
         }
         if (body.containsKey("assigneeRole")) {
             batch.setAssigneeRole(ValidationUtils.requireEnum(asString(body.get("assigneeRole")), PROCUREMENT_ROLES, "Vai trò phụ trách nhập mua"));
@@ -240,6 +266,9 @@ public class FulfillmentService {
         if (body.containsKey("routeNote")) {
             batch.setRouteNote(ValidationUtils.optionalString(asString(body.get("routeNote"))));
         }
+        if (body.containsKey("hubLocationNote")) {
+            batch.setHubLocationNote(ValidationUtils.optionalString(asString(body.get("hubLocationNote"))));
+        }
         if (body.containsKey("note")) {
             batch.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         }
@@ -256,12 +285,26 @@ public class FulfillmentService {
 
     // ==================== STEP 2 & 3: DELIVERY & CLASSIFICATION ====================
     public List<DeliveryBatchEntity> listDeliveries(String projectId) {
-        projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         return deliveryRepository.findByProjectId(projectId);
     }
 
     @Transactional
+    public List<DeliveryBatchEntity> bulkCreateDeliveries(String projectId, List<Map<String, Object>> rows) {
+        authService.assertLeader();
+        if (rows == null || rows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách đợt giao nhận import không được rỗng.");
+        }
+        List<DeliveryBatchEntity> created = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            created.add(createDelivery(projectId, row));
+        }
+        return created;
+    }
+
+    @Transactional
     public DeliveryBatchEntity createDelivery(String projectId, Map<String, Object> body) {
+        authService.assertLeader();
         projectsService.getOrThrow(projectId);
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu đợt giao nhận không hợp lệ.");
@@ -361,6 +404,7 @@ public class FulfillmentService {
         DeliveryBatchEntity batch = deliveryRepository.findById(batchId)
                 .filter(d -> d.getProjectId().equals(projectId))
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt giao nhận \"" + batchId + "\"."));
+        authService.assertTaskOwnerOrLeader(batch.getAssigneeId());
 
         List<Map<String, Object>> files = copyList(batch.getHandoverReceiptFiles());
         files.add(buildAttachment(body, files));
@@ -374,9 +418,14 @@ public class FulfillmentService {
         DeliveryBatchEntity batch = deliveryRepository.findById(batchId)
                 .filter(d -> d.getProjectId().equals(projectId))
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt giao nhận \"" + batchId + "\"."));
+        authService.assertTaskOwnerOrLeader(batch.getAssigneeId());
 
         if (body.containsKey("assigneeId")) {
-            batch.setAssigneeId(usersService.assertActiveUser(asString(body.get("assigneeId")), "Người phụ trách giao nhận").getId());
+            String nextAssignee = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người phụ trách giao nhận").getId();
+            if (!nextAssignee.equals(batch.getAssigneeId())) {
+                authService.assertLeader();
+            }
+            batch.setAssigneeId(nextAssignee);
         }
         if (body.containsKey("locationNodeId")) {
             batch.setLocationNodeId(locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm giao nhận").getId());
@@ -436,6 +485,7 @@ public class FulfillmentService {
 
     @Transactional
     public ProjectAllocationEntity updateClassification(String projectId, String allocId, Map<String, Object> body) {
+        authService.assertLeader();
         projectsService.getOrThrow(projectId);
         ProjectAllocationEntity alloc = allocationRepository.findById(allocId)
                 .filter(a -> a.getProjectId().equals(projectId))
@@ -457,12 +507,26 @@ public class FulfillmentService {
 
     // ==================== STEP 4: CONSTRUCTION ====================
     public List<ConstructionTaskEntity> listConstructions(String projectId) {
-        projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         return constructionRepository.findByProjectId(projectId);
     }
 
     @Transactional
+    public List<ConstructionTaskEntity> bulkCreateConstructions(String projectId, List<Map<String, Object>> rows) {
+        authService.assertLeader();
+        if (rows == null || rows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách phiếu thi công import không được rỗng.");
+        }
+        List<ConstructionTaskEntity> created = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            created.add(createConstruction(projectId, row));
+        }
+        return created;
+    }
+
+    @Transactional
     public ConstructionTaskEntity createConstruction(String projectId, Map<String, Object> body) {
+        authService.assertLeader();
         projectsService.getOrThrow(projectId);
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu phiếu thi công không hợp lệ.");
@@ -588,6 +652,7 @@ public class FulfillmentService {
         ConstructionTaskEntity task = constructionRepository.findById(taskId)
                 .filter(c -> c.getProjectId().equals(projectId))
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy phiếu thi công \"" + taskId + "\"."));
+        authService.assertTaskOwnerOrLeader(task.getAssigneeId());
 
         List<Map<String, Object>> files = copyList(task.getPaymentCommitmentFiles());
         files.add(buildAttachment(body, files));
@@ -601,9 +666,14 @@ public class FulfillmentService {
         ConstructionTaskEntity task = constructionRepository.findById(taskId)
                 .filter(c -> c.getProjectId().equals(projectId))
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy phiếu thi công \"" + taskId + "\"."));
+        authService.assertTaskOwnerOrLeader(task.getAssigneeId());
 
         if (body.containsKey("assigneeId")) {
-            task.setAssigneeId(usersService.assertActiveUser(asString(body.get("assigneeId")), "Người giám sát thi công").getId());
+            String nextAssignee = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người giám sát thi công").getId();
+            if (!nextAssignee.equals(task.getAssigneeId())) {
+                authService.assertLeader();
+            }
+            task.setAssigneeId(nextAssignee);
         }
         if (body.containsKey("locationNodeId")) {
             task.setLocationNodeId(locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm thi công").getId());
@@ -671,6 +741,7 @@ public class FulfillmentService {
     @Transactional
     public AcceptanceDossierEntity getAcceptance(String projectId) {
         ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
         return acceptanceRepository.findByProjectId(projectId)
                 .orElseGet(() -> initializeAcceptance(project));
     }
@@ -681,8 +752,14 @@ public class FulfillmentService {
         if (body == null) {
             return dossier;
         }
-        if (body.containsKey("assigneeId") && body.get("assigneeId") != null) {
-            dossier.setAssigneeId(usersService.assertActiveUser(asString(body.get("assigneeId")), "Người đảm nhiệm BGNThu").getId());
+        if (body.containsKey("assigneeId")) {
+            authService.assertLeader();
+            String rawAssignee = asString(body.get("assigneeId"));
+            dossier.setAssigneeId(rawAssignee == null || rawAssignee.isBlank()
+                    ? null
+                    : usersService.assertActiveUser(rawAssignee, "Người đảm nhiệm BGNThu").getId());
+        } else {
+            authService.assertTaskOwnerOrLeader(dossier.getAssigneeId());
         }
         if (body.containsKey("assigneeRole") && body.get("assigneeRole") != null) {
             dossier.setAssigneeRole(ValidationUtils.requireEnum(asString(body.get("assigneeRole")), ACCEPTANCE_ROLES, "Vai trò phụ trách BGNThu"));
@@ -691,13 +768,23 @@ public class FulfillmentService {
             dossier.setStakeholderNotes(ValidationUtils.optionalString(asString(body.get("stakeholderNotes"))));
         }
         if (Boolean.TRUE.equals(body.get("complete"))) {
+            authService.assertLeader();
             completeAcceptanceInternal(projectId, dossier);
         }
         return acceptanceRepository.save(dossier);
     }
 
     @Transactional
+    public AcceptanceDossierEntity completeAcceptance(String projectId) {
+        authService.assertLeader();
+        AcceptanceDossierEntity dossier = getAcceptance(projectId);
+        completeAcceptanceInternal(projectId, dossier);
+        return acceptanceRepository.save(dossier);
+    }
+
+    @Transactional
     public AcceptanceDossierEntity addAcceptanceDoc(String projectId, Map<String, Object> body) {
+        authService.assertLeader();
         AcceptanceDossierEntity dossier = getAcceptance(projectId);
         String name = ValidationUtils.requireNonEmpty(asString(body.get("name")), "Tên hồ sơ nghiệm thu");
         List<Map<String, Object>> docs = copyList(dossier.getDocuments());
@@ -723,11 +810,21 @@ public class FulfillmentService {
     @Transactional
     public AcceptanceDossierEntity uploadAcceptanceDocFile(String projectId, String docId, Map<String, Object> body) {
         AcceptanceDossierEntity dossier = getAcceptance(projectId);
+        authService.assertTaskOwnerOrLeader(dossier.getAssigneeId());
         List<Map<String, Object>> docs = copyList(dossier.getDocuments());
         Map<String, Object> doc = docs.stream()
                 .filter(d -> docId.equals(d.get("id")))
                 .findFirst()
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.DOCUMENT_ITEM_NOT_FOUND, "Không tìm thấy hạng mục hồ sơ \"" + docId + "\"."));
+
+        UserEntity actor = authService.getCurrentActor();
+        if ("da_duoc_duyet".equals(doc.get("approvalStatus")) && actor != null && !authService.isLeader(actor)) {
+            throw new DomainException(
+                    ErrorCode.DOCUMENT_LOCKED_APPROVED,
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Tài liệu này đã được Leader duyệt, nhân viên không được phép chỉnh sửa hoặc tải đè."
+            );
+        }
 
         List<Map<String, Object>> files = copyList(doc.get("files"));
         files.add(buildAttachment(body, files));
@@ -744,6 +841,7 @@ public class FulfillmentService {
 
     @Transactional
     public AcceptanceDossierEntity updateAcceptanceDocStatus(String projectId, String docId, Map<String, Object> body) {
+        authService.assertLeader();
         AcceptanceDossierEntity dossier = getAcceptance(projectId);
         List<Map<String, Object>> docs = copyList(dossier.getDocuments());
         Map<String, Object> doc = docs.stream()
@@ -785,9 +883,24 @@ public class FulfillmentService {
         if (project.getSourceBidPackageId() != null && !project.getSourceBidPackageId().isBlank()) {
             sourceBid = bidPackageRepository.findById(project.getSourceBidPackageId()).orElse(null);
         }
-        List<Map<String, Object>> inheritedFiles = sourceBid != null
+        List<Map<String, Object>> inheritedContractFiles = sourceBid != null && sourceBid.getStep4() != null
                 ? copyList(sourceBid.getStep4().get("files"))
                 : new ArrayList<>();
+
+        List<Map<String, Object>> inheritedBiddingFiles = new ArrayList<>();
+        if (sourceBid != null) {
+            if (sourceBid.getStep1() != null) {
+                inheritedBiddingFiles.addAll(copyList(sourceBid.getStep1().get("files")));
+            }
+            if (sourceBid.getStep2() != null) {
+                inheritedBiddingFiles.addAll(copyList(sourceBid.getStep2().get("files")));
+            }
+            if (sourceBid.getStep3() != null) {
+                for (Map<String, Object> reqDoc : copyList(sourceBid.getStep3().get("requiredDocuments"))) {
+                    inheritedBiddingFiles.addAll(copyList(reqDoc.get("files")));
+                }
+            }
+        }
 
         List<Map<String, Object>> docs = new ArrayList<>();
         Map<String, Object> contractDoc = new LinkedHashMap<>();
@@ -795,24 +908,38 @@ public class FulfillmentService {
         contractDoc.put("docType", "HOP_DONG");
         contractDoc.put("name", "Hợp đồng dự án (bản đã ký)");
         contractDoc.put("isRequired", true);
-        contractDoc.put("approvalStatus", inheritedFiles.isEmpty() ? "chua_nop" : "chua_duoc_duyet");
-        contractDoc.put("files", inheritedFiles);
+        contractDoc.put("approvalStatus", inheritedContractFiles.isEmpty() ? "chua_nop" : "chua_duoc_duyet");
+        contractDoc.put("files", inheritedContractFiles);
         contractDoc.put("reviewerId", null);
         contractDoc.put("reviewedAt", null);
-        contractDoc.put("note", inheritedFiles.isEmpty() ? "" : "Kế thừa tự động từ Bước 4 Đấu thầu (SPEC-002).");
+        contractDoc.put("note", inheritedContractFiles.isEmpty() ? "" : "Kế thừa tự động từ Hồ sơ Hợp đồng đã ký.");
         docs.add(contractDoc);
 
         docs.add(buildEmptyAccDoc("accdoc-" + project.getId() + "-bbbg", "BIEN_BAN_BAN_GIAO", "Biên bản bàn giao & nghiệm thu (đủ chữ ký các bên)"));
         docs.add(buildEmptyAccDoc("accdoc-" + project.getId() + "-cocq", "BO_CHUNG_TU_CO_CQ", "Bộ chứng từ nguồn gốc (CO-CQ / GTCNXX & Hóa đơn đầu vào)"));
 
+        if (!inheritedBiddingFiles.isEmpty()) {
+            Map<String, Object> biddingArchive = new LinkedHashMap<>();
+            biddingArchive.put("id", "accdoc-" + project.getId() + "-dauthau");
+            biddingArchive.put("docType", "HO_SO_DAU_THAU");
+            biddingArchive.put("name", "Tài liệu Đấu thầu & Dự toán kế thừa (B1–B3)");
+            biddingArchive.put("isRequired", false);
+            biddingArchive.put("approvalStatus", "chua_duoc_duyet");
+            biddingArchive.put("files", inheritedBiddingFiles);
+            biddingArchive.put("reviewerId", null);
+            biddingArchive.put("reviewedAt", null);
+            biddingArchive.put("note", "Tự động đồng bộ từ gói thầu đã ký.");
+            docs.add(biddingArchive);
+        }
+
         AcceptanceDossierEntity entity = new AcceptanceDossierEntity();
         entity.setId("acc-" + project.getId());
         entity.setProjectId(project.getId());
-        entity.setAssigneeId(project.getLeaderId());
+        entity.setAssigneeId(null);
         entity.setAssigneeRole("NGUOI_PHU_TRACH_DA");
         entity.setStakeholderNotes("");
         entity.setDocuments(docs);
-        entity.setAcceptanceStatus(inheritedFiles.isEmpty() ? "not_started" : "in_progress");
+        entity.setAcceptanceStatus(inheritedContractFiles.isEmpty() && inheritedBiddingFiles.isEmpty() ? "not_started" : "in_progress");
         entity.setCompletedAt(null);
         return acceptanceRepository.save(entity);
     }
@@ -1285,6 +1412,8 @@ public class FulfillmentService {
         String uploadedBy = null;
         if (input.get("uploadedBy") != null && !asString(input.get("uploadedBy")).isBlank()) {
             uploadedBy = usersService.assertActiveUser(asString(input.get("uploadedBy")), "Người tải file").getId();
+        } else if (authService.getCurrentActor() != null) {
+            uploadedBy = authService.getCurrentActor().getId();
         }
         int maxVersion = existing.stream()
                 .map(f -> asInt(f.get("version")))
@@ -1293,13 +1422,26 @@ public class FulfillmentService {
                 .orElse(0);
 
         Map<String, Object> file = new LinkedHashMap<>();
-        file.put("id", "file-" + UUID.randomUUID().toString().substring(0, 8));
+        String providedId = input.get("id") != null && !asString(input.get("id")).isBlank()
+                ? asString(input.get("id")).trim()
+                : "file-" + UUID.randomUUID().toString().substring(0, 8);
+        file.put("id", providedId);
         file.put("fileName", fileName);
         file.put("extension", ext);
+        file.put("mimeType", input.get("mimeType") != null ? asString(input.get("mimeType")) : "application/octet-stream");
         file.put("sizeBytes", sizeBytes);
         file.put("version", maxVersion + 1);
         file.put("uploadedAt", OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString());
         file.put("uploadedBy", uploadedBy);
+        if (input.get("fileId") != null && !asString(input.get("fileId")).isBlank()) {
+            file.put("fileId", asString(input.get("fileId")).trim());
+        }
+        if (input.get("fileUrl") != null && !asString(input.get("fileUrl")).isBlank()) {
+            file.put("fileUrl", asString(input.get("fileUrl")).trim());
+        }
+        file.put("approvalStatus", input.get("approvalStatus") != null ? asString(input.get("approvalStatus")) : "pending");
+        file.put("approvedBy", input.get("approvedBy"));
+        file.put("approvedAt", input.get("approvedAt"));
         file.put("note", ValidationUtils.optionalString(asString(input.get("note"))));
         return file;
     }

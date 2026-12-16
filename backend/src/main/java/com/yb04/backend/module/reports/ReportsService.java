@@ -99,18 +99,16 @@ public class ReportsService {
         List<AcceptanceDossierEntity> acceptances = acceptanceRepository.findByProjectId(projectId)
                 .map(List::of).orElse(List.of());
 
-        List<TaskRecord> tasks = new ArrayList<>();
-        tasks.addAll(extractPreProjectTasks(linkedBids, projectMap, now));
-        tasks.addAll(extractExecutionTasks(List.of(project), procurements, deliveries, constructions, acceptances, now));
+        List<TaskRecord> executionTasks = extractExecutionTasks(List.of(project), procurements, deliveries, constructions, acceptances, now);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("projectId", project.getId());
         result.put("projectCode", project.getCode());
         result.put("projectName", project.getName());
         result.put("generatedAt", evalNow);
-        result.put("workloadPie", buildWorkloadPie(tasks, userMap, activeOnly));
-        result.put("workloadPieActive", buildWorkloadPie(tasks, userMap, true));
-        result.put("personnelProgress", buildPersonnelProgress(tasks, userMap));
+        result.put("workloadPie", buildWorkloadPie(executionTasks, userMap, activeOnly));
+        result.put("workloadPieActive", buildWorkloadPie(executionTasks, userMap, true));
+        result.put("personnelProgress", buildPersonnelProgress(executionTasks, userMap));
         result.put("twoPhaseProgress", buildTwoPhaseProgress(linkedBids, allocations, procurements, deliveries, constructions, acceptances));
         result.put("externalCosts", buildExternalCosts(List.of(project), deliveries, constructions));
         result.put("goodsFunnel", buildGoodsFunnel(allocations, procurements, deliveries, constructions));

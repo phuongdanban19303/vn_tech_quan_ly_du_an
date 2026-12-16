@@ -90,6 +90,18 @@ public class PartnersService {
     }
 
     @Transactional
+    public List<PartnerEntity> bulkCreate(List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách đối tác import không được rỗng.");
+        }
+        List<PartnerEntity> created = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            created.add(create(row));
+        }
+        return created;
+    }
+
+    @Transactional
     public PartnerEntity update(String id, Map<String, Object> body) {
         String targetId = ValidationUtils.requireNonEmpty(id, "ID đối tác");
         if (body == null) {

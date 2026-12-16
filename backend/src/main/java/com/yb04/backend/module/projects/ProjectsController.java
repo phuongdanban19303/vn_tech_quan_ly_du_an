@@ -49,4 +49,18 @@ public class ProjectsController {
         authService.assertLeaderIfPresent(authHeader);
         return projectsService.update(id, body);
     }
+
+    @PatchMapping("/{id}/members")
+    @SuppressWarnings("unchecked")
+    public ProjectEntity updateMembers(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body
+    ) {
+        authService.assertLeaderIfPresent(authHeader);
+        List<String> memberIds = body != null && body.get("memberIds") instanceof List<?> list
+                ? list.stream().map(String::valueOf).toList()
+                : List.of();
+        return projectsService.updateMembers(id, memberIds);
+    }
 }

@@ -37,6 +37,17 @@ public class FulfillmentController {
         return fulfillmentService.createProcurement(projectId, body);
     }
 
+    @PostMapping("/procurements/bulk")
+    @SuppressWarnings("unchecked")
+    public List<ProcurementBatchEntity> bulkCreateProcurements(
+            @PathVariable("id") String projectId,
+            @RequestBody Map<String, Object> body
+    ) {
+        Object raw = body != null ? (body.get("rows") != null ? body.get("rows") : body.get("items")) : null;
+        List<Map<String, Object>> rows = raw instanceof List<?> list ? (List<Map<String, Object>>) list : List.of();
+        return fulfillmentService.bulkCreateProcurements(projectId, rows);
+    }
+
     @PatchMapping("/procurements/{batchId}")
     public ProcurementBatchEntity updateProcurement(
             @PathVariable("id") String projectId,
@@ -66,6 +77,17 @@ public class FulfillmentController {
             @RequestBody Map<String, Object> body
     ) {
         return fulfillmentService.createDelivery(projectId, body);
+    }
+
+    @PostMapping("/deliveries/bulk")
+    @SuppressWarnings("unchecked")
+    public List<DeliveryBatchEntity> bulkCreateDeliveries(
+            @PathVariable("id") String projectId,
+            @RequestBody Map<String, Object> body
+    ) {
+        Object raw = body != null ? (body.get("rows") != null ? body.get("rows") : body.get("items")) : null;
+        List<Map<String, Object>> rows = raw instanceof List<?> list ? (List<Map<String, Object>>) list : List.of();
+        return fulfillmentService.bulkCreateDeliveries(projectId, rows);
     }
 
     @PatchMapping("/deliveries/{batchId}")
@@ -106,6 +128,17 @@ public class FulfillmentController {
             @RequestBody Map<String, Object> body
     ) {
         return fulfillmentService.createConstruction(projectId, body);
+    }
+
+    @PostMapping("/constructions/bulk")
+    @SuppressWarnings("unchecked")
+    public List<ConstructionTaskEntity> bulkCreateConstructions(
+            @PathVariable("id") String projectId,
+            @RequestBody Map<String, Object> body
+    ) {
+        Object raw = body != null ? (body.get("rows") != null ? body.get("rows") : body.get("items")) : null;
+        List<Map<String, Object>> rows = raw instanceof List<?> list ? (List<Map<String, Object>>) list : List.of();
+        return fulfillmentService.bulkCreateConstructions(projectId, rows);
     }
 
     @PatchMapping("/constructions/{taskId}")
@@ -163,5 +196,10 @@ public class FulfillmentController {
             @RequestBody Map<String, Object> body
     ) {
         return fulfillmentService.updateAcceptanceDocStatus(projectId, docId, body);
+    }
+
+    @PostMapping("/acceptance/complete")
+    public AcceptanceDossierEntity completeAcceptance(@PathVariable("id") String projectId) {
+        return fulfillmentService.completeAcceptance(projectId);
     }
 }

@@ -11,7 +11,9 @@ import {
   CheckCircle2,
   Layers,
   FileLock2,
-  ArrowRight
+  ArrowRight,
+  Database,
+  WifiOff
 } from 'lucide-react';
 import { SYSTEM_ROLES, SYSTEM_ROLE_LABELS } from '../domain/auth-rbac.js';
 
@@ -22,21 +24,37 @@ function getInitials(fullName = '') {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export default function LoginPage({ users = [], onLogin, onQuickLogin }) {
+export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMode = 'offline' }) {
   const [identifier, setIdentifier] = useState('minh.nv@vntech.vn');
   const [password, setPassword] = useState('123456');
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const activeUsers = (users || []).filter((u) => u && u.active !== false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setSubmitting(true);
     try {
-      onLogin(identifier, password);
+      await onLogin(identifier, password);
     } catch (err) {
       setError(err?.message || 'Đăng nhập thất bại.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickClick = async (userId) => {
+    setError('');
+    setSubmitting(true);
+    try {
+      await onQuickLogin(userId);
+    } catch (err) {
+      setError(err?.message || 'Đăng nhập nhanh thất bại.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -117,7 +135,19 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin }) {
 
         <div className="relative z-10 mt-8 pt-6 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
           <span>Project Workspace · YB04</span>
-          <span>Bảo mật phiên &amp; Phân quyền RBAC</span>
+          <span className="inline-flex items-center gap-1.5">
+            {backendMode === 'live' ? (
+              <>
+                <Database className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-emerald-300 font-semibold">Backend Live · PostgreSQL + JWT</span>
+              </>
+            ) : (
+              <>
+                <WifiOff className="w-3.5 h-3.5 text-slate-400" />
+                <span>Chế độ Offline mẫu</span>
+              </>
+            )}
+          </span>
         </div>
       </div>
 
@@ -191,10 +221,11 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin }) {
 
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-semibold shadow-md shadow-blue-600/20 transition cursor-pointer"
+                disabled={submitting}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 text-white text-sm font-semibold shadow-md shadow-blue-600/20 transition cursor-pointer"
               >
                 <LogIn className="w-4 h-4" />
-                Đăng nhập
+                {submitting ? 'Đang xác thực...' : 'Đăng nhập'}
               </button>
             </form>
 
@@ -225,7 +256,8 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin }) {
                   <button
                     key={user.id}
                     type="button"
-                    onClick={() => onQuickLogin(user.id)}
+                    disabled={submitting}
+                    onClick={() => handleQuickClick(user.id)}
                     className={`group text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2.5 cursor-pointer ${
                       leader
                         ? 'bg-blue-50/60 border-blue-200 hover:border-blue-400 hover:bg-blue-50'

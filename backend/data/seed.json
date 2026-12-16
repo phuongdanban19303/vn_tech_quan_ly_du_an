@@ -28,6 +28,9 @@
       "fullName": "Nguyễn Văn Minh",
       "phone": "0912345001",
       "email": "minh.nv@vntech.vn",
+      "username": "minh.nv",
+      "password": "123456",
+      "systemRole": "LEADER",
       "department": "Ban Điều hành Dự án",
       "active": true
     },
@@ -36,6 +39,9 @@
       "fullName": "Trần Thị Hương",
       "phone": "0912345002",
       "email": "huong.tt@vntech.vn",
+      "username": "huong.tt",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Phòng Kế toán",
       "active": true
     },
@@ -44,6 +50,9 @@
       "fullName": "Lê Hoàng Nam",
       "phone": "0912345003",
       "email": "nam.lh@haison.vn",
+      "username": "nam.lh",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Kho vận & Kiểm kê",
       "active": true
     },
@@ -52,6 +61,9 @@
       "fullName": "Phạm Quốc Tuấn",
       "phone": "0912345004",
       "email": "tuan.pq@vntech.vn",
+      "username": "tuan.pq",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Phòng Kỹ thuật Triển khai",
       "active": true
     },
@@ -60,6 +72,9 @@
       "fullName": "Hoàng Thị Lan",
       "phone": "0912345005",
       "email": "lan.ht@haison.vn",
+      "username": "lan.ht",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Vận hành & Hồ sơ",
       "active": true
     },
@@ -68,6 +83,9 @@
       "fullName": "Vũ Đức Hùng",
       "phone": "0912345006",
       "email": "hung.vd@vntech.vn",
+      "username": "hung.vd",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Giám sát Chất lượng",
       "active": true
     }

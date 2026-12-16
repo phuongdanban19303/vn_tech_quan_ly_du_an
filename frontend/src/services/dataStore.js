@@ -200,6 +200,45 @@ export function createDataStore() {
       return state;
     },
 
+    hydrateFromBackend(bootstrap, authenticatedUser = null) {
+      if (bootstrap && typeof bootstrap === 'object') {
+        const normalizedBids = (Array.isArray(bootstrap.bidPackages) ? bootstrap.bidPackages : []).map((pkg) => {
+          if (!pkg?.step3) return pkg;
+          const docs = Array.isArray(pkg.step3.requiredDocuments)
+            ? pkg.step3.requiredDocuments
+            : (Array.isArray(pkg.step3.documents) ? pkg.step3.documents : []);
+          return {
+            ...pkg,
+            step3: {
+              ...pkg.step3,
+              requiredDocuments: docs,
+              documents: docs
+            }
+          };
+        });
+        state = {
+          meta: state.meta,
+          users: Array.isArray(bootstrap.users) ? bootstrap.users : state.users,
+          partners: Array.isArray(bootstrap.partners) ? bootstrap.partners : [],
+          products: Array.isArray(bootstrap.products) ? bootstrap.products : [],
+          projects: Array.isArray(bootstrap.projects) ? bootstrap.projects : [],
+          locations: Array.isArray(bootstrap.locations) ? bootstrap.locations : [],
+          allocations: Array.isArray(bootstrap.allocations) ? bootstrap.allocations : [],
+          steps: Array.isArray(bootstrap.steps) ? bootstrap.steps : [],
+          bidPackages: normalizedBids,
+          procurements: Array.isArray(bootstrap.procurements) ? bootstrap.procurements : [],
+          deliveries: Array.isArray(bootstrap.deliveries) ? bootstrap.deliveries : [],
+          constructions: Array.isArray(bootstrap.constructions) ? bootstrap.constructions : [],
+          acceptances: Array.isArray(bootstrap.acceptances) ? bootstrap.acceptances : []
+        };
+      }
+      if (authenticatedUser && authenticatedUser.id) {
+        currentUserId = authenticatedUser.id;
+        persistSession();
+      }
+      return state;
+    },
+
     getCurrentUser() {
       return getActiveActor();
     },

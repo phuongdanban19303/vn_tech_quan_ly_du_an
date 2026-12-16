@@ -57,6 +57,9 @@ public class ProcurementBatchEntity {
     @Column(name = "route_note", columnDefinition = "TEXT")
     private String routeNote = "";
 
+    @Column(name = "hub_location_note", columnDefinition = "TEXT")
+    private String hubLocationNote = "";
+
     @Column(name = "ordered_at", nullable = false, length = 64)
     private String orderedAt;
 
@@ -108,6 +111,8 @@ public class ProcurementBatchEntity {
     public void setSupplierContactPhone(String supplierContactPhone) { this.supplierContactPhone = supplierContactPhone; }
     public String getRouteNote() { return routeNote; }
     public void setRouteNote(String routeNote) { this.routeNote = routeNote; }
+    public String getHubLocationNote() { return hubLocationNote; }
+    public void setHubLocationNote(String hubLocationNote) { this.hubLocationNote = hubLocationNote != null ? hubLocationNote : ""; }
     public String getOrderedAt() { return orderedAt; }
     public void setOrderedAt(String orderedAt) { this.orderedAt = orderedAt; }
     public String getSupplierPromisedAt() { return supplierPromisedAt; }

@@ -103,6 +103,37 @@ public class LocationsService {
     }
 
     @Transactional
+    public List<LocationNodeEntity> bulkCreate(String projectId, List<Map<String, Object>> rows) {
+        String pId = ValidationUtils.requireNonEmpty(projectId, "Mã dự án");
+        if (rows == null || rows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách địa điểm import không được rỗng.");
+        }
+        List<LocationNodeEntity> existing = new ArrayList<>(locationRepository.findByProjectId(pId));
+        Map<String, String> codeToId = new HashMap<>();
+        for (LocationNodeEntity node : existing) {
+            codeToId.put(node.getCode().toUpperCase(Locale.ROOT), node.getId());
+        }
+        List<LocationNodeEntity> created = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> payload = new HashMap<>(row);
+            payload.put("projectId", pId);
+            if ((payload.get("parentId") == null || asString(payload.get("parentId")).isBlank())
+                    && payload.get("parentCode") != null && !asString(payload.get("parentCode")).isBlank()) {
+                String pCode = asString(payload.get("parentCode")).trim().toUpperCase(Locale.ROOT);
+                String resolvedParentId = codeToId.get(pCode);
+                if (resolvedParentId == null) {
+                    throw DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy mã địa điểm cha \"" + pCode + "\".");
+                }
+                payload.put("parentId", resolvedParentId);
+            }
+            LocationNodeEntity saved = create(payload);
+            codeToId.put(saved.getCode().toUpperCase(Locale.ROOT), saved.getId());
+            created.add(saved);
+        }
+        return created;
+    }
+
+    @Transactional
     public LocationNodeEntity update(String id, Map<String, Object> body) {
         String targetId = ValidationUtils.requireNonEmpty(id, "ID địa điểm");
         if (body == null) {

@@ -4,15 +4,20 @@ import com.yb04.backend.common.DomainException;
 import com.yb04.backend.common.ErrorCode;
 import com.yb04.backend.common.ValidationUtils;
 import com.yb04.backend.entity.UserEntity;
+import com.yb04.backend.module.auth.AuthService;
 import com.yb04.backend.repository.UserRepository;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UsersService {
+    private static final Set<String> SYSTEM_ROLES = Set.of(AuthService.ROLE_LEADER, AuthService.ROLE_STAFF);
     private final UserRepository userRepository;
 
     public UsersService(UserRepository userRepository) {
@@ -48,15 +53,40 @@ public class UsersService {
         String id = body.get("id") != null && !asString(body.get("id")).isBlank()
                 ? asString(body.get("id")).trim()
                 : "user-" + UUID.randomUUID().toString().substring(0, 8);
+        String email = ValidationUtils.optionalString(asString(body.get("email")));
+        String username = body.get("username") != null && !asString(body.get("username")).isBlank()
+                ? asString(body.get("username")).trim()
+                : (email.contains("@") ? email.substring(0, email.indexOf('@')) : id);
+        String systemRole = body.get("systemRole") != null && !asString(body.get("systemRole")).isBlank()
+                ? ValidationUtils.requireEnum(asString(body.get("systemRole")).trim().toUpperCase(Locale.ROOT), SYSTEM_ROLES, "Vai trò hệ thống")
+                : AuthService.ROLE_STAFF;
+        String rawPassword = body.get("password") != null && !asString(body.get("password")).isBlank()
+                ? asString(body.get("password")).trim()
+                : AuthService.DEFAULT_DEMO_PASSWORD;
 
         UserEntity entity = new UserEntity();
         entity.setId(id);
         entity.setFullName(fullName);
         entity.setPhone(ValidationUtils.optionalString(asString(body.get("phone"))));
-        entity.setEmail(ValidationUtils.optionalString(asString(body.get("email"))));
+        entity.setEmail(email);
+        entity.setUsername(username);
+        entity.setSystemRole(systemRole);
+        entity.setPasswordHash(AuthService.hashPassword(rawPassword));
         entity.setDepartment(ValidationUtils.optionalString(asString(body.get("department"))));
         entity.setActive(body.get("active") == null ? true : Boolean.TRUE.equals(body.get("active")));
         return userRepository.save(entity);
+    }
+
+    @Transactional
+    public List<UserEntity> bulkCreate(List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách nhân sự import không được rỗng.");
+        }
+        List<UserEntity> created = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            created.add(create(row));
+        }
+        return created;
     }
 
     @Transactional
@@ -80,12 +110,42 @@ public class UsersService {
         if (body.containsKey("email")) {
             current.setEmail(ValidationUtils.optionalString(asString(body.get("email"))));
         }
+        if (body.containsKey("username") && body.get("username") != null && !asString(body.get("username")).isBlank()) {
+            current.setUsername(asString(body.get("username")).trim());
+        }
+        if (body.containsKey("systemRole") && body.get("systemRole") != null) {
+            current.setSystemRole(ValidationUtils.requireEnum(
+                    asString(body.get("systemRole")).trim().toUpperCase(Locale.ROOT),
+                    SYSTEM_ROLES,
+                    "Vai trò hệ thống"
+            ));
+        }
+        if (body.containsKey("password") && body.get("password") != null && !asString(body.get("password")).isBlank()) {
+            current.setPasswordHash(AuthService.hashPassword(asString(body.get("password")).trim()));
+        }
         if (body.containsKey("department")) {
             current.setDepartment(ValidationUtils.optionalString(asString(body.get("department"))));
         }
         if (body.containsKey("active") && body.get("active") != null) {
             current.setActive(Boolean.TRUE.equals(body.get("active")));
         }
+        return userRepository.save(current);
+    }
+
+    @Transactional
+    public UserEntity updateRole(String id, String systemRole) {
+        String targetId = ValidationUtils.requireNonEmpty(id, "ID nhân sự");
+        String normalizedRole = ValidationUtils.requireEnum(
+                systemRole != null ? systemRole.trim().toUpperCase(Locale.ROOT) : null,
+                SYSTEM_ROLES,
+                "Vai trò hệ thống"
+        );
+        UserEntity current = userRepository.findById(targetId)
+                .orElseThrow(() -> DomainException.notFound(
+                        ErrorCode.ENTITY_NOT_FOUND,
+                        "Không tìm thấy nhân sự \"" + targetId + "\"."
+                ));
+        current.setSystemRole(normalizedRole);
         return userRepository.save(current);
     }
 

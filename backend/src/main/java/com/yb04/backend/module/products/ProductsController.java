@@ -1,6 +1,7 @@
 package com.yb04.backend.module.products;
 
 import com.yb04.backend.entity.ProductEntity;
+import com.yb04.backend.module.auth.AuthService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/products")
 public class ProductsController {
     private final ProductsService productsService;
+    private final AuthService authService;
 
-    public ProductsController(ProductsService productsService) {
+    public ProductsController(ProductsService productsService, AuthService authService) {
         this.productsService = productsService;
+        this.authService = authService;
     }
 
     @GetMapping
@@ -28,11 +31,13 @@ public class ProductsController {
 
     @PostMapping
     public ProductEntity create(@RequestBody Map<String, Object> body) {
+        authService.assertLeader();
         return productsService.create(body);
     }
 
     @PatchMapping("/{id}")
     public ProductEntity update(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        authService.assertLeader();
         return productsService.update(id, body);
     }
 }

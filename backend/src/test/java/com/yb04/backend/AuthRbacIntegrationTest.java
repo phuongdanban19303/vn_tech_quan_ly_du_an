@@ -79,22 +79,23 @@ class AuthRbacIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"identifier\":\"minh.nv@vntech.vn\",\"password\":\"123456\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.user.systemRole", is("LEADER")))
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.user.systemRole", is("LEADER")))
                 .andReturn();
-        String leaderToken = objectMapper.readTree(leaderLogin.getResponse().getContentAsString()).get("token").asText();
+        String leaderToken = objectMapper.readTree(leaderLogin.getResponse().getContentAsString()).path("data").path("token").asText();
 
         mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + leaderToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id", is("user-1")));
+                .andExpect(jsonPath("$.data.id", is("user-1")));
 
         // 4. Staff đăng nhập thành công -> 200
         MvcResult staffLogin = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"identifier\":\"huong.tt@vntech.vn\",\"password\":\"123456\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.user.systemRole", is("STAFF")))
+                .andExpect(jsonPath("$.data.user.systemRole", is("STAFF")))
                 .andReturn();
-        String staffToken = objectMapper.readTree(staffLogin.getResponse().getContentAsString()).get("token").asText();
+        String staffToken = objectMapper.readTree(staffLogin.getResponse().getContentAsString()).path("data").path("token").asText();
 
         // 5. Staff không được tạo dự án -> 403 Forbidden
         mockMvc.perform(post("/api/projects")
@@ -109,14 +110,14 @@ class AuthRbacIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"code\":\"AUTH-TEST-01\",\"name\":\"Dự án Kiểm thử Auth\",\"leaderId\":\"user-1\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code", is("AUTH-TEST-01")));
+                .andExpect(jsonPath("$.data.code", is("AUTH-TEST-01")));
 
         // 7. Leader xem được toàn bộ dự án
         MvcResult leaderProjects = mockMvc.perform(get("/api/projects")
                         .header("Authorization", "Bearer " + leaderToken))
                 .andExpect(status().isOk())
                 .andReturn();
-        JsonNode leaderArr = objectMapper.readTree(leaderProjects.getResponse().getContentAsString());
+        JsonNode leaderArr = objectMapper.readTree(leaderProjects.getResponse().getContentAsString()).path("data");
         org.junit.jupiter.api.Assertions.assertTrue(leaderArr.size() >= 1);
     }
 }

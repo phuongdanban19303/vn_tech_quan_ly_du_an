@@ -1,6 +1,8 @@
 package com.yb04.backend.module.auth;
 
+import com.yb04.backend.common.ApiResponse;
 import com.yb04.backend.entity.UserEntity;
+import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,24 +21,29 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public Map<String, Object> login(@RequestBody Map<String, Object> body) {
+    public ApiResponse<Map<String, Object>> login(@RequestBody Map<String, Object> body) {
         String identifier = body != null && body.get("identifier") != null
                 ? String.valueOf(body.get("identifier"))
                 : (body != null && body.get("email") != null ? String.valueOf(body.get("email")) : "");
         String password = body != null && body.get("password") != null ? String.valueOf(body.get("password")) : "";
-        return authService.login(identifier, password);
+        return ApiResponse.ok(authService.login(identifier, password), "Đăng nhập thành công.");
     }
 
     @GetMapping("/me")
-    public Map<String, Object> me(
+    public ApiResponse<Map<String, Object>> me(
             @RequestHeader(value = "Authorization", required = false) String authHeader
     ) {
         UserEntity user = authService.requireAuthenticated(authHeader);
-        return authService.toUserDto(user);
+        return ApiResponse.ok(authService.toUserDto(user));
+    }
+
+    @GetMapping("/demo-accounts")
+    public ApiResponse<List<Map<String, Object>>> demoAccounts() {
+        return ApiResponse.ok(authService.listDemoAccounts());
     }
 
     @PostMapping("/logout")
-    public Map<String, Object> logout() {
-        return Map.of("loggedOut", true);
+    public ApiResponse<Map<String, Object>> logout() {
+        return ApiResponse.ok(Map.of("loggedOut", true), "Đã đăng xuất.");
     }
 }
