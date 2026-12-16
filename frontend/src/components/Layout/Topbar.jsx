@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { Menu, Search, Download, Upload, RotateCcw } from 'lucide-react';
+import React from 'react';
+import { Menu, Search, RotateCcw } from 'lucide-react';
 
 const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
@@ -17,24 +17,9 @@ export default function Topbar({
   activeTab,
   searchQuery,
   onSearchChange,
-  onExportJson,
-  onImportJson,
   onResetSeed,
   onOpenMobileMenu
 }) {
-  const fileInputRef = useRef(null);
-
-  const handleFileChange = (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      onImportJson(String(reader.result || ''));
-      event.target.value = '';
-    };
-    reader.readAsText(file, 'utf-8');
-  };
-
   return (
     <header className="no-print sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-3 min-w-0">
@@ -76,31 +61,6 @@ export default function Topbar({
             className="w-44 sm:w-56 pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
-
-        <button
-          type="button"
-          onClick={onExportJson}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" />
-          Xuất JSON
-        </button>
-
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
-        >
-          <Upload className="w-3.5 h-3.5" />
-          Nhập JSON
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={handleFileChange}
-        />
 
         <button
           type="button"

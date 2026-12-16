@@ -74,28 +74,6 @@ export default function App() {
     }
   };
 
-  const handleExportJson = () => {
-    const blob = new Blob([store.exportJson()], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `du-an-yen-bai-04-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    notify('Đã xuất dữ liệu JSON.');
-  };
-
-  const handleImportJson = (text) => {
-    try {
-      const next = store.importJson(text);
-      setActiveProjectId(next.projects[0]?.id || '');
-      refresh();
-      notify('Đã nhập dữ liệu JSON thành công.');
-    } catch {
-      notify('File JSON không hợp lệ.', 'error');
-    }
-  };
-
   const handleResetSeed = () => {
     const next = store.resetToSeed();
     setActiveProjectId(next.projects[0]?.id || '');
@@ -148,8 +126,6 @@ export default function App() {
           activeTab={activeTab}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onExportJson={handleExportJson}
-          onImportJson={handleImportJson}
           onResetSeed={handleResetSeed}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
