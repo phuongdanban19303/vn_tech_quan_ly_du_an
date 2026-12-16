@@ -96,9 +96,16 @@ export function detectPreviewKind(fileMeta) {
   const url = resolveFilePreviewUrl(fileMeta);
   if (!url) return 'sample_info';
 
+  const lowerName = String(fileMeta.fileName || '').toLowerCase();
   const mime = guessMimeType(fileMeta.fileName, fileMeta.mimeType);
   if (mime.startsWith('image/')) return 'image';
   if (mime === 'application/pdf') return 'pdf';
+  if (lowerName.endsWith('.docx') || mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    return 'docx';
+  }
+  if (lowerName.endsWith('.xlsx') || mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    return 'xlsx';
+  }
   if (mime.startsWith('text/') || mime === 'application/json') return 'text';
   return 'download_only';
 }

@@ -6,6 +6,7 @@ import App from '../App.jsx';
 describe('T9: FulfillmentPage — Quy trình 5 Bước Cấp hàng & Thi công', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.localStorage.setItem('yb04_auth_session_v1', 'user-1');
   });
 
   it('điều hướng đầy đủ 5 bước theo Lô hàng (Bỏ chọn sản phẩm lẻ & Gỡ 2 mục thừa khỏi Sidebar)', () => {

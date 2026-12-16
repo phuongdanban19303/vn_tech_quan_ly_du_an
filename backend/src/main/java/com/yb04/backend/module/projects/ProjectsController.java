@@ -1,6 +1,7 @@
 package com.yb04.backend.module.projects;
 
 import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.module.auth.AuthService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -8,6 +9,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -15,23 +17,36 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/projects")
 public class ProjectsController {
     private final ProjectsService projectsService;
+    private final AuthService authService;
 
-    public ProjectsController(ProjectsService projectsService) {
+    public ProjectsController(ProjectsService projectsService, AuthService authService) {
         this.projectsService = projectsService;
+        this.authService = authService;
     }
 
     @GetMapping
-    public List<ProjectEntity> findAll() {
-        return projectsService.findAll();
+    public List<ProjectEntity> findAll(
+            @RequestHeader(value = "Authorization", required = false) String authHeader
+    ) {
+        return authService.filterAccessibleProjects(authHeader, projectsService.findAll());
     }
 
     @PostMapping
-    public ProjectEntity create(@RequestBody Map<String, Object> body) {
+    public ProjectEntity create(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestBody Map<String, Object> body
+    ) {
+        authService.assertLeaderIfPresent(authHeader);
         return projectsService.create(body);
     }
 
     @PatchMapping("/{id}")
-    public ProjectEntity update(@PathVariable String id, @RequestBody Map<String, Object> body) {
+    public ProjectEntity update(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body
+    ) {
+        authService.assertLeaderIfPresent(authHeader);
         return projectsService.update(id, body);
     }
 }

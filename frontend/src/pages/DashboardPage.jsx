@@ -13,13 +13,16 @@ import PersonnelProgressBarWithDrilldown from '../components/Analytics/Personnel
 import TwoPhaseProgressChart from '../components/Analytics/TwoPhaseProgressChart.jsx';
 import ExternalCostChart from '../components/Analytics/ExternalCostChart.jsx';
 import GoodsFunnelAndRisks from '../components/Analytics/GoodsFunnelAndRisks.jsx';
+import { useAuth } from '../contexts/AuthContext.jsx';
 
 export default function DashboardPage({
   project,
   overviewReport,
   users = [],
+  setupStats = null,
   onNavigateTab
 }) {
+  const { isLeader } = useAuth();
   const [selectedUserId, setSelectedUserId] = useState(null);
 
   if (!project || !overviewReport) return null;
@@ -59,14 +62,16 @@ export default function DashboardPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('portfolio')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
-          >
-            <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
-            Báo cáo tổng Các dự án
-          </button>
+          {isLeader && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('portfolio')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
+              Báo cáo tổng Các dự án
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigateTab('fulfillment')}
@@ -77,6 +82,68 @@ export default function DashboardPage({
           </button>
         </div>
       </div>
+
+      {/* Onboarding Setup Checklist for New/Incomplete Projects (Leader only) */}
+      {isLeader && setupStats && (setupStats.locationCount === 0 || setupStats.allocationCount === 0 || setupStats.procurementCount === 0) && (
+        <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-blue-900">
+                Thiết lập Dự án mới (3 bước theo trình tự)
+              </h3>
+              <p className="text-xs text-blue-800/80">
+                Cấu hình địa điểm và import Bảng kê 1 lần — Bước 1 &amp; Bước 2 sẽ tự động kế thừa mà không cần gõ lại sản phẩm.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+            {[
+              {
+                step: '1. Cây Địa điểm Triển khai',
+                done: setupStats.locationCount > 0,
+                desc: setupStats.locationCount > 0 ? `Đã có ${setupStats.locationCount} địa điểm` : 'Chưa có điểm nhận hàng',
+                tab: 'locations',
+                cta: 'Thiết lập Địa điểm'
+              },
+              {
+                step: '2. Bảng kê Hàng hóa Dự án',
+                done: setupStats.allocationCount > 0,
+                desc: setupStats.allocationCount > 0 ? `Đã nhập ${setupStats.allocationCount} mặt hàng` : 'Import Excel 1 lần duy nhất',
+                tab: 'allocations',
+                cta: 'Nhập Bảng kê'
+              },
+              {
+                step: '3. Tạo Lô Nhập mua (B1)',
+                done: setupStats.procurementCount > 0,
+                desc: setupStats.procurementCount > 0 ? `Đã có ${setupStats.procurementCount} lô nhập mua` : 'Tích chọn từ Bảng kê về tập kết',
+                tab: 'fulfillment',
+                cta: 'Mở Quy trình 5 Bước'
+              }
+            ].map((item) => (
+              <div
+                key={item.tab}
+                className={`rounded-lg border p-3 flex items-center justify-between gap-2 ${
+                  item.done ? 'bg-emerald-50/80 border-emerald-200' : 'bg-white border-blue-100'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className={`font-bold ${item.done ? 'text-emerald-800' : 'text-slate-900'}`}>
+                    {item.done ? '✓ ' : ''}{item.step}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">{item.desc}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab(item.tab)}
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  {item.cta}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 4 Executive KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -91,14 +158,14 @@ export default function DashboardPage({
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Tiến độ Triển khai (Giai đoạn 2)</span>
+            <span>Tiến độ Triển khai Dự án</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-xl font-bold text-blue-700 tabular-nums">
             {twoPhaseProgress.execution.completionPercent}%
           </div>
           <div className="text-xs text-slate-500 tabular-nums">
-            Tiền dự án (GĐ1): <strong>{twoPhaseProgress.preProject.hasLinkedBid ? `${twoPhaseProgress.preProject.completionPercent}%` : 'Không gắn thầu'}</strong>
+            Hoàn thành: <strong>{twoPhaseProgress.execution.completed}/{twoPhaseProgress.execution.total}</strong> hạng mục triển khai
           </div>
         </div>
 
@@ -151,10 +218,11 @@ export default function DashboardPage({
         </div>
       </div>
 
-      {/* Chart 3: Strictly Separated Two-Phase Progress */}
+      {/* Chart 3: Execution Progress Only */}
       <TwoPhaseProgressChart
         twoPhaseProgress={twoPhaseProgress}
-        title="Biểu đồ 3: Tiến độ Hoàn thành / Chưa hoàn thành — Tách biệt 2 Giai đoạn"
+        executionOnly
+        title="Biểu đồ 3: Tiến độ Triển khai theo từng bước"
       />
 
       {/* Chart 4: Smart External Cost Analytics */}

@@ -29,6 +29,10 @@ public class ProjectEntity {
     @Column(name = "contractor_ids_json")
     private List<String> contractorIds = new ArrayList<>();
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "member_ids_json")
+    private List<String> memberIds = new ArrayList<>();
+
     @Column(name = "start_date", length = 64)
     private String startDate;
 
@@ -60,6 +64,8 @@ public class ProjectEntity {
     public void setLeaderId(String leaderId) { this.leaderId = leaderId; }
     public List<String> getContractorIds() { return contractorIds; }
     public void setContractorIds(List<String> contractorIds) { this.contractorIds = contractorIds != null ? contractorIds : new ArrayList<>(); }
+    public List<String> getMemberIds() { return memberIds; }
+    public void setMemberIds(List<String> memberIds) { this.memberIds = memberIds != null ? memberIds : new ArrayList<>(); }
     public String getStartDate() { return startDate; }
     public void setStartDate(String startDate) { this.startDate = startDate; }
     public String getDueDate() { return dueDate; }

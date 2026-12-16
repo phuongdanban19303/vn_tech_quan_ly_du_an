@@ -4,13 +4,13 @@ import { ORIGIN_SCOPES } from '../../domain/fulfillment-procurement.js';
 import { BATCH_GATE_STATUSES } from '../../domain/fulfillment-delivery.js';
 
 const GATE_STATUS_META = {
-  [BATCH_GATE_STATUSES.IN_PROCUREMENT]: { label: 'Đang nhập mua (B1)', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
-  [BATCH_GATE_STATUSES.READY_FOR_DELIVERY]: { label: 'Chờ giao nhận (B2)', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-  [BATCH_GATE_STATUSES.COMPLETED_NO_INSTALL]: { label: 'Hoàn thành ngay (→ B5)', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  [BATCH_GATE_STATUSES.WAITING_INSTALLATION]: { label: 'Chờ lắp đặt (→ B4)', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  [BATCH_GATE_STATUSES.INSTALLING]: { label: 'Đang thi công (B4)', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
-  [BATCH_GATE_STATUSES.COMPLETED_INSTALLED]: { label: 'Đã lắp xong (→ B5)', cls: 'bg-teal-50 text-teal-800 border-teal-200' },
-  [BATCH_GATE_STATUSES.INSTALLATION_FAILED]: { label: 'Không làm được (B4)', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+  [BATCH_GATE_STATUSES.IN_PROCUREMENT]: { label: 'Đang nhập mua', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+  [BATCH_GATE_STATUSES.READY_FOR_DELIVERY]: { label: 'Chờ giao nhận', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+  [BATCH_GATE_STATUSES.COMPLETED_NO_INSTALL]: { label: 'Hoàn thành ngay', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  [BATCH_GATE_STATUSES.WAITING_INSTALLATION]: { label: 'Chờ lắp đặt', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  [BATCH_GATE_STATUSES.INSTALLING]: { label: 'Đang thi công', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  [BATCH_GATE_STATUSES.COMPLETED_INSTALLED]: { label: 'Đã lắp xong', cls: 'bg-teal-50 text-teal-800 border-teal-200' },
+  [BATCH_GATE_STATUSES.INSTALLATION_FAILED]: { label: 'Không làm được', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
 };
 
 const ORIGIN_CYCLE = [ORIGIN_SCOPES.IMPORTED, ORIGIN_SCOPES.DOMESTIC_VN, ORIGIN_SCOPES.MIXED];
@@ -79,7 +79,7 @@ export default function Step3ClassificationPanel({
       <div>
         <h3 className="text-sm font-bold text-slate-900">Bước 3: Cổng Phân loại &amp; Điều hướng Lắp đặt theo Lô hàng (Có LĐ / Không LĐ)</h3>
         <p className="text-xs text-slate-500">
-          Điều hướng tự động toàn bộ từng <strong>Lô hàng</strong> sau Bước 2 Giao nhận: Lô <strong>Không LĐ</strong> hoàn thành ngay sang Bước 5; Lô <strong>Có LĐ</strong> chuyển thẳng sang Bước 4 Thi công.
+          Phân loại tự động toàn bộ từng <strong>Lô hàng</strong> sau giao nhận: Lô <strong>Không lắp đặt</strong> hoàn thành ngay; Lô <strong>Có lắp đặt</strong> đưa vào danh sách thi công.
         </p>
       </div>
 
@@ -101,7 +101,7 @@ export default function Step3ClassificationPanel({
             </span>
           </div>
           <p className="text-xs text-slate-600">
-            VD: Lô chăn màn, thảm nỉ, thiết bị y tế... Giao xong ở Bước 2 → tự động <strong>Hoàn thành ngay</strong> → Bước 5 Nghiệm thu.
+            VD: Lô chăn màn, thảm nỉ, thiết bị y tế... Giao xong được ghi nhận <strong>Hoàn thành ngay</strong>.
           </p>
           <div className="mt-2 text-xs font-semibold text-emerald-700">
             Đã hoàn thành ngay sau giao nhận: {summary.nonInstallDoneBatches || 0}/{nonInstallBatches.length} lô
@@ -124,7 +124,7 @@ export default function Step3ClassificationPanel({
             </span>
           </div>
           <p className="text-xs text-slate-600">
-            VD: Lô Smart TV, thiết bị bếp inox, điều hòa... Sau Bước 2 → chuyển <strong>Chờ lắp đặt</strong> → bắt buộc hoàn tất Bước 4 Thi công.
+            VD: Lô Smart TV, thiết bị bếp inox, điều hòa... Sau giao nhận cần hoàn tất <strong>Thi công / Lắp đặt</strong>.
           </p>
           <div className="mt-2 flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-blue-700">
@@ -138,7 +138,7 @@ export default function Step3ClassificationPanel({
               }}
               className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline cursor-pointer"
             >
-              Sang Bước 4 <ArrowRight className="w-3.5 h-3.5" />
+              Mở Thi công <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
@@ -178,7 +178,7 @@ export default function Step3ClassificationPanel({
                 <th className="py-2.5 px-3 font-semibold">Lô hàng / Quy mô</th>
                 <th className="py-2.5 px-3 font-semibold">Nguồn gốc (Bước 1)</th>
                 <th className="py-2.5 px-3 font-semibold">Phân loại Lắp đặt (Bước 3)</th>
-                <th className="py-2.5 px-3 font-semibold">Giao nhận (B2)</th>
+                <th className="py-2.5 px-3 font-semibold">Giao nhận</th>
                 <th className="py-2.5 px-3 font-semibold">Trạng thái điều hướng</th>
               </tr>
             </thead>

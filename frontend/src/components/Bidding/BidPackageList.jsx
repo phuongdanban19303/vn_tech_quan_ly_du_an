@@ -9,6 +9,7 @@ import {
 import { formatVnd } from '../../utils/formatters.js';
 import { evaluateStep3Bidding } from '../../domain/bidding-step3-sla.js';
 import { buildBidDisplayName, formatFolderPeriodVn } from '../../domain/bidding-common.js';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 
 function resolveCurrentStepNumber(pkg) {
   if (pkg.overallStatus === 'step4_contracting' || pkg.overallStatus === 'won_contract_signed') return 4;
@@ -54,6 +55,7 @@ export default function BidPackageList({
 }) {
   const [periodFilter, setPeriodFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const { isLeader } = useAuth();
   const [query, setQuery] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [inspectPkgId, setInspectPkgId] = useState(null);
@@ -143,7 +145,7 @@ export default function BidPackageList({
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Đang thực hiện đấu thầu (B3)</span>
+            <span>Đang thực hiện đấu thầu</span>
             <FileText className="w-4 h-4 text-amber-600" />
           </div>
           <div className="mt-1.5 text-2xl font-bold text-amber-700">{kpi.step3Active}</div>
@@ -157,7 +159,7 @@ export default function BidPackageList({
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Đã ký hợp đồng (B4)</span>
+            <span>Đã ký hợp đồng</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="mt-1.5 text-2xl font-bold text-emerald-700">{kpi.signedCount}</div>
@@ -207,14 +209,16 @@ export default function BidPackageList({
           </select>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCreateModal(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Tạo thư mục Gói thầu mới
-        </button>
+        {isLeader && (
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Tạo thư mục Gói thầu mới
+          </button>
+        )}
       </div>
 
       {/* Table */}

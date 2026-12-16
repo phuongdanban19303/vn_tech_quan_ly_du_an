@@ -17,6 +17,8 @@ C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\ent
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\entity\UserEntity.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\allocations\AllocationsController.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\allocations\AllocationsService.java
+C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\auth\AuthController.java
+C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\auth\AuthService.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\bidding\BiddingController.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\bidding\BiddingService.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\bidding\BiddingSlaEvaluator.java

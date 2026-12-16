@@ -1,5 +1,6 @@
 import React from 'react';
-import { Menu, Search, RotateCcw } from 'lucide-react';
+import { Menu, Search, RotateCcw, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
+import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 
 const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
@@ -18,7 +19,10 @@ export default function Topbar({
   searchQuery,
   onSearchChange,
   onResetSeed,
-  onOpenMobileMenu
+  onOpenMobileMenu,
+  currentUser = null,
+  isLeader = true,
+  onLogout = null
 }) {
   return (
     <header className="no-print sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -62,14 +66,50 @@ export default function Topbar({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={onResetSeed}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-medium text-amber-800 cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Khôi phục mẫu YB04
-        </button>
+        {isLeader && (
+          <button
+            type="button"
+            onClick={onResetSeed}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-medium text-amber-800 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Khôi phục mẫu YB04
+          </button>
+        )}
+
+        {currentUser && (
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+            <div className="flex items-center gap-1.5">
+              {isLeader ? (
+                <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+              ) : (
+                <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              )}
+              <div className="text-left leading-tight">
+                <div className="text-xs font-semibold text-slate-800 max-w-[130px] truncate">
+                  {currentUser.fullName}
+                </div>
+                <span
+                  className={`inline-block text-[10px] font-semibold ${
+                    isLeader ? 'text-blue-600' : 'text-emerald-600'
+                  }`}
+                >
+                  {isLeader ? SYSTEM_ROLE_LABELS.LEADER : SYSTEM_ROLE_LABELS.STAFF}
+                </span>
+              </div>
+            </div>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-medium text-slate-700 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Đăng xuất
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

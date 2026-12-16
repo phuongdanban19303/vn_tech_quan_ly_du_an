@@ -1,6 +1,12 @@
 import { DomainError, ERROR_CODES, requireNonEmptyString } from './errors.js';
 import { normalizeViText } from './project-bom-import.js';
 import { ORIGIN_SCOPES, PROCUREMENT_ROLES } from './fulfillment-procurement.js';
+import {
+  buildDistributionDraftsFromBatch,
+  deriveProcurementDefaultsFromItems,
+  getReadyToDistributeBatches,
+  getUnprocuredAllocations
+} from './fulfillment-pull-through.js';
 import { LOCATION_LEVELS, PARTNER_TYPES, isLeafLocation } from './partners-locations.js';
 
 export const IMPORT_ENTITY_TYPES = Object.freeze({
@@ -139,9 +145,13 @@ const COLUMN_MATCHERS = {
     required: ['code'],
     match(h) {
       if (h.includes('ma lo') || h === 'ma' || h === 'code') return 'code';
-      if (h.includes('ten lo') || h.includes('ten hang') || h === 'name') return 'batchName';
+      if (h.includes('ten lo') || h === 'name') return 'batchName';
+      if (h.includes('ma sp') || h.includes('allocation') || h === 'id sp') return 'allocationRef';
+      if (h.includes('ten mat hang') || h.includes('ten san pham') || h.includes('ten hang')) return 'itemName';
+      if (h.includes('sl dat') || h.includes('so luong dat') || h === 'sl') return 'itemQty';
+      if (h.includes('diem tap ket') || h.includes('tap ket')) return 'hubLocationNote';
       if (h.includes('nguon goc') || h.includes('origin')) return 'originScope';
-      if (h.includes('phan loai') || h.includes('lap dat') || h === 'ld') return 'requiresInstallation';
+      if (h.includes('phan loai') || h.includes('lap dat') || h === 'ld' || h === 'co ld') return 'requiresInstallation';
       if (h.includes('quy mo') || h.includes('so luong')) return 'quantitySummary';
       if (h.includes('nha cung cap') || h.includes('ncc') || h === 'supplier') return 'supplier';
       if (h.includes('nguoi phu trach') || h.includes('dam nhiem') || h === 'assignee') return 'assignee';
@@ -160,12 +170,12 @@ const COLUMN_MATCHERS = {
       if (h.includes('ma lo b1') || h.includes('lo nhap') || h.includes('procurement')) return 'procurementCode';
       if (h.includes('ten lo') || h.includes('ten hang')) return 'batchName';
       if (h.includes('phan loai') || h.includes('lap dat') || h === 'ld') return 'requiresInstallation';
-      if (h.includes('diem nhan') || h.includes('dia diem') || h.includes('truong')) return 'location';
+      if (h.includes('diem nhan') || h.includes('diem nho') || h.includes('dia diem') || h.includes('truong')) return 'location';
       if (h.includes('nguoi phu trach') || h === 'assignee') return 'assignee';
       if (h.includes('ngay du kien') || h.includes('ngay giao')) return 'plannedDeliveryAt';
       if (h.includes('tai diem')) return 'siteReceivedPercent';
-      if (h.includes('gui kho tam') && !h.includes('ghi chu')) return 'offsiteStoredPercent';
-      if (h.includes('ghi chu kho') || h.includes('phat sinh tai diem')) return 'offsiteWarehouseNote';
+      if ((h.includes('gui kho tam') || h.includes('gui nho')) && !h.includes('ghi chu')) return 'offsiteStoredPercent';
+      if (h.includes('ghi chu kho') || h.includes('ghi chu gui nho') || h.includes('phat sinh tai diem')) return 'offsiteWarehouseNote';
       if (h.includes('van chuyen') || h.includes('shipping')) return 'shippingCost';
       if (h.includes('khoan phat sinh') || h.includes('ten khoan')) return 'extraCostName';
       if (h.includes('so tien phat sinh') || h.includes('tien phat sinh')) return 'extraCostAmount';
@@ -334,6 +344,113 @@ export function buildEntityCsvTemplate(entityType) {
 }
 
 /**
+ * Build smart 2D rows for Excel (.xlsx) templates pre-populated with real project context:
+ * - PROCUREMENT: pre-fills all unprocured BOM items so users just fill Mã lô + NCC in Excel (fast for 159+ items).
+ * - DELIVERY: pre-fills all Step 1 batches that have arrived at the project hub for fast multi-site distribution.
+ * - Other entities: falls back to standard template rows.
+ * @param {string} entityType
+ * @param {Record<string, any>} context
+ * @returns {Array<Array<string | number>>}
+ */
+export function buildSmartEntityTemplateRows(entityType, context = {}) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const project = context.project || { code: 'DA', name: 'Dự án' };
+  const users = Array.isArray(context.users) ? context.users : [];
+  const partners = Array.isArray(context.partners) ? context.partners : [];
+  const defaultAssignee = users.find((u) => u && u.active !== false)?.fullName || '';
+  const defaultSupplier = partners.find((p) => p && p.type === PARTNER_TYPES.SUPPLIER)?.name || '';
+
+  if (entityType === IMPORT_ENTITY_TYPES.PROCUREMENT) {
+    const unprocured = getUnprocuredAllocations(
+      context.allocations || [],
+      context.procurements || [],
+      context.products || []
+    );
+    if (unprocured.length > 0) {
+      const nextIdx = (context.procurements || []).length + 1;
+      const defaultBatchCode = `NM-${project.code || 'DA'}-${String(nextIdx).padStart(2, '0')}`;
+      const defaultHub = `Điểm tập kết dự án ${project.name || project.code || ''}`.trim();
+      const header = [
+        'Mã lô',
+        'Tên lô (để trống tự ghép)',
+        'Mã SP / ID',
+        'Tên mặt hàng (từ Bảng kê)',
+        'SL đặt mua',
+        'Nguồn gốc',
+        'Có LĐ',
+        'Nhà cung cấp',
+        'Điểm tập kết',
+        'Người phụ trách',
+        'Ngày đặt mua',
+        'Ngày NCC hứa giao'
+      ];
+      const dataRows = unprocured.map((item) => [
+        defaultBatchCode,
+        '',
+        item.allocationId,
+        item.productName,
+        item.remainingQty,
+        item.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX VN',
+        item.requiresInstallation ? 'Có LĐ' : 'Không LĐ',
+        defaultSupplier,
+        defaultHub,
+        defaultAssignee,
+        todayIso,
+        ''
+      ]);
+      return [header, ...dataRows];
+    }
+  }
+
+  if (entityType === IMPORT_ENTITY_TYPES.DELIVERY) {
+    const readyBatches = getReadyToDistributeBatches(context.procurements || [], context.deliveries || []);
+    const projectLocs = (context.locations || []).filter((l) => l && l.active !== false);
+    if (readyBatches.length > 0) {
+      const userMap = new Map(users.map((u) => [u.id, u.fullName]));
+      const header = [
+        'Mã đợt',
+        'Mã lô B1',
+        'Tên lô hàng',
+        'Điểm nhỏ nhận hàng',
+        'Người phụ trách',
+        'Ngày dự kiến giao',
+        'CP vận chuyển',
+        'Tỷ lệ gửi nhờ (%)',
+        'Ghi chú gửi nhờ / kho tạm'
+      ];
+      const rows = [];
+      let seq = (context.deliveries || []).length + 1;
+      for (const { batch } of readyBatches) {
+        const drafts = buildDistributionDraftsFromBatch(batch, context.allocations || [], projectLocs);
+        for (const draft of drafts) {
+          rows.push([
+            `GN-${project.code || 'DA'}-${String(seq).padStart(2, '0')}`,
+            batch.code,
+            batch.batchName || `Lô ${batch.code}`,
+            draft.locationName || projectLocs[0]?.name || '',
+            userMap.get(batch.assigneeId) || defaultAssignee,
+            todayIso,
+            0,
+            0,
+            ''
+          ]);
+          seq += 1;
+        }
+      }
+      if (rows.length > 0) {
+        return [header, ...rows];
+      }
+    }
+  }
+
+  const rawCsv = buildEntityCsvTemplate(entityType).replace(/^\uFEFF/, '');
+  return rawCsv
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0)
+    .map((line) => splitDelimitedLine(line, ','));
+}
+
+/**
  * Parse a 2D array of spreadsheet cells for one of the 6 operational entities.
  * @param {string} entityType
  * @param {Array<Array<unknown>>} rawRows
@@ -357,10 +474,29 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
   }
 
   const { headerIndex, mapping } = detected;
-  const { users = [], partners = [], locations = [], procurements = [], deliveries = [] } = context;
+  const { users = [], partners = [], locations = [], procurements = [], deliveries = [], allocations = [], products = [] } = context;
   const validRows = [];
   const errorRows = [];
   const todayIso = new Date().toISOString().slice(0, 10);
+  const procurementGroupMap = new Map();
+  const allocMap = new Map((allocations || []).map((a) => [a.id, a]));
+  const productMap = new Map((products || []).map((p) => [p.id, p]));
+
+  const resolveAllocationFromRow = (allocRef, itemName) => {
+    if (allocRef && allocMap.has(allocRef)) {
+      return allocMap.get(allocRef);
+    }
+    const normRef = normalizeViText(allocRef);
+    const normName = normalizeViText(itemName);
+    return (allocations || []).find((a) => {
+      if (!a) return false;
+      const prod = productMap.get(a.productId);
+      if (normRef && (normalizeViText(a.id) === normRef || normalizeViText(prod?.sku) === normRef)) {
+        return true;
+      }
+      return Boolean(normName && prod && normalizeViText(prod.name) === normName);
+    }) || null;
+  };
 
   for (let i = headerIndex + 1; i < rawRows.length; i += 1) {
     const row = Array.isArray(rawRows[i]) ? rawRows[i] : [];
@@ -370,9 +506,16 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
 
     if (entityType === IMPORT_ENTITY_TYPES.PROCUREMENT) {
       const code = cellVal(row, mapping, 'code').toUpperCase();
-      const batchName = cellVal(row, mapping, 'batchName');
-      if (!code || !batchName) {
-        errorRows.push({ rowNumber, reason: 'Thiếu Mã lô hoặc Tên lô hàng.' });
+      const rawBatchName = cellVal(row, mapping, 'batchName');
+      const allocRef = cellVal(row, mapping, 'allocationRef');
+      const itemName = cellVal(row, mapping, 'itemName');
+      const isItemizedRow = Boolean(allocRef || itemName);
+      if (!code) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Mã lô nhập mua.' });
+        continue;
+      }
+      if (!isItemizedRow && !rawBatchName) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Tên lô hàng (hoặc Tên mặt hàng từ Bảng kê).' });
         continue;
       }
       const supplierRaw = cellVal(row, mapping, 'supplier');
@@ -387,10 +530,31 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
         errorRows.push({ rowNumber, reason: 'Không tìm thấy Người phụ trách hợp lệ.' });
         continue;
       }
-      validRows.push({
+
+      const matchedAlloc = isItemizedRow ? resolveAllocationFromRow(allocRef, itemName) : null;
+      const parsedItemQty = Math.max(1, parseNumberOrZero(cellVal(row, mapping, 'itemQty')) || matchedAlloc?.totalQty || 1);
+      const itemObj = matchedAlloc
+        ? { allocationId: matchedAlloc.id, qty: parsedItemQty, originType: matchedAlloc.originType }
+        : null;
+
+      if (isItemizedRow && procurementGroupMap.has(code)) {
+        const existingGroup = procurementGroupMap.get(code);
+        if (itemObj) {
+          const dupItem = existingGroup.items.find((it) => it.allocationId === itemObj.allocationId);
+          if (dupItem) {
+            dupItem.qty += itemObj.qty;
+          } else {
+            existingGroup.items.push(itemObj);
+          }
+        }
+        continue;
+      }
+
+      const entry = {
         rowNumber,
         code,
-        batchName,
+        batchName: rawBatchName || (itemName ? `Lô ${itemName}` : `Lô ${code}`),
+        hasCustomBatchName: Boolean(rawBatchName),
         originScope: parseOriginScope(cellVal(row, mapping, 'originScope')),
         requiresInstallation: parseBooleanVi(cellVal(row, mapping, 'requiresInstallation'), true),
         quantitySummary: cellVal(row, mapping, 'quantitySummary'),
@@ -401,9 +565,16 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
         assigneeRole: parseProcurementRole(cellVal(row, mapping, 'assigneeRole')),
         orderedAt: cellVal(row, mapping, 'orderedAt') || todayIso,
         supplierPromisedAt: cellVal(row, mapping, 'supplierPromisedAt') || null,
+        hubLocationNote: cellVal(row, mapping, 'hubLocationNote'),
         routeNote: cellVal(row, mapping, 'routeNote'),
+        items: itemObj ? [itemObj] : [],
         note: cellVal(row, mapping, 'note')
-      });
+      };
+
+      if (isItemizedRow) {
+        procurementGroupMap.set(code, entry);
+      }
+      validRows.push(entry);
       continue;
     }
 
@@ -458,6 +629,20 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
         ? parseBooleanVi(cellVal(row, mapping, 'requiresInstallation'), true)
         : (linkedProc ? linkedProc.requiresInstallation !== false : true);
 
+      const inheritedItems = linkedProc && Array.isArray(linkedProc.items)
+        ? linkedProc.items.map((it) => {
+            const total = Math.max(1, Number(it.qty) || 1);
+            const offQty = Math.round((total * offPct) / 100);
+            return {
+              allocationId: it.allocationId,
+              totalDeliveredQty: total,
+              siteReceivedQty: total - offQty,
+              offsiteStoredQty: offQty,
+              offsiteWarehouseNote: offQty > 0 ? offsiteWarehouseNote : ''
+            };
+          })
+        : [];
+
       validRows.push({
         rowNumber,
         code,
@@ -473,7 +658,8 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
         offsiteStoredPercent: offPct,
         offsiteWarehouseNote,
         shippingCost,
-        extraCosts: extraName ? [{ name: extraName, amount: extraAmount }] : []
+        extraCosts: extraName ? [{ name: extraName, amount: extraAmount }] : [],
+        items: inheritedItems
       });
       continue;
     }
@@ -597,6 +783,23 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
         defaultRole: cellVal(row, mapping, 'defaultRole'),
         note: cellVal(row, mapping, 'note')
       });
+    }
+  }
+
+  if (entityType === IMPORT_ENTITY_TYPES.PROCUREMENT && procurementGroupMap.size > 0) {
+    for (const group of procurementGroupMap.values()) {
+      if (group.items.length > 0) {
+        const derived = deriveProcurementDefaultsFromItems(group.items, allocations, products);
+        if (!group.hasCustomBatchName && derived.batchName) {
+          group.batchName = derived.batchName;
+        }
+        group.originScope = derived.originScope;
+        group.requiresInstallation = derived.requiresInstallation;
+        if (!group.quantitySummary) {
+          group.quantitySummary = derived.quantitySummary;
+        }
+      }
+      delete group.hasCustomBatchName;
     }
   }
 

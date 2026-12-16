@@ -23,6 +23,8 @@ last_updated: 2026-12-16
 | SPEC-005 | Tinh gọn Quy trình 5 Bước theo Lô hàng (Bỏ chọn sản phẩm lẻ) | [SPEC-005](specs/SPEC-005-tinh-gon-5-buoc-quan-ly-theo-lo-hang.md) | [PLAN-005](plans/PLAN-005-tinh-gon-5-buoc-quan-ly-theo-lo-hang.md) | done | 2026-12-16 |
 | SPEC-006 | Bảng kê Hàng hóa Dự án (Import Excel) & Chi tiết SP theo Ngữ cảnh | [SPEC-006](specs/SPEC-006-bang-ke-hang-hoa-du-an-va-chi-tiet-theo-ngu-canh.md) | [PLAN-006](plans/PLAN-006-bang-ke-hang-hoa-du-an-va-chi-tiet-theo-ngu-canh.md) | done | 2026-12-16 |
 | SPEC-007 | Import Excel & File Mẫu Toàn Hệ Thống + Trình Xem File Đính Kèm | [SPEC-007](specs/SPEC-007-import-excel-toan-he-thong-va-xem-file-dinh-kem.md) | [PLAN-007](plans/PLAN-007-import-excel-toan-he-thong-va-xem-file-dinh-kem.md) | done | 2026-12-16 |
+| SPEC-008 | Đăng nhập & Phân quyền 2 Vai trò (Leader Dự án & Nhân viên) | [SPEC-008](specs/SPEC-008-dang-nhap-va-phan-quyen.md) | [PLAN-008](plans/PLAN-008-dang-nhap-va-phan-quyen.md) | done | 2026-12-16 |
+| SPEC-009 | Luồng Kế thừa Hàng hóa 1 Lần (Bảng kê → B1 Tập kết → B2 Phân phát) | [SPEC-009](specs/SPEC-009-luong-ke-thua-bang-ke-tap-ket-phan-phat.md) | [PLAN-009](plans/PLAN-009-luong-ke-thua-bang-ke-tap-ket-phan-phat.md) | done | 2026-12-16 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

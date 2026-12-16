@@ -879,18 +879,16 @@ export function buildProjectOverviewReport(state, projectId, options = {}) {
   const constructions = (data.constructions || []).filter((c) => c && c.projectId === targetId);
   const acceptances = (data.acceptances || []).filter((acc) => acc && acc.projectId === targetId);
 
-  const preTasks = extractPreProjectTasks(linkedBids, projectMap, nowMs);
   const execTasks = extractExecutionTasks([project], procurements, deliveries, constructions, acceptances, nowMs);
-  const allTasks = [...preTasks, ...execTasks];
 
   return {
     projectId: project.id,
     projectCode: project.code,
     projectName: project.name,
     generatedAt: nowIso,
-    workloadPie: buildWorkloadPie(allTasks, userMap, Boolean(options.activeOnly)),
-    workloadPieActive: buildWorkloadPie(allTasks, userMap, true),
-    personnelProgress: buildPersonnelProgress(allTasks, userMap),
+    workloadPie: buildWorkloadPie(execTasks, userMap, Boolean(options.activeOnly)),
+    workloadPieActive: buildWorkloadPie(execTasks, userMap, true),
+    personnelProgress: buildPersonnelProgress(execTasks, userMap),
     twoPhaseProgress: buildTwoPhaseProgress(
       linkedBids,
       allocations,

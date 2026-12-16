@@ -29,6 +29,9 @@ export const ACCEPTANCE_DOC_TYPES = Object.freeze({
   HOP_DONG: 'HOP_DONG',
   BIEN_BAN_BAN_GIAO: 'BIEN_BAN_BAN_GIAO',
   BO_CHUNG_TU_CO_CQ: 'BO_CHUNG_TU_CO_CQ',
+  BID_STEP1_BAO_GIA: 'BID_STEP1_BAO_GIA',
+  BID_STEP2_DU_TOAN: 'BID_STEP2_DU_TOAN',
+  BID_STEP3_HO_SO_THAU: 'BID_STEP3_HO_SO_THAU',
   CUSTOM: 'CUSTOM'
 });
 
@@ -41,24 +44,83 @@ export const ACCEPTANCE_OVERALL_STATUSES = Object.freeze({
 const VALID_APPROVAL_STATUSES = Object.values(ACCEPTANCE_APPROVAL_STATUSES);
 const VALID_ACCEPTANCE_ROLES = Object.values(ACCEPTANCE_ROLES);
 
-function buildDefaultAcceptanceDocuments(projectId, sourceBidPackage) {
-  const inheritedFiles = Array.isArray(sourceBidPackage?.step4?.files)
-    ? sourceBidPackage.step4.files.map((file) => ({ ...file }))
+function collectBidFilesByStep(sourceBidPackage) {
+  if (!sourceBidPackage || typeof sourceBidPackage !== 'object') {
+    return { step1Files: [], step2Files: [], step3Files: [], step4Files: [] };
+  }
+
+  const step1Files = Array.isArray(sourceBidPackage.step1?.files)
+    ? sourceBidPackage.step1.files.map((file) => ({
+        ...file,
+        sourceStep: 'B1 Báo giá',
+        sourceDocName: 'Hồ sơ Báo giá'
+      }))
     : [];
 
-  return [
+  const step2Files = Array.isArray(sourceBidPackage.step2?.files)
+    ? sourceBidPackage.step2.files.map((file) => ({
+        ...file,
+        sourceStep: 'B2 Dự toán',
+        sourceDocName: 'Hồ sơ Dự toán'
+      }))
+    : [];
+
+  const step3Files = [];
+  const step3Docs = Array.isArray(sourceBidPackage.step3?.documents)
+    ? sourceBidPackage.step3.documents
+    : [];
+  for (const doc of step3Docs) {
+    if (!doc || !Array.isArray(doc.files)) continue;
+    for (const file of doc.files) {
+      step3Files.push({
+        ...file,
+        sourceStep: 'B3 Đấu thầu',
+        sourceDocName: doc.name || 'Hồ sơ dự thầu'
+      });
+    }
+  }
+
+  const step4Files = Array.isArray(sourceBidPackage.step4?.files)
+    ? sourceBidPackage.step4.files.map((file) => ({
+        ...file,
+        sourceStep: 'B4 Hợp đồng',
+        sourceDocName: 'Hợp đồng đã ký'
+      }))
+    : [];
+
+  return { step1Files, step2Files, step3Files, step4Files };
+}
+
+function mergeUniqueFiles(existing = [], incoming = []) {
+  const result = Array.isArray(existing) ? [...existing] : [];
+  const existingKeys = new Set(result.map((f) => f.id || `${f.fileName}:${f.version || 1}`));
+  for (const file of incoming) {
+    const key = file.id || `${file.fileName}:${file.version || 1}`;
+    if (!existingKeys.has(key)) {
+      result.push({ ...file });
+      existingKeys.add(key);
+    }
+  }
+  return result;
+}
+
+function buildDefaultAcceptanceDocuments(projectId, sourceBidPackage) {
+  const { step1Files, step2Files, step3Files, step4Files } = collectBidFilesByStep(sourceBidPackage);
+  const bidTag = sourceBidPackage?.code ? ` (${sourceBidPackage.code})` : '';
+
+  const docs = [
     {
       id: `accdoc-${projectId}-hd`,
       docType: ACCEPTANCE_DOC_TYPES.HOP_DONG,
       name: 'Hợp đồng dự án (bản đã ký)',
       isRequired: true,
-      approvalStatus: inheritedFiles.length > 0
+      approvalStatus: step4Files.length > 0
         ? ACCEPTANCE_APPROVAL_STATUSES.CHUA_DUOC_DUYET
         : ACCEPTANCE_APPROVAL_STATUSES.CHUA_NOP,
-      files: inheritedFiles,
+      files: step4Files,
       reviewerId: null,
       reviewedAt: null,
-      note: inheritedFiles.length > 0 ? 'Kế thừa tự động từ Bước 4 Đấu thầu (SPEC-002).' : ''
+      note: step4Files.length > 0 ? `Kế thừa tự động từ Bước 4 Đấu thầu${bidTag}.` : ''
     },
     {
       id: `accdoc-${projectId}-bbbg`,
@@ -83,6 +145,137 @@ function buildDefaultAcceptanceDocuments(projectId, sourceBidPackage) {
       note: ''
     }
   ];
+
+  if (step1Files.length > 0) {
+    docs.push({
+      id: `accdoc-${projectId}-bid-b1`,
+      docType: ACCEPTANCE_DOC_TYPES.BID_STEP1_BAO_GIA,
+      name: 'Hồ sơ Báo giá (Bước 1 Đấu thầu)',
+      isRequired: false,
+      inheritedFromBidding: true,
+      approvalStatus: ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET,
+      files: step1Files,
+      reviewerId: null,
+      reviewedAt: null,
+      note: `Kế thừa tự động từ Bước 1 Đấu thầu${bidTag}.`
+    });
+  }
+
+  if (step2Files.length > 0) {
+    docs.push({
+      id: `accdoc-${projectId}-bid-b2`,
+      docType: ACCEPTANCE_DOC_TYPES.BID_STEP2_DU_TOAN,
+      name: 'Hồ sơ Dự toán (Bước 2 Đấu thầu)',
+      isRequired: false,
+      inheritedFromBidding: true,
+      approvalStatus: ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET,
+      files: step2Files,
+      reviewerId: null,
+      reviewedAt: null,
+      note: `Kế thừa tự động từ Bước 2 Đấu thầu${bidTag}.`
+    });
+  }
+
+  if (step3Files.length > 0) {
+    docs.push({
+      id: `accdoc-${projectId}-bid-b3`,
+      docType: ACCEPTANCE_DOC_TYPES.BID_STEP3_HO_SO_THAU,
+      name: 'Bộ Hồ sơ Dự thầu (Bước 3 Đấu thầu)',
+      isRequired: false,
+      inheritedFromBidding: true,
+      approvalStatus: ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET,
+      files: step3Files,
+      reviewerId: null,
+      reviewedAt: null,
+      note: `Kế thừa tự động ${step3Files.length} file hồ sơ từ Bước 3 Đấu thầu${bidTag}.`
+    });
+  }
+
+  return docs;
+}
+
+/**
+ * Sync missing inherited files from Steps 1-4 of the linked BidPackage into an existing Acceptance Dossier.
+ * Preserves existing files, user uploads, and approval statuses.
+ * @param {Record<string, any>} dossier
+ * @param {Record<string, any> | null | undefined} sourceBidPackage
+ * @returns {Record<string, any>}
+ */
+export function syncBiddingDocumentsIntoAcceptance(dossier, sourceBidPackage) {
+  if (!dossier || typeof dossier !== 'object' || !sourceBidPackage) {
+    return dossier;
+  }
+  const { step1Files, step2Files, step3Files, step4Files } = collectBidFilesByStep(sourceBidPackage);
+  const bidTag = sourceBidPackage.code ? ` (${sourceBidPackage.code})` : '';
+  const docs = Array.isArray(dossier.documents) ? dossier.documents.map((d) => ({ ...d })) : [];
+
+  const upsertDoc = (docType, idSuffix, name, incomingFiles, noteText, defaultStatus) => {
+    if (incomingFiles.length === 0) return;
+    const idx = docs.findIndex((d) => d.docType === docType);
+    if (idx >= 0) {
+      const merged = mergeUniqueFiles(docs[idx].files, incomingFiles);
+      const nextStatus = docs[idx].approvalStatus === ACCEPTANCE_APPROVAL_STATUSES.CHUA_NOP && merged.length > 0
+        ? defaultStatus
+        : docs[idx].approvalStatus;
+      docs[idx] = {
+        ...docs[idx],
+        files: merged,
+        approvalStatus: nextStatus,
+        note: docs[idx].note || noteText
+      };
+      return;
+    }
+    docs.push({
+      id: `accdoc-${dossier.projectId}-${idSuffix}`,
+      docType,
+      name,
+      isRequired: false,
+      inheritedFromBidding: true,
+      approvalStatus: defaultStatus,
+      files: incomingFiles,
+      reviewerId: null,
+      reviewedAt: null,
+      note: noteText
+    });
+  };
+
+  upsertDoc(
+    ACCEPTANCE_DOC_TYPES.HOP_DONG,
+    'hd',
+    'Hợp đồng dự án (bản đã ký)',
+    step4Files,
+    `Kế thừa tự động từ Bước 4 Đấu thầu${bidTag}.`,
+    ACCEPTANCE_APPROVAL_STATUSES.CHUA_DUOC_DUYET
+  );
+  upsertDoc(
+    ACCEPTANCE_DOC_TYPES.BID_STEP1_BAO_GIA,
+    'bid-b1',
+    'Hồ sơ Báo giá (Bước 1 Đấu thầu)',
+    step1Files,
+    `Kế thừa tự động từ Bước 1 Đấu thầu${bidTag}.`,
+    ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET
+  );
+  upsertDoc(
+    ACCEPTANCE_DOC_TYPES.BID_STEP2_DU_TOAN,
+    'bid-b2',
+    'Hồ sơ Dự toán (Bước 2 Đấu thầu)',
+    step2Files,
+    `Kế thừa tự động từ Bước 2 Đấu thầu${bidTag}.`,
+    ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET
+  );
+  upsertDoc(
+    ACCEPTANCE_DOC_TYPES.BID_STEP3_HO_SO_THAU,
+    'bid-b3',
+    'Bộ Hồ sơ Dự thầu (Bước 3 Đấu thầu)',
+    step3Files,
+    `Kế thừa tự động ${step3Files.length} file hồ sơ từ Bước 3 Đấu thầu${bidTag}.`,
+    ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET
+  );
+
+  return {
+    ...dossier,
+    documents: docs
+  };
 }
 
 /**
@@ -95,7 +288,8 @@ function buildDefaultAcceptanceDocuments(projectId, sourceBidPackage) {
 export function initializeAcceptanceDossier(input, { users = [], sourceBidPackage = null } = {}) {
   const data = requireObject(input, 'hồ sơ bàn giao nghiệm thu');
   const projectId = requireNonEmptyString(data.projectId, 'Mã dự án');
-  const assignee = assertActiveUser(data.assigneeId, users, 'Người đảm nhiệm BGNThu');
+  const hasAssignee = data.assigneeId !== undefined && data.assigneeId !== null && String(data.assigneeId).trim() !== '';
+  const assignee = hasAssignee ? assertActiveUser(data.assigneeId, users, 'Người đảm nhiệm BGNThu') : null;
   const assigneeRole = data.assigneeRole !== undefined && data.assigneeRole !== null && data.assigneeRole !== ''
     ? assertEnumValue(data.assigneeRole, VALID_ACCEPTANCE_ROLES, 'Vai trò phụ trách BGNThu')
     : ACCEPTANCE_ROLES.NGUOI_PHU_TRACH_DA;
@@ -112,7 +306,7 @@ export function initializeAcceptanceDossier(input, { users = [], sourceBidPackag
   return {
     id,
     projectId,
-    assigneeId: assignee.id,
+    assigneeId: assignee ? assignee.id : null,
     assigneeRole,
     stakeholderNotes: optionalString(data.stakeholderNotes, 'Ghi chú đại diện các bên liên quan'),
     documents,
@@ -135,7 +329,9 @@ export function updateAcceptanceDossierMeta(dossier, patch, { users = [] } = {})
   const updates = requireObject(patch, 'cập nhật hồ sơ nghiệm thu');
 
   const assigneeId = updates.assigneeId !== undefined
-    ? assertActiveUser(updates.assigneeId, users, 'Người đảm nhiệm BGNThu').id
+    ? (updates.assigneeId === null || String(updates.assigneeId).trim() === ''
+        ? null
+        : assertActiveUser(updates.assigneeId, users, 'Người đảm nhiệm BGNThu').id)
     : current.assigneeId;
   const assigneeRole = updates.assigneeRole !== undefined
     ? assertEnumValue(updates.assigneeRole, VALID_ACCEPTANCE_ROLES, 'Vai trò phụ trách BGNThu')
@@ -189,7 +385,12 @@ export function addAcceptanceDocument(dossier, input) {
  * @param {{ users?: Array<Record<string, any>>, now?: string }} context
  * @returns {Record<string, any>}
  */
-export function uploadAcceptanceFile(dossier, docId, fileInput, { users = [], now = new Date().toISOString() } = {}) {
+export function uploadAcceptanceFile(
+  dossier,
+  docId,
+  fileInput,
+  { users = [], now = new Date().toISOString(), actor = null } = {}
+) {
   const current = requireObject(dossier, 'hồ sơ bàn giao nghiệm thu');
   const targetDocId = requireNonEmptyString(docId, 'ID hạng mục hồ sơ');
   const docs = Array.isArray(current.documents) ? current.documents : [];
@@ -200,6 +401,15 @@ export function uploadAcceptanceFile(dossier, docId, fileInput, { users = [], no
       ERROR_CODES.DOCUMENT_ITEM_NOT_FOUND,
       404,
       `Không tìm thấy hạng mục hồ sơ nghiệm thu "${targetDocId}".`
+    );
+  }
+
+  const isLeaderActor = actor && String(actor.systemRole || '').toUpperCase() === 'LEADER';
+  if (targetDoc.approvalStatus === ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET && !isLeaderActor) {
+    throw new DomainError(
+      ERROR_CODES.DOCUMENT_LOCKED_APPROVED,
+      403,
+      `Hồ sơ "${targetDoc.name}" đã được Leader duyệt và khóa chỉnh sửa.`
     );
   }
 

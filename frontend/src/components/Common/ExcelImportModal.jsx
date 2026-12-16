@@ -1,21 +1,16 @@
 import React, { useState } from 'react';
 import { Upload, Download, AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import {
-  buildEntityCsvTemplate,
+  buildSmartEntityTemplateRows,
   parseEntityImportRows,
   parseEntityImportText
 } from '../../domain/excel-bulk-import.js';
 import { readXlsxRowsFromArrayBuffer } from '../../utils/xlsxReader.js';
+import { downloadXlsxTemplate } from '../../utils/xlsxWriter.js';
 
-export function downloadEntityCsvTemplate(entityType, filePrefix = 'mau-import') {
-  const csv = buildEntityCsvTemplate(entityType);
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filePrefix}-${entityType.toLowerCase()}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+export function downloadEntityCsvTemplate(entityType, filePrefix = 'mau-import', context = {}) {
+  const rows = buildSmartEntityTemplateRows(entityType, context);
+  downloadXlsxTemplate(rows, `${filePrefix}-${entityType.toLowerCase()}.xlsx`, entityType);
 }
 
 export default function ExcelImportModal({
@@ -24,6 +19,7 @@ export default function ExcelImportModal({
   title,
   subtitle,
   templateFilePrefix = 'mau-excel',
+  templateButtonLabel = 'Tải File Excel mẫu (.xlsx)',
   context = {},
   previewColumns = [],
   onConfirmImport,
@@ -106,11 +102,11 @@ export default function ExcelImportModal({
             </label>
             <button
               type="button"
-              onClick={() => downloadEntityCsvTemplate(entityType, templateFilePrefix)}
+              onClick={() => downloadEntityCsvTemplate(entityType, templateFilePrefix, context)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              Tải File Excel mẫu (.csv)
+              {templateButtonLabel}
             </button>
           </div>
           <span className="text-[11px] text-slate-500">Không cần cột file đính kèm (upload trực tiếp sau)</span>

@@ -28,7 +28,7 @@ function findEocdOffset(view) {
   return -1;
 }
 
-async function readZipTextEntries(arrayBuffer, wantedPaths) {
+export async function readZipTextEntries(arrayBuffer, wantedPaths) {
   const bytes = new Uint8Array(arrayBuffer);
   const view = new DataView(arrayBuffer);
   const eocdOffset = findEocdOffset(view);

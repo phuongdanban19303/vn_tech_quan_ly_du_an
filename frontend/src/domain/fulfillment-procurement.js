@@ -262,6 +262,7 @@ export function createProcurementBatch(
     supplierId: supplier.id,
     supplierContactName: optionalString(data.supplierContactName, 'Đầu mối NCC') || (primaryContact ? primaryContact.contactName : ''),
     supplierContactPhone: optionalString(data.supplierContactPhone, 'SĐT đầu mối NCC') || (primaryContact ? primaryContact.phone : ''),
+    hubLocationNote: optionalString(data.hubLocationNote, 'Điểm tập kết dự án'),
     routeNote: optionalString(data.routeNote, 'Lộ trình từ NCC'),
     orderedAt,
     supplierPromisedAt,
@@ -388,6 +389,7 @@ export function updateProcurementBatch(batch, patch, { users = [], partners = []
     supplierContactPhone: updates.supplierContactPhone !== undefined
       ? optionalString(updates.supplierContactPhone, 'SĐT đầu mối NCC')
       : current.supplierContactPhone,
+    hubLocationNote: updates.hubLocationNote !== undefined ? optionalString(updates.hubLocationNote, 'Điểm tập kết dự án') : (current.hubLocationNote || ''),
     routeNote: updates.routeNote !== undefined ? optionalString(updates.routeNote, 'Lộ trình từ NCC') : current.routeNote,
     orderedAt,
     supplierPromisedAt,

@@ -4,6 +4,7 @@ import { getUserRoleAssignments } from '../domain/users-roles.js';
 import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import { ROLE_BADGE_CLASSES } from '../utils/formatters.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
+import { SYSTEM_ROLES, SYSTEM_ROLE_LABELS } from '../domain/auth-rbac.js';
 
 export default function UsersPage({
   users,
@@ -14,6 +15,8 @@ export default function UsersPage({
   constructions = [],
   acceptances = [],
   onAddUser,
+  onUpdateUserRole,
+  onUpdateProjectMembers,
   onBulkImportUsers
 }) {
   const [showModal, setShowModal] = useState(false);
@@ -105,10 +108,60 @@ export default function UsersPage({
                     {u.department || 'Nhân sự dự án'} • {u.phone || '—'} • {u.email || '—'}
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
-                  Đang hoạt động
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onUpdateUserRole ? (
+                    <select
+                      aria-label={`Vai trò hệ thống ${u.fullName}`}
+                      value={u.systemRole || SYSTEM_ROLES.STAFF}
+                      onChange={(e) => onUpdateUserRole(u.id, e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                    >
+                      <option value={SYSTEM_ROLES.LEADER}>{SYSTEM_ROLE_LABELS.LEADER}</option>
+                      <option value={SYSTEM_ROLES.STAFF}>{SYSTEM_ROLE_LABELS.STAFF}</option>
+                    </select>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold">
+                      {SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF}
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
+                    Đang hoạt động
+                  </span>
+                </div>
               </div>
+
+              {onUpdateProjectMembers && (u.systemRole || SYSTEM_ROLES.STAFF) !== SYSTEM_ROLES.LEADER && projects.length > 0 && (
+                <div className="border-t border-slate-100 pt-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Dự án được phân quyền truy cập
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {projects.map((proj) => {
+                      const assigned = Array.isArray(proj.memberIds) && proj.memberIds.includes(u.id);
+                      return (
+                        <button
+                          key={proj.id}
+                          type="button"
+                          onClick={() => {
+                            const currentMembers = Array.isArray(proj.memberIds) ? proj.memberIds : [];
+                            const nextMembers = assigned
+                              ? currentMembers.filter((id) => id !== u.id)
+                              : [...currentMembers, u.id];
+                            onUpdateProjectMembers(proj.id, nextMembers);
+                          }}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer transition ${
+                            assigned
+                              ? 'bg-blue-50 border-blue-300 text-blue-800'
+                              : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+                          }`}
+                        >
+                          {assigned ? '✓ ' : '+ '}[{proj.code}] {proj.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="border-t border-slate-100 pt-2.5 space-y-1.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">

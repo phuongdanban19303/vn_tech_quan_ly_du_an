@@ -86,17 +86,17 @@ export default function FulfillmentPage({
       {/* Top KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Lô nhập mua (B1)</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Lô nhập mua</div>
           <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
             {receivedProcs}/{procurements.length} <span className="text-xs font-normal text-slate-500">lô đã đủ chứng từ</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Giao nhận (B2)</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Giao nhận</div>
           <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalDeliveryCost)}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Thi công (B4)</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Thi công</div>
           <div className="text-lg font-bold text-indigo-700 mt-0.5 tabular-nums">{formatVnd(totalConstructionCost)}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">

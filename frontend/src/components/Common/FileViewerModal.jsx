@@ -1,14 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { X, Download, ExternalLink, FileText, Info, Eye } from 'lucide-react';
+import { X, Download, ExternalLink, FileText, Info, Eye, Maximize2, Minimize2 } from 'lucide-react';
 import {
   detectPreviewKind,
   downloadFileOrSummary,
   formatFileSize,
   resolveFilePreviewUrl
 } from '../../utils/fileStorage.js';
+import { readDocxBlocksFromArrayBuffer } from '../../utils/docxReader.js';
+import { readXlsxRowsFromArrayBuffer } from '../../utils/xlsxReader.js';
 
 export default function FileViewerModal({ file, users = [], onClose }) {
   const [textContent, setTextContent] = useState('');
+  const [docxBlocks, setDocxBlocks] = useState(null);
+  const [xlsxRows, setXlsxRows] = useState(null);
+  const [officeError, setOfficeError] = useState('');
+  const [isExpanded, setIsExpanded] = useState(false);
 
   const previewUrl = resolveFilePreviewUrl(file);
   const previewKind = detectPreviewKind(file);
@@ -16,16 +22,43 @@ export default function FileViewerModal({ file, users = [], onClose }) {
 
   useEffect(() => {
     setTextContent('');
-    if (!file || previewKind !== 'text' || !previewUrl) return;
+    setDocxBlocks(null);
+    setXlsxRows(null);
+    setOfficeError('');
+    if (!file || !previewUrl) return;
+
     let active = true;
-    fetch(previewUrl)
-      .then((res) => res.text())
-      .then((txt) => {
-        if (active) setTextContent(txt);
-      })
-      .catch(() => {
-        if (active) setTextContent('Không thể đọc nội dung văn bản của file.');
-      });
+    if (previewKind === 'text') {
+      fetch(previewUrl)
+        .then((res) => res.text())
+        .then((txt) => {
+          if (active) setTextContent(txt);
+        })
+        .catch(() => {
+          if (active) setTextContent('Không thể đọc nội dung văn bản của file.');
+        });
+    } else if (previewKind === 'docx') {
+      fetch(previewUrl)
+        .then((res) => res.arrayBuffer())
+        .then((buf) => readDocxBlocksFromArrayBuffer(buf))
+        .then((blocks) => {
+          if (active) setDocxBlocks(blocks);
+        })
+        .catch((err) => {
+          if (active) setOfficeError(err?.message || 'Không thể đọc trực tiếp file Word (.docx).');
+        });
+    } else if (previewKind === 'xlsx') {
+      fetch(previewUrl)
+        .then((res) => res.arrayBuffer())
+        .then((buf) => readXlsxRowsFromArrayBuffer(buf))
+        .then((rows) => {
+          if (active) setXlsxRows(rows);
+        })
+        .catch((err) => {
+          if (active) setOfficeError(err?.message || 'Không thể đọc trực tiếp file Excel (.xlsx).');
+        });
+    }
+
     return () => {
       active = false;
     };
@@ -40,12 +73,20 @@ export default function FileViewerModal({ file, users = [], onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 transition-all ${
+        isExpanded ? 'p-0' : 'p-4'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={`Xem tài liệu ${file.fileName}`}
     >
-      <div className="w-full max-w-4xl bg-white rounded-xl shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden">
+      <div
+        className={`w-full bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden transition-all ${
+          isExpanded
+            ? 'h-screen max-w-none max-h-none rounded-none border-0'
+            : 'max-w-4xl rounded-xl max-h-[90vh]'
+        }`}
+      >
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
           <div className="flex items-center gap-2 min-w-0">
@@ -62,6 +103,15 @@ export default function FileViewerModal({ file, users = [], onClose }) {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsExpanded((v) => !v)}
+              title={isExpanded ? 'Thu nhỏ khung xem' : 'Mở rộng toàn màn hình'}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
+            >
+              {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              {isExpanded ? 'Thu nhỏ' : 'Mở rộng'}
+            </button>
             {previewUrl && (
               <a
                 href={previewUrl}
@@ -98,7 +148,9 @@ export default function FileViewerModal({ file, users = [], onClose }) {
             <img
               src={previewUrl}
               alt={file.fileName}
-              className="max-w-full max-h-[68vh] rounded-lg border border-slate-200 shadow-sm bg-white object-contain"
+              className={`max-w-full rounded-lg border border-slate-200 shadow-sm bg-white object-contain ${
+                isExpanded ? 'max-h-[86vh]' : 'max-h-[68vh]'
+              }`}
             />
           )}
 
@@ -106,14 +158,133 @@ export default function FileViewerModal({ file, users = [], onClose }) {
             <iframe
               title={file.fileName}
               src={previewUrl}
-              className="w-full h-[68vh] rounded-lg border border-slate-200 bg-white"
+              className={`w-full rounded-lg border border-slate-200 bg-white ${
+                isExpanded ? 'h-[86vh]' : 'h-[68vh]'
+              }`}
             />
           )}
 
           {previewKind === 'text' && (
-            <pre className="w-full h-[62vh] overflow-auto p-4 rounded-lg border border-slate-200 bg-white text-xs font-mono text-slate-800 whitespace-pre-wrap">
+            <pre
+              className={`w-full overflow-auto p-4 rounded-lg border border-slate-200 bg-white text-xs font-mono text-slate-800 whitespace-pre-wrap ${
+                isExpanded ? 'h-[86vh]' : 'h-[62vh]'
+              }`}
+            >
               {textContent || 'Đang tải nội dung file...'}
             </pre>
+          )}
+
+          {previewKind === 'docx' && (
+            <div
+              className={`w-full overflow-auto rounded-lg border border-slate-200 bg-white p-6 sm:p-8 shadow-sm ${
+                isExpanded ? 'h-[86vh]' : 'h-[68vh]'
+              }`}
+            >
+              {officeError ? (
+                <div className="text-center py-10 space-y-3">
+                  <p className="text-xs text-rose-700 font-medium">{officeError}</p>
+                  <button
+                    type="button"
+                    onClick={() => downloadFileOrSummary(enrichedMeta)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Tải file về máy
+                  </button>
+                </div>
+              ) : docxBlocks === null ? (
+                <div className="text-xs text-slate-500 text-center py-12">Đang đọc nội dung tài liệu Word (.docx)...</div>
+              ) : docxBlocks.length === 0 ? (
+                <div className="text-xs text-slate-500 text-center py-12">Tài liệu Word trống hoặc chỉ chứa hình ảnh nhúng. Bạn có thể bấm Tải về để xem đầy đủ.</div>
+              ) : (
+                <div className={`${isExpanded ? 'max-w-5xl' : 'max-w-3xl'} mx-auto space-y-3 text-sm text-slate-800 leading-relaxed`}>
+                  {docxBlocks.map((block, bIdx) => {
+                    if (block.type === 'table') {
+                      return (
+                        <div key={bIdx} className="overflow-x-auto my-3">
+                          <table className="w-full border-collapse border border-slate-300 text-xs">
+                            <tbody>
+                              {block.rows.map((row, rIdx) => (
+                                <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-100 font-semibold' : 'odd:bg-white even:bg-slate-50/50'}>
+                                  {row.map((cell, cIdx) => (
+                                    <td key={cIdx} className="border border-slate-300 px-2.5 py-1.5 align-top whitespace-pre-wrap">
+                                      {cell}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    }
+
+                    const headingClass =
+                      block.headingLevel === 1
+                        ? 'text-lg font-bold text-slate-900 pt-2'
+                        : block.headingLevel === 2
+                          ? 'text-base font-bold text-slate-900 pt-1.5'
+                          : block.headingLevel >= 3
+                            ? 'text-sm font-bold text-slate-800 pt-1'
+                            : 'text-sm text-slate-800';
+
+                    return (
+                      <p key={bIdx} className={`${headingClass} ${block.isListItem ? 'pl-4 relative' : ''} whitespace-pre-wrap`}>
+                        {block.isListItem && <span className="absolute left-1 text-slate-500">•</span>}
+                        {block.runs.map((run, rIdx) => (
+                          <span
+                            key={rIdx}
+                            className={`${run.bold ? 'font-semibold text-slate-900' : ''} ${run.italic ? 'italic' : ''}`}
+                          >
+                            {run.text}
+                          </span>
+                        ))}
+                      </p>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {previewKind === 'xlsx' && (
+            <div
+              className={`w-full overflow-auto rounded-lg border border-slate-200 bg-white p-4 shadow-sm ${
+                isExpanded ? 'h-[86vh]' : 'h-[68vh]'
+              }`}
+            >
+              {officeError ? (
+                <div className="text-center py-10 space-y-3">
+                  <p className="text-xs text-rose-700 font-medium">{officeError}</p>
+                  <button
+                    type="button"
+                    onClick={() => downloadFileOrSummary(enrichedMeta)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Tải file về máy
+                  </button>
+                </div>
+              ) : xlsxRows === null ? (
+                <div className="text-xs text-slate-500 text-center py-12">Đang đọc bảng tính Excel (.xlsx)...</div>
+              ) : xlsxRows.length === 0 ? (
+                <div className="text-xs text-slate-500 text-center py-12">Bảng tính Excel trống.</div>
+              ) : (
+                <table className="w-full border-collapse border border-slate-200 text-xs">
+                  <tbody>
+                    {xlsxRows.slice(0, 200).map((row, rIdx) => (
+                      <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-100 font-semibold sticky top-0' : 'hover:bg-slate-50'}>
+                        {row.map((cell, cIdx) => (
+                          <td key={cIdx} className="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">
+                            {cell}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           )}
 
           {previewKind === 'download_only' && (
@@ -121,7 +292,7 @@ export default function FileViewerModal({ file, users = [], onClose }) {
               <FileText className="w-10 h-10 text-blue-600 mx-auto" />
               <div className="text-sm font-bold text-slate-900">{file.fileName}</div>
               <p className="text-xs text-slate-600">
-                File Office (<code>.xlsx</code> / <code>.docx</code> / <code>.zip</code>) đã được tải lên thành công. Bấm nút <strong>Tải về</strong> để mở trực tiếp bằng phần mềm trên máy.
+                Định dạng file này (như <code>.doc</code> cũ hoặc <code>.zip</code>) chưa hỗ trợ xem trực tiếp trên trình duyệt. Bấm <strong>Tải về</strong> để mở trên máy.
               </p>
               <button
                 type="button"
@@ -164,7 +335,7 @@ export default function FileViewerModal({ file, users = [], onClose }) {
               <div className="flex items-start gap-2 rounded-lg bg-blue-50 border border-blue-200 p-2.5 text-[11px] text-blue-900">
                 <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
                 <span>
-                  Khi bạn bấm nút <strong>Tải file</strong> và chọn file PDF / Ảnh thật từ máy tính, nội dung file sẽ hiển thị trực tiếp ngay trong khung xem trước này.
+                  Khi bạn bấm nút <strong>Tải file</strong> và chọn file <strong>PDF / Ảnh / Word (.docx) / Excel (.xlsx)</strong> thật từ máy tính, nội dung file sẽ hiển thị trực tiếp ngay trong khung xem trước này.
                 </span>
               </div>
             </div>

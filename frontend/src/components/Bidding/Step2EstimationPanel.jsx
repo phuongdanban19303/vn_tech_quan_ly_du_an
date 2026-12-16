@@ -183,7 +183,7 @@ export default function Step2EstimationPanel({
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
         >
           <CheckCircle2 className="w-4 h-4" />
-          Hoàn tất Dự toán → Sang Bước 3
+          Hoàn tất Dự toán
         </button>
       </div>
     </div>

@@ -32,7 +32,7 @@ export default function PortfolioReportPage({
             </h2>
           </div>
           <p className="text-xs text-slate-500">
-            Theo dõi đồng thời toàn bộ danh mục gói thầu Tiền dự án (SPEC-002) và tất cả dự án đang triển khai (SPEC-003), năng suất nhân sự đa dự án và chi phí ngoài hàng hóa.
+            Theo dõi đồng thời toàn bộ danh mục gói thầu Tiền dự án và tất cả dự án đang triển khai, năng suất nhân sự đa dự án và chi phí ngoài hàng hóa.
           </p>
         </div>
 

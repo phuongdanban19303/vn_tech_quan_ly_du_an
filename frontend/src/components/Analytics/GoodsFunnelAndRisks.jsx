@@ -13,9 +13,9 @@ export default function GoodsFunnelAndRisks({
 
   const funnelRows = [
     { label: 'Tổng số Lô hàng triển khai', value: totalBatches, color: 'bg-slate-700' },
-    { label: 'Đã nhập kho đủ chứng từ (B1)', value: goodsFunnel.purchasedBatches || 0, color: 'bg-sky-600' },
-    { label: 'Đã giao nhận hoàn tất (B2)', value: goodsFunnel.deliveredBatches || 0, color: 'bg-blue-600' },
-    { label: 'Số lô có phát sinh gửi kho tạm (B2)', value: goodsFunnel.offsiteStoredBatches || 0, color: 'bg-amber-500' }
+    { label: 'Đã nhập kho đủ chứng từ', value: goodsFunnel.purchasedBatches || 0, color: 'bg-sky-600' },
+    { label: 'Đã giao nhận hoàn tất', value: goodsFunnel.deliveredBatches || 0, color: 'bg-blue-600' },
+    { label: 'Số lô có phát sinh gửi kho tạm', value: goodsFunnel.offsiteStoredBatches || 0, color: 'bg-amber-500' }
   ];
 
   return (
@@ -25,7 +25,7 @@ export default function GoodsFunnelAndRisks({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <PackageCheck className="w-4 h-4 text-blue-600" />
-            <h3 className="text-sm font-bold text-slate-900">Phễu Vòng đời Lô hàng (B1 → B5)</h3>
+            <h3 className="text-sm font-bold text-slate-900">Phễu Vòng đời Lô hàng</h3>
           </div>
           {(goodsFunnel.offsiteStoredBatches || 0) > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">

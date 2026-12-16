@@ -15,6 +15,7 @@ import com.yb04.backend.entity.ProductEntity;
 import com.yb04.backend.entity.ProjectAllocationEntity;
 import com.yb04.backend.entity.ProjectEntity;
 import com.yb04.backend.entity.UserEntity;
+import com.yb04.backend.module.auth.AuthService;
 import com.yb04.backend.repository.AcceptanceDossierRepository;
 import com.yb04.backend.repository.BidPackageRepository;
 import com.yb04.backend.repository.ConstructionTaskRepository;
@@ -110,7 +111,19 @@ public class SeedDataInitializer implements ApplicationRunner {
         }
 
         JsonNode root = mapper.readTree(Files.readString(resolved));
-        saveArray(root, "users", new TypeReference<List<UserEntity>>() {}, userRepository::saveAll);
+        saveArray(root, "users", new TypeReference<List<UserEntity>>() {}, users -> {
+            for (UserEntity u : users) {
+                if (u.getPasswordHash() == null || u.getPasswordHash().isBlank()) {
+                    u.setPasswordHash(AuthService.hashPassword(AuthService.DEFAULT_DEMO_PASSWORD));
+                }
+                if ("user-1".equals(u.getId())) {
+                    u.setSystemRole(AuthService.ROLE_LEADER);
+                } else if (u.getSystemRole() == null || u.getSystemRole().isBlank()) {
+                    u.setSystemRole(AuthService.ROLE_STAFF);
+                }
+            }
+            userRepository.saveAll(users);
+        });
         saveArray(root, "partners", new TypeReference<List<PartnerEntity>>() {}, partnerRepository::saveAll);
         saveArray(root, "products", new TypeReference<List<ProductEntity>>() {}, productRepository::saveAll);
         saveArray(root, "projects", new TypeReference<List<ProjectEntity>>() {}, projectRepository::saveAll);

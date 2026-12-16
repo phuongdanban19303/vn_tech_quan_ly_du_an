@@ -66,6 +66,7 @@ function PhaseBarGroup({ title, subtitle, phaseData, emptyMessage, accentClass }
 
 export default function TwoPhaseProgressChart({
   twoPhaseProgress,
+  executionOnly = false,
   title = 'Tiến độ Hoàn thành / Chưa hoàn thành — Tách biệt 2 Giai đoạn'
 }) {
   if (!twoPhaseProgress) return null;
@@ -88,26 +89,28 @@ export default function TwoPhaseProgressChart({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <PhaseBarGroup
-          title="Giai đoạn 1: Tiền dự án & Đấu thầu (SPEC-002)"
-          subtitle="B1 Báo giá → B2 Dự toán → B3 Đấu thầu → B4 Ký hợp đồng"
-          phaseData={preProject}
-          accentClass="text-indigo-700"
-          emptyMessage={
-            !preProject.hasLinkedBid
-              ? 'Dự án tạo trực tiếp (chưa liên kết gói thầu Tiền dự án) — Số liệu tách riêng 0/0, không trộn sang Giai đoạn 2.'
-              : null
-          }
-        />
+      <div className={executionOnly ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 lg:grid-cols-2 gap-4'}>
+        {!executionOnly && (
+          <PhaseBarGroup
+            title="Giai đoạn 1: Tiền dự án & Đấu thầu"
+            subtitle="Báo giá · Dự toán · Đấu thầu · Ký hợp đồng"
+            phaseData={preProject}
+            accentClass="text-indigo-700"
+            emptyMessage={
+              !preProject.hasLinkedBid
+                ? 'Dự án tạo trực tiếp (chưa liên kết gói thầu Tiền dự án).'
+                : null
+            }
+          />
+        )}
 
         <PhaseBarGroup
-          title="Giai đoạn 2: Mua hàng, Giao nhận, Thi công & Bàn giao (SPEC-003)"
-          subtitle="B1 Nhập mua → B2 Giao nhận → B3 Phân loại LĐ → B4 Thi công → B5 Nghiệm thu"
+          title={executionOnly ? 'Tiến độ Thực hiện Triển khai Dự án' : 'Giai đoạn 2: Mua hàng, Giao nhận, Thi công & Bàn giao'}
+          subtitle="Nhập mua · Giao nhận · Phân loại lắp đặt · Thi công · Nghiệm thu"
           phaseData={execution}
           accentClass="text-blue-700"
           emptyMessage={
-            execution.total === 0 ? 'Chưa phát sinh lô nhập mua / giao nhận / thi công ở Giai đoạn 2.' : null
+            execution.total === 0 ? 'Chưa phát sinh lô nhập mua / giao nhận / thi công ở bước triển khai.' : null
           }
         />
       </div>

@@ -19,9 +19,9 @@ const COMPANY_NAV = [
 
 const PROJECT_NAV = [
   { id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard },
-  { id: 'fulfillment', label: 'Quy trình Cấp hàng (5 Bước)', icon: Truck },
+  { id: 'locations', label: 'Cây Địa điểm Triển khai', icon: FolderTree },
   { id: 'allocations', label: 'Bảng kê Hàng hóa Dự án', icon: PackageCheck },
-  { id: 'locations', label: 'Cây Địa điểm Triển khai', icon: FolderTree }
+  { id: 'fulfillment', label: 'Quy trình Cấp hàng (5 Bước)', icon: Truck }
 ];
 
 const MASTER_NAV = [
@@ -37,8 +37,10 @@ export default function Sidebar({
   activeTab,
   onSelectTab,
   mobileOpen,
-  onCloseMobile
+  onCloseMobile,
+  isLeader = true
 }) {
+  const companyItems = isLeader ? COMPANY_NAV : COMPANY_NAV.filter((item) => item.id === 'bidding');
   return (
     <>
       {mobileOpen && (
@@ -76,7 +78,7 @@ export default function Sidebar({
             <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Toàn Công ty &amp; Tiền Dự án
             </div>
-            {COMPANY_NAV.map((item) => {
+            {companyItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -106,14 +108,16 @@ export default function Sidebar({
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Triển khai Dự án
                 </span>
-                <button
-                  type="button"
-                  onClick={onOpenNewProject}
-                  className="inline-flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Mới
-                </button>
+                {isLeader && (
+                  <button
+                    type="button"
+                    onClick={onOpenNewProject}
+                    className="inline-flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Mới
+                  </button>
+                )}
               </div>
               <div className="px-1 space-y-1">
                 <div className="text-[11px] text-slate-400 px-1">Dự án đang theo dõi</div>
@@ -123,11 +127,15 @@ export default function Sidebar({
                   onChange={(e) => onSelectProject(e.target.value)}
                   className="w-full rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-2 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
-                  {projects.map((proj) => (
-                    <option key={proj.id} value={proj.id}>
-                      [{proj.code}] {proj.name}
-                    </option>
-                  ))}
+                  {projects.length === 0 ? (
+                    <option value="">Chưa được phân dự án</option>
+                  ) : (
+                    projects.map((proj) => (
+                      <option key={proj.id} value={proj.id}>
+                        [{proj.code}] {proj.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
             </div>
@@ -157,33 +165,35 @@ export default function Sidebar({
             </div>
           </div>
 
-          {/* Group 3: Master Data */}
-          <div className="pt-3 border-t border-slate-800 space-y-1">
-            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Danh mục Nền (Tạo trước)
+          {/* Group 3: Master Data (Leader only) */}
+          {isLeader && (
+            <div className="pt-3 border-t border-slate-800 space-y-1">
+              <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Danh mục Nền (Tạo trước)
+              </div>
+              {MASTER_NAV.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectTab(item.id);
+                      onCloseMobile();
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${isActive
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
-            {MASTER_NAV.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectTab(item.id);
-                    onCloseMobile();
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${isActive
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                    }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          )}
         </nav>
 
         <div className="p-3 border-t border-slate-800 text-[11px] text-slate-400">

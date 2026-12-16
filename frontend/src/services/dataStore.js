@@ -64,6 +64,7 @@ import {
   addAcceptanceDocument,
   completeAcceptanceDossier,
   initializeAcceptanceDossier,
+  syncBiddingDocumentsIntoAcceptance,
   updateAcceptanceDocumentStatus,
   updateAcceptanceDossierMeta,
   uploadAcceptanceFile
@@ -73,8 +74,41 @@ import {
   buildProjectOverviewReport
 } from '../domain/project-analytics.js';
 import { applyProjectBomImport } from '../domain/project-bom-import.js';
+import {
+  PERMISSION_ACTIONS,
+  SYSTEM_ROLES,
+  approveFileAttachment,
+  assertPermission,
+  authenticateUser,
+  canModifyDocument,
+  unlockFileAttachment,
+  validateSystemRole
+} from '../domain/auth-rbac.js';
 
 const STORAGE_KEY = 'yb04_project_management_state_v3';
+const AUTH_SESSION_KEY = 'yb04_auth_session_v1';
+
+function migrateUsers(rawUsers, seedUsers) {
+  const seedMap = new Map((seedUsers || []).map((u) => [u.id, u]));
+  return (Array.isArray(rawUsers) ? rawUsers : seedUsers).map((u, idx) => {
+    const seedMatch = seedMap.get(u.id);
+    const defaultRole = seedMatch?.systemRole || (idx === 0 ? SYSTEM_ROLES.LEADER : SYSTEM_ROLES.STAFF);
+    const defaultUsername = seedMatch?.username || (u.email ? u.email.split('@')[0] : u.id);
+    return {
+      ...u,
+      systemRole: u.systemRole || defaultRole,
+      username: u.username || defaultUsername,
+      password: u.password || seedMatch?.password || '123456'
+    };
+  });
+}
+
+function migrateProjects(rawProjects, seedProjects) {
+  return (Array.isArray(rawProjects) ? rawProjects : seedProjects).map((p) => ({
+    ...p,
+    memberIds: Array.isArray(p.memberIds) ? p.memberIds : []
+  }));
+}
 
 function cloneSeed() {
   return JSON.parse(JSON.stringify(seedData));
@@ -87,10 +121,10 @@ function normalizeState(raw) {
   }
   return {
     meta: raw.meta || base.meta,
-    users: Array.isArray(raw.users) ? raw.users : base.users,
+    users: migrateUsers(raw.users, base.users),
     partners: Array.isArray(raw.partners) ? raw.partners : base.partners,
     products: Array.isArray(raw.products) ? raw.products : base.products,
-    projects: Array.isArray(raw.projects) ? raw.projects : base.projects,
+    projects: migrateProjects(raw.projects, base.projects),
     locations: Array.isArray(raw.locations) ? raw.locations : base.locations,
     allocations: Array.isArray(raw.allocations) ? raw.allocations : base.allocations,
     steps: Array.isArray(raw.steps) ? raw.steps : base.steps,
@@ -126,12 +160,217 @@ export function createDataStore() {
     }
   };
 
+  let currentUserId = null;
+  try {
+    currentUserId = typeof window !== 'undefined' ? window.localStorage.getItem(AUTH_SESSION_KEY) : null;
+  } catch {
+    currentUserId = null;
+  }
+
+  const persistSession = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (currentUserId) {
+        window.localStorage.setItem(AUTH_SESSION_KEY, currentUserId);
+      } else {
+        window.localStorage.removeItem(AUTH_SESSION_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const getActiveActor = () => {
+    if (!currentUserId) return null;
+    const found = (state.users || []).find((u) => u.id === currentUserId && u.active !== false);
+    if (!found) return null;
+    const safe = { ...found };
+    delete safe.password;
+    return safe;
+  };
+
+  const guardAction = (action, target = null, context = {}) => {
+    const actor = getActiveActor();
+    if (!actor) return;
+    assertPermission(actor, action, target, context);
+  };
+
   return {
     getState() {
       return state;
     },
 
+    getCurrentUser() {
+      return getActiveActor();
+    },
+
+    login(identifier, password) {
+      const { user } = authenticateUser({ identifier, password }, state.users);
+      currentUserId = user.id;
+      persistSession();
+      return user;
+    },
+
+    loginAsUserId(userId) {
+      const target = (state.users || []).find((u) => u.id === userId && u.active !== false);
+      if (!target) {
+        throw new Error('Không tìm thấy tài khoản hoạt động.');
+      }
+      currentUserId = target.id;
+      persistSession();
+      const safe = { ...target };
+      delete safe.password;
+      return safe;
+    },
+
+    logout() {
+      currentUserId = null;
+      persistSession();
+    },
+
+    updateUserRole(userId, systemRole) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
+      const role = validateSystemRole(systemRole);
+      const updated = updateUser(userId, { systemRole: role }, state.users);
+      state = {
+        ...state,
+        users: state.users.map((u) => (u.id === userId ? updated : u))
+      };
+      persist();
+      return updated;
+    },
+
+    updateProjectMembers(projectId, memberIds = []) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_PROJECTS);
+      const uniqueIds = [...new Set((Array.isArray(memberIds) ? memberIds : []).filter(Boolean))];
+      state = {
+        ...state,
+        projects: state.projects.map((p) => (p.id === projectId ? { ...p, memberIds: uniqueIds } : p))
+      };
+      persist();
+      return state.projects.find((p) => p.id === projectId) || null;
+    },
+
+    toggleAttachmentApproval(scope, entityId, fileId, shouldApprove = true) {
+      const actor = getActiveActor() || state.users.find((u) => u.systemRole === SYSTEM_ROLES.LEADER);
+      assertPermission(
+        actor,
+        shouldApprove ? PERMISSION_ACTIONS.APPROVE_DOCUMENT : PERMISSION_ACTIONS.UNLOCK_DOCUMENT
+      );
+      const transformFile = (f) => (
+        f.id === fileId
+          ? (shouldApprove ? approveFileAttachment(f, actor) : unlockFileAttachment(f, actor))
+          : f
+      );
+
+      if (scope === 'procurement') {
+        state = {
+          ...state,
+          procurements: (state.procurements || []).map((b) => (
+            b.id === entityId ? { ...b, documents: (b.documents || []).map(transformFile) } : b
+          ))
+        };
+      } else if (scope === 'delivery') {
+        state = {
+          ...state,
+          deliveries: (state.deliveries || []).map((d) => (
+            d.id === entityId ? { ...d, handoverReceiptFiles: (d.handoverReceiptFiles || []).map(transformFile) } : d
+          ))
+        };
+      } else if (scope === 'construction') {
+        state = {
+          ...state,
+          constructions: (state.constructions || []).map((c) => (
+            c.id === entityId ? { ...c, paymentCommitmentFiles: (c.paymentCommitmentFiles || []).map(transformFile) } : c
+          ))
+        };
+      } else if (scope === 'bid_step1' || scope === 'bid_step2' || scope === 'bid_step4') {
+        const stepKey = scope === 'bid_step1' ? 'step1' : scope === 'bid_step2' ? 'step2' : 'step4';
+        state = {
+          ...state,
+          bidPackages: (state.bidPackages || []).map((pkg) => (
+            pkg.id === entityId
+              ? {
+                  ...pkg,
+                  [stepKey]: {
+                    ...pkg[stepKey],
+                    files: (pkg[stepKey]?.files || []).map(transformFile)
+                  }
+                }
+              : pkg
+          ))
+        };
+      }
+      persist();
+      return true;
+    },
+
+    removeAttachment(scope, entityId, fileId) {
+      const actor = getActiveActor();
+      const assertCanDelete = (file, ownerAssigneeId) => {
+        if (!actor) return;
+        const check = canModifyDocument(actor, file, ownerAssigneeId);
+        if (!check.allowed) {
+          throw new Error(check.reason);
+        }
+      };
+
+      if (scope === 'procurement') {
+        const target = (state.procurements || []).find((b) => b.id === entityId);
+        const file = (target?.documents || []).find((f) => f.id === fileId);
+        if (file) assertCanDelete(file, target.assigneeId);
+        state = {
+          ...state,
+          procurements: (state.procurements || []).map((b) => (
+            b.id === entityId ? { ...b, documents: (b.documents || []).filter((f) => f.id !== fileId) } : b
+          ))
+        };
+      } else if (scope === 'delivery') {
+        const target = (state.deliveries || []).find((d) => d.id === entityId);
+        const file = (target?.handoverReceiptFiles || []).find((f) => f.id === fileId);
+        if (file) assertCanDelete(file, target.assigneeId);
+        state = {
+          ...state,
+          deliveries: (state.deliveries || []).map((d) => (
+            d.id === entityId ? { ...d, handoverReceiptFiles: (d.handoverReceiptFiles || []).filter((f) => f.id !== fileId) } : d
+          ))
+        };
+      } else if (scope === 'construction') {
+        const target = (state.constructions || []).find((c) => c.id === entityId);
+        const file = (target?.paymentCommitmentFiles || []).find((f) => f.id === fileId);
+        if (file) assertCanDelete(file, target.assigneeId);
+        state = {
+          ...state,
+          constructions: (state.constructions || []).map((c) => (
+            c.id === entityId ? { ...c, paymentCommitmentFiles: (c.paymentCommitmentFiles || []).filter((f) => f.id !== fileId) } : c
+          ))
+        };
+      } else if (scope === 'bid_step1' || scope === 'bid_step2' || scope === 'bid_step4') {
+        const stepKey = scope === 'bid_step1' ? 'step1' : scope === 'bid_step2' ? 'step2' : 'step4';
+        const pkg = (state.bidPackages || []).find((b) => b.id === entityId);
+        const file = (pkg?.[stepKey]?.files || []).find((f) => f.id === fileId);
+        if (file) assertCanDelete(file, pkg?.[stepKey]?.assigneeId);
+        state = {
+          ...state,
+          bidPackages: (state.bidPackages || []).map((b) => (
+            b.id === entityId
+              ? {
+                  ...b,
+                  [stepKey]: {
+                    ...b[stepKey],
+                    files: (b[stepKey]?.files || []).filter((f) => f.id !== fileId)
+                  }
+                }
+              : b
+          ))
+        };
+      }
+      persist();
+      return true;
+    },
+
     resetToSeed() {
+      guardAction(PERMISSION_ACTIONS.RESET_SEED);
       state = cloneSeed();
       persist();
       return state;
@@ -149,6 +388,7 @@ export function createDataStore() {
     },
 
     addUser(input) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
       const created = createUser(input, state.users);
       state = { ...state, users: [...state.users, created] };
       persist();
@@ -170,6 +410,7 @@ export function createDataStore() {
     },
 
     editUser(userId, patch) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
       const updated = updateUser(userId, patch, state.users);
       state = {
         ...state,
@@ -180,6 +421,7 @@ export function createDataStore() {
     },
 
     addPartner(input) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
       const created = createPartner(input, state.partners);
       state = { ...state, partners: [...state.partners, created] };
       persist();
@@ -201,6 +443,7 @@ export function createDataStore() {
     },
 
     editPartner(partnerId, patch) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
       const updated = updatePartner(partnerId, patch, state.partners);
       state = {
         ...state,
@@ -211,6 +454,7 @@ export function createDataStore() {
     },
 
     addLocation(input) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
       const created = createLocationNode(input, state.locations);
       state = { ...state, locations: [...state.locations, created] };
       persist();
@@ -239,6 +483,7 @@ export function createDataStore() {
     },
 
     editLocation(nodeId, patch) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
       const updated = updateLocationNode(nodeId, patch, state.locations);
       state = {
         ...state,
@@ -271,7 +516,27 @@ export function createDataStore() {
         partners: state.partners,
         existingProjects: state.projects
       });
-      state = { ...state, projects: [...state.projects, created] };
+      let nextBidPackages = state.bidPackages || [];
+      let nextAcceptances = state.acceptances || [];
+      if (created.sourceBidPackageId) {
+        const sourceBid = nextBidPackages.find((b) => b.id === created.sourceBidPackageId) || null;
+        if (sourceBid) {
+          nextBidPackages = nextBidPackages.map((b) => (
+            b.id === sourceBid.id ? { ...b, linkedProjectId: created.id } : b
+          ));
+          const initialAcc = initializeAcceptanceDossier(
+            { projectId: created.id, assigneeId: null },
+            { users: state.users, sourceBidPackage: sourceBid }
+          );
+          nextAcceptances = [...nextAcceptances, initialAcc];
+        }
+      }
+      state = {
+        ...state,
+        projects: [...state.projects, created],
+        bidPackages: nextBidPackages,
+        acceptances: nextAcceptances
+      };
       persist();
       return created;
     },
@@ -536,6 +801,7 @@ export function createDataStore() {
     },
 
     finalizeBidStep3(bidId, input) {
+      guardAction(PERMISSION_ACTIONS.FINALIZE_BID_STEP3);
       return mutateBidPackage(bidId, (pkg) => finalizeStep3Result(pkg, input));
     },
 
@@ -657,6 +923,7 @@ export function createDataStore() {
     },
 
     addDelivery(projectId, input) {
+      guardAction(PERMISSION_ACTIONS.CREATE_TASK);
       const list = state.deliveries || [];
       const created = createDeliveryBatch(
         { ...input, projectId },
@@ -695,6 +962,7 @@ export function createDataStore() {
       if (!current) {
         throw new Error(`Không tìm thấy đợt giao nhận "${batchId}".`);
       }
+      guardAction(PERMISSION_ACTIONS.EDIT_TASK, current);
       const updated = updateDeliveryBatch(current, patch, {
         users: state.users,
         locations: state.locations,
@@ -713,6 +981,7 @@ export function createDataStore() {
       if (!current) {
         throw new Error(`Không tìm thấy đợt giao nhận "${batchId}".`);
       }
+      guardAction(PERMISSION_ACTIONS.UPLOAD_TASK_FILE, current);
       const updated = addDeliveryReceiptFile(current, fileInput, { users: state.users });
       state = { ...state, deliveries: list.map((d) => (d.id === batchId ? updated : d)) };
       persist();
@@ -720,6 +989,7 @@ export function createDataStore() {
     },
 
     addConstruction(projectId, input) {
+      guardAction(PERMISSION_ACTIONS.CREATE_TASK);
       const list = state.constructions || [];
       const created = createConstructionTask(
         { ...input, projectId },
@@ -789,16 +1059,24 @@ export function createDataStore() {
 
     getOrInitAcceptance(projectId) {
       const list = state.acceptances || [];
-      const existing = list.find((acc) => acc.projectId === projectId);
-      if (existing) {
-        return existing;
-      }
       const project = state.projects.find((p) => p.id === projectId);
       const sourceBidPackage = (state.bidPackages || []).find(
         (b) => b.id === project?.sourceBidPackageId || b.linkedProjectId === projectId
       ) || null;
+      const existing = list.find((acc) => acc.projectId === projectId);
+      if (existing) {
+        if (!sourceBidPackage) {
+          return existing;
+        }
+        const synced = syncBiddingDocumentsIntoAcceptance(existing, sourceBidPackage);
+        if (JSON.stringify(synced.documents) !== JSON.stringify(existing.documents)) {
+          state = { ...state, acceptances: list.map((a) => (a.projectId === projectId ? synced : a)) };
+          persist();
+        }
+        return synced;
+      }
       const created = initializeAcceptanceDossier(
-        { projectId, assigneeId: project?.leaderId || state.users[0]?.id },
+        { projectId, assigneeId: null },
         { users: state.users, sourceBidPackage }
       );
       state = { ...state, acceptances: [...list, created] };
@@ -824,13 +1102,18 @@ export function createDataStore() {
 
     uploadAcceptanceDocFile(projectId, docId, fileInput) {
       const current = this.getOrInitAcceptance(projectId);
-      const updated = uploadAcceptanceFile(current, docId, fileInput, { users: state.users });
+      const actor = getActiveActor();
+      if (actor) {
+        assertPermission(actor, PERMISSION_ACTIONS.EDIT_TASK, current);
+      }
+      const updated = uploadAcceptanceFile(current, docId, fileInput, { users: state.users, actor });
       state = { ...state, acceptances: (state.acceptances || []).map((a) => (a.projectId === projectId ? updated : a)) };
       persist();
       return updated;
     },
 
     updateAcceptanceDocStatus(projectId, docId, patch) {
+      guardAction(PERMISSION_ACTIONS.APPROVE_DOCUMENT);
       const current = this.getOrInitAcceptance(projectId);
       const updated = updateAcceptanceDocumentStatus(current, docId, patch, { users: state.users });
       state = { ...state, acceptances: (state.acceptances || []).map((a) => (a.projectId === projectId ? updated : a)) };
@@ -839,6 +1122,7 @@ export function createDataStore() {
     },
 
     completeAcceptance(projectId) {
+      guardAction(PERMISSION_ACTIONS.COMPLETE_ACCEPTANCE);
       const current = this.getOrInitAcceptance(projectId);
       const pAllocs = state.allocations.filter((a) => a.projectId === projectId);
       const pProcs = (state.procurements || []).filter((p) => p.projectId === projectId);

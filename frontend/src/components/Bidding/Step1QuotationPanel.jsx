@@ -172,7 +172,7 @@ export default function Step1QuotationPanel({
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
         >
           <CheckCircle2 className="w-3.5 h-3.5" />
-          Chốt Thành công → Sang Bước 2
+          Chốt Thành công
         </button>
 
         <button

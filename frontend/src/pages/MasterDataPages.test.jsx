@@ -6,6 +6,7 @@ import App from '../App.jsx';
 describe('T14: App Shell & Danh mục Nền', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.localStorage.setItem('yb04_auth_session_v1', 'user-1');
   });
 
   it('hiển thị Dashboard Yên Bài 04, hỗ trợ Bảng kê Hàng hóa Dự án (Import Excel không nặng kế toán), Đối tác, Nhân sự và vẫn ẩn tab Sản phẩm chung', () => {

@@ -6,6 +6,7 @@ import { rollupEquipmentsByLocation } from '../domain/allocations.js';
 import { LOCATION_LEVEL_LABELS } from '../utils/formatters.js';
 import LocationTreeSelect from '../components/Common/LocationTreeSelect.jsx';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
+import { useAuth } from '../contexts/AuthContext.jsx';
 
 export default function LocationsPage({
   project,
@@ -17,6 +18,7 @@ export default function LocationsPage({
   onAddLocation,
   onBulkImportLocations
 }) {
+  const { isLeader } = useAuth();
   const projectNodes = locations.filter((l) => l.projectId === project.id && l.active !== false);
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [collapsedIds, setCollapsedIds] = useState(() => new Set());
@@ -175,30 +177,36 @@ export default function LocationsPage({
             <FolderTree className="w-4 h-4 text-blue-600" />
             <h2 className="text-sm font-bold text-slate-900">Cây Địa điểm Triển khai</h2>
           </div>
-          <div className="flex items-center gap-1.5">
-            {onBulkImportLocations && (
+          {isLeader ? (
+            <div className="flex items-center gap-1.5">
+              {onBulkImportLocations && (
+                <button
+                  type="button"
+                  onClick={() => setShowImport(true)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                  title="Import cây địa điểm từ Excel / CSV"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Excel
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setShowImport(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                title="Import cây địa điểm từ Excel / CSV"
+                onClick={() => {
+                  setNewLoc((prev) => ({ ...prev, parentId: selectedNode ? selectedNode.id : '' }));
+                  setShowAddLoc(true);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Excel
+                <Plus className="w-3.5 h-3.5" />
+                Thêm cấp
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setNewLoc((prev) => ({ ...prev, parentId: selectedNode ? selectedNode.id : '' }));
-                setShowAddLoc(true);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Thêm cấp
-            </button>
-          </div>
+            </div>
+          ) : (
+            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-semibold">
+              Chỉ xem
+            </span>
+          )}
         </div>
 
         {/* Project Root Node */}
@@ -281,7 +289,7 @@ export default function LocationsPage({
           {(scopedDeliveries.length > 0 || scopedConstructions.length > 0) && (
             <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
               <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 font-semibold">
-                Giao nhận (B2): {scopedDeliveries.filter((d) => d.status === 'delivered').length}/{scopedDeliveries.length} đợt
+                Giao nhận: {scopedDeliveries.filter((d) => d.status === 'delivered').length}/{scopedDeliveries.length} đợt
               </span>
               {scopedOffsiteQty > 0 && (
                 <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-semibold">
@@ -289,7 +297,7 @@ export default function LocationsPage({
                 </span>
               )}
               <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-semibold">
-                Thi công (B4): {scopedDoneConstructions}/{scopedConstructions.length} phiếu xong
+                Thi công: {scopedDoneConstructions}/{scopedConstructions.length} phiếu xong
               </span>
             </div>
           )}

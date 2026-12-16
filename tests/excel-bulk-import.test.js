@@ -4,6 +4,8 @@ import { ERROR_CODES } from '../src/domain/errors.js';
 import {
   IMPORT_ENTITY_TYPES,
   buildEntityCsvTemplate,
+  buildSmartEntityTemplateRows,
+  parseEntityImportRows,
   parseEntityImportText
 } from '../src/domain/excel-bulk-import.js';
 
@@ -95,4 +97,77 @@ test('SPEC-007 F1: Import B4 Thi công chặn Lô Không LĐ & thiếu thợ NCT
     () => parseEntityImportText('UNKNOWN_TYPE', 'a,b\n1,2', CONTEXT),
     (err) => err.code === ERROR_CODES.INVALID_ENUM_VALUE && err.status === 400
   );
+});
+
+test('SPEC-009: File mẫu Excel thông minh Bước 1 chứa sẵn Bảng kê & Import tự gom nhiều dòng cùng Mã lô thành 1 Lô tập kết', () => {
+  const smartCtx = {
+    ...CONTEXT,
+    project: { id: 'proj-1', code: 'YB04', name: 'Yên Bài 04' },
+    products: [
+      { id: 'p-1', sku: 'TV65', name: 'Smart Tivi 65 inch', unit: 'Chiếc', originType: 'IMPORTED' },
+      { id: 'p-2', sku: 'GT01', name: 'Giá treo Tivi', unit: 'Chiếc', originType: 'DOMESTIC_VN' },
+      { id: 'p-3', sku: 'CM01', name: 'Chăn màn bán trú', unit: 'Bộ', originType: 'DOMESTIC_VN' }
+    ],
+    allocations: [
+      { id: 'a-1', projectId: 'proj-1', productId: 'p-1', totalQty: 37, originType: 'IMPORTED', requiresInstallation: true },
+      { id: 'a-2', projectId: 'proj-1', productId: 'p-2', totalQty: 40, originType: 'DOMESTIC_VN', requiresInstallation: true },
+      { id: 'a-3', projectId: 'proj-1', productId: 'p-3', totalQty: 120, originType: 'DOMESTIC_VN', requiresInstallation: false }
+    ],
+    procurements: []
+  };
+
+  const rows = buildSmartEntityTemplateRows(IMPORT_ENTITY_TYPES.PROCUREMENT, smartCtx);
+  assert.equal(rows.length, 4); // 1 header + 3 mặt hàng chưa mua từ Bảng kê
+
+  // Người dùng chỉ cần chỉnh cột Mã lô (cột 0): 2 dòng đầu chung NM-YB04-01, dòng 3 sang NM-YB04-02
+  rows[1][0] = 'NM-YB04-01';
+  rows[2][0] = 'NM-YB04-01';
+  rows[3][0] = 'NM-YB04-02';
+
+  const parsed = parseEntityImportRows(IMPORT_ENTITY_TYPES.PROCUREMENT, rows, smartCtx);
+  assert.equal(parsed.errorRows.length, 0);
+  assert.equal(parsed.validRows.length, 2); // Gom 3 dòng thành đúng 2 lô!
+
+  const batch1 = parsed.validRows.find((r) => r.code === 'NM-YB04-01');
+  const batch2 = parsed.validRows.find((r) => r.code === 'NM-YB04-02');
+  assert.equal(batch1.items.length, 2);
+  assert.equal(batch1.originScope, 'MIXED');
+  assert.equal(batch1.requiresInstallation, true);
+  assert.ok(batch1.hubLocationNote.length > 0);
+  assert.equal(batch2.items.length, 1);
+  assert.equal(batch2.originScope, 'DOMESTIC_VN');
+  assert.equal(batch2.requiresInstallation, false);
+});
+
+test('SPEC-009: File mẫu Excel thông minh Bước 2 điền sẵn từ Lô đã về tập kết & Import tự kế thừa danh sách hàng từ B1', () => {
+  const smartCtx = {
+    ...CONTEXT,
+    project: { id: 'proj-1', code: 'YB04', name: 'Yên Bài 04' },
+    procurements: [
+      {
+        id: 'proc-1',
+        code: 'NM-YB04-01',
+        batchName: 'Lô TV tập kết',
+        status: 'received',
+        requiresInstallation: true,
+        assigneeId: 'u-1',
+        items: [{ allocationId: 'a-1', qty: 20 }]
+      }
+    ],
+    allocations: [
+      { id: 'a-1', projectId: 'proj-1', productId: 'p-1', totalQty: 20, siteAllocations: [{ locationNodeId: 'loc-leaf', qty: 20 }] }
+    ],
+    deliveries: []
+  };
+
+  const rows = buildSmartEntityTemplateRows(IMPORT_ENTITY_TYPES.DELIVERY, smartCtx);
+  assert.equal(rows.length, 2); // 1 header + 1 dòng phân phát gợi ý từ lô đã về tập kết
+
+  const parsed = parseEntityImportRows(IMPORT_ENTITY_TYPES.DELIVERY, rows, smartCtx);
+  assert.equal(parsed.errorRows.length, 0);
+  assert.equal(parsed.validRows.length, 1);
+  assert.equal(parsed.validRows[0].procurementBatchId, 'proc-1');
+  assert.equal(parsed.validRows[0].siteReceivedPercent, 100);
+  assert.equal(parsed.validRows[0].items.length, 1);
+  assert.equal(parsed.validRows[0].items[0].totalDeliveredQty, 20);
 });

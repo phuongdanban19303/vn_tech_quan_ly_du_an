@@ -14,7 +14,6 @@ com\yb04\backend\repository\PartnerRepository.class
 com\yb04\backend\repository\ProcurementBatchRepository.class
 com\yb04\backend\Yb04BackendApplication.class
 com\yb04\backend\common\ErrorCode.class
-com\yb04\backend\module\projects\ProjectsController.class
 com\yb04\backend\repository\BidPackageRepository.class
 com\yb04\backend\common\ValidationUtils.class
 com\yb04\backend\config\SeedDataInitializer$3.class
