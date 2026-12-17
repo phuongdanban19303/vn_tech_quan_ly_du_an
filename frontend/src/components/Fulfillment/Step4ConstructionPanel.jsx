@@ -82,6 +82,8 @@ export default function Step4ConstructionPanel({
     setForm((prev) => ({
       ...prev,
       code: `TC-${project.code}-${String(constructions.length + 1).padStart(2, '0')}`,
+      assigneeId: prev.assigneeId || users[0]?.id || '',
+      installerId: prev.installerId || installers[0]?.id || '',
       selectedBatchRef: defaultRef,
       workTitle: defaultTitle,
       locationNodeId: defaultLoc,
@@ -119,7 +121,7 @@ export default function Step4ConstructionPanel({
     setForm((prev) => ({ ...prev, selectedBatchRef: '' }));
   };
 
-  const handleCreate = (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     try {
@@ -139,7 +141,7 @@ export default function Step4ConstructionPanel({
         procurementBatchId = form.selectedBatchRef.slice(5);
       }
 
-      onCreateConstruction({
+      await onCreateConstruction({
         code: form.code,
         deliveryBatchId,
         procurementBatchId,
@@ -160,10 +162,10 @@ export default function Step4ConstructionPanel({
     }
   };
 
-  const handleMarkDone = (task) => {
+  const handleMarkDone = async (task) => {
     setErrorMsg('');
     try {
-      onUpdateConstruction(task.id, {
+      await onUpdateConstruction(task.id, {
         constructionStatus: CONSTRUCTION_STATUSES.DA_XONG,
         completedAt: task.completedAt || new Date().toISOString().slice(0, 10),
         handoverConfirmed: true
@@ -173,11 +175,11 @@ export default function Step4ConstructionPanel({
     }
   };
 
-  const handleSubmitFail = (e) => {
+  const handleSubmitFail = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     try {
-      onUpdateConstruction(failModalTask.id, {
+      await onUpdateConstruction(failModalTask.id, {
         constructionStatus: CONSTRUCTION_STATUSES.KHONG_LAM_DUOC,
         issueReason: failReason
       });
@@ -196,23 +198,33 @@ export default function Step4ConstructionPanel({
       const payload = await prepareUploadedFilePayload(file, {
         uploadedBy: users[0]?.id
       });
-      onAddCommitmentFile(taskId, payload);
+      await onAddCommitmentFile(taskId, payload);
       fileEvent.target.value = '';
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tải văn bản cam kết.');
     }
   };
 
-  const handleQuickCommitment = (taskId) => {
+  const handleQuickCommitment = async (taskId) => {
     setErrorMsg('');
     try {
-      onAddCommitmentFile(taskId, {
+      await onAddCommitmentFile(taskId, {
         fileName: `Cam-ket-thanh-toan-NCTM-${taskId}.pdf`,
         sizeBytes: 245000,
         uploadedBy: users[0]?.id
       });
     } catch (err) {
       setErrorMsg(err.message || 'Không thể đính kèm văn bản cam kết.');
+    }
+  };
+
+  const handleReassignAssignee = async (taskId, nextAssigneeId) => {
+    if (!nextAssigneeId) return;
+    setErrorMsg('');
+    try {
+      await onUpdateConstruction(taskId, { assigneeId: nextAssigneeId });
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể phân công lại người giám sát thi công.');
     }
   };
 
@@ -315,10 +327,24 @@ export default function Step4ConstructionPanel({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-slate-600">
-                      <strong>Giám sát phụ trách:</strong> {assignee?.fullName || task.assigneeId} •{' '}
-                      <span>Cam kết bàn giao: <strong>{task.promisedHandoverAt || '—'}</strong></span>
-                      {task.completedAt && <span className="ml-2 text-emerald-700">• Hoàn thành: <strong>{task.completedAt}</strong></span>}
+                    <div className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
+                      <strong>Giám sát phụ trách:</strong>
+                      {isLeader ? (
+                        <select
+                          aria-label={`Giám sát phụ trách ${task.code}`}
+                          value={task.assigneeId || ''}
+                          onChange={(e) => handleReassignAssignee(task.id, e.target.value)}
+                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-800"
+                        >
+                          {users.filter((u) => u.active !== false).map((u) => (
+                            <option key={u.id} value={u.id}>{u.fullName}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>{assignee?.fullName || task.assigneeId}</span>
+                      )}
+                      <span>• Cam kết bàn giao: <strong>{task.promisedHandoverAt || '—'}</strong></span>
+                      {task.completedAt && <span className="ml-1 text-emerald-700">• Hoàn thành: <strong>{task.completedAt}</strong></span>}
                     </div>
                   </div>
 

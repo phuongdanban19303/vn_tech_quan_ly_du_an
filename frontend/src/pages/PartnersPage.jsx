@@ -60,7 +60,7 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
     setShowModal(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     try {
@@ -76,9 +76,9 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
         note: form.note
       };
       if (editing) {
-        onEditPartner(editing.id, payload);
+        await onEditPartner(editing.id, payload);
       } else {
-        onAddPartner(payload);
+        await onAddPartner(payload);
       }
       setShowModal(false);
     } catch (err) {

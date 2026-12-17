@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Upload, FileCheck2, ArrowRightCircle, CheckCircle2, Eye } from 'lucide-react';
 import {
   formatVnDateTime,
@@ -32,6 +32,17 @@ export default function Step4ContractPanel({
     contractValue: step4.contractValue || pkg.step2?.estimatedAmount || 0,
     note: step4.note || ''
   });
+
+  useEffect(() => {
+    setForm({
+      signerId: step4.signerId || users.find((u) => u.active !== false)?.id || '',
+      counterpartyName: step4.counterpartyName || '',
+      expectedSignDate: step4.expectedSignDate || '',
+      signedAtLocal: toDatetimeLocalVn(step4.signedAt),
+      contractValue: step4.contractValue || pkg.step2?.estimatedAmount || 0,
+      note: step4.note || ''
+    });
+  }, [pkg.id, step4.signerId, step4.counterpartyName, step4.expectedSignDate, step4.signedAt, step4.contractValue, step4.note, users.length]);
 
   const handleSave = (signStatus) => {
     onUpdateStep4({
@@ -168,7 +179,7 @@ export default function Step4ContractPanel({
                 file={f}
                 scope="bid_step4"
                 entityId={pkg.id}
-                ownerAssigneeId={step4.assigneeId}
+                ownerAssigneeId={step4.signerId}
                 label={`${f.fileName} (v${f.version || 1})`}
               />
               <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>

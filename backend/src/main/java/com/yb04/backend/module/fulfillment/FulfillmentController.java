@@ -24,6 +24,16 @@ public class FulfillmentController {
         this.fulfillmentService = fulfillmentService;
     }
 
+    @GetMapping("/fulfillment/summary")
+    public Map<String, Object> getFulfillmentSummary(@PathVariable("id") String projectId) {
+        return fulfillmentService.getFulfillmentSummary(projectId);
+    }
+
+    @GetMapping("/fulfillment/workspace")
+    public Map<String, Object> getFulfillmentWorkspace(@PathVariable("id") String projectId) {
+        return fulfillmentService.getFulfillmentWorkspace(projectId);
+    }
+
     @GetMapping("/procurements")
     public List<ProcurementBatchEntity> listProcurements(@PathVariable("id") String projectId) {
         return fulfillmentService.listProcurements(projectId);

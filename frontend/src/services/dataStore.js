@@ -136,17 +136,56 @@ function normalizeState(raw) {
   };
 }
 
-export function createDataStore() {
+function createEmptyState() {
+  return {
+    meta: { projectCode: '', projectName: '' },
+    users: [],
+    partners: [],
+    products: [],
+    projects: [],
+    locations: [],
+    allocations: [],
+    steps: [],
+    bidPackages: [],
+    procurements: [],
+    deliveries: [],
+    constructions: [],
+    acceptances: []
+  };
+}
+
+function normalizeBidPackagesFromBackend(rawList) {
+  return (Array.isArray(rawList) ? rawList : []).map((pkg) => {
+    if (!pkg?.step3) return pkg;
+    const docs = Array.isArray(pkg.step3.requiredDocuments)
+      ? pkg.step3.requiredDocuments
+      : (Array.isArray(pkg.step3.documents) ? pkg.step3.documents : []);
+    return {
+      ...pkg,
+      step3: {
+        ...pkg.step3,
+        requiredDocuments: docs,
+        documents: docs
+      }
+    };
+  });
+}
+
+export function createDataStore({ empty = false } = {}) {
   let state;
-  try {
-    const saved = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null;
-    state = saved ? normalizeState(JSON.parse(saved)) : cloneSeed();
-  } catch {
-    state = cloneSeed();
+  if (empty) {
+    state = createEmptyState();
+  } else {
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null;
+      state = saved ? normalizeState(JSON.parse(saved)) : cloneSeed();
+    } catch {
+      state = cloneSeed();
+    }
   }
 
   const persist = () => {
-    if (typeof window === 'undefined') return;
+    if (empty || typeof window === 'undefined') return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -161,14 +200,17 @@ export function createDataStore() {
   };
 
   let currentUserId = null;
-  try {
-    currentUserId = typeof window !== 'undefined' ? window.localStorage.getItem(AUTH_SESSION_KEY) : null;
-  } catch {
-    currentUserId = null;
+  let authenticatedActor = null;
+  if (!empty) {
+    try {
+      currentUserId = typeof window !== 'undefined' ? window.localStorage.getItem(AUTH_SESSION_KEY) : null;
+    } catch {
+      currentUserId = null;
+    }
   }
 
   const persistSession = () => {
-    if (typeof window === 'undefined') return;
+    if (empty || typeof window === 'undefined') return;
     try {
       if (currentUserId) {
         window.localStorage.setItem(AUTH_SESSION_KEY, currentUserId);
@@ -181,6 +223,9 @@ export function createDataStore() {
   };
 
   const getActiveActor = () => {
+    if (authenticatedActor && authenticatedActor.id) {
+      return authenticatedActor;
+    }
     if (!currentUserId) return null;
     const found = (state.users || []).find((u) => u.id === currentUserId && u.active !== false);
     if (!found) return null;
@@ -202,20 +247,6 @@ export function createDataStore() {
 
     hydrateFromBackend(bootstrap, authenticatedUser = null) {
       if (bootstrap && typeof bootstrap === 'object') {
-        const normalizedBids = (Array.isArray(bootstrap.bidPackages) ? bootstrap.bidPackages : []).map((pkg) => {
-          if (!pkg?.step3) return pkg;
-          const docs = Array.isArray(pkg.step3.requiredDocuments)
-            ? pkg.step3.requiredDocuments
-            : (Array.isArray(pkg.step3.documents) ? pkg.step3.documents : []);
-          return {
-            ...pkg,
-            step3: {
-              ...pkg.step3,
-              requiredDocuments: docs,
-              documents: docs
-            }
-          };
-        });
         state = {
           meta: state.meta,
           users: Array.isArray(bootstrap.users) ? bootstrap.users : state.users,
@@ -225,7 +256,7 @@ export function createDataStore() {
           locations: Array.isArray(bootstrap.locations) ? bootstrap.locations : [],
           allocations: Array.isArray(bootstrap.allocations) ? bootstrap.allocations : [],
           steps: Array.isArray(bootstrap.steps) ? bootstrap.steps : [],
-          bidPackages: normalizedBids,
+          bidPackages: normalizeBidPackagesFromBackend(bootstrap.bidPackages),
           procurements: Array.isArray(bootstrap.procurements) ? bootstrap.procurements : [],
           deliveries: Array.isArray(bootstrap.deliveries) ? bootstrap.deliveries : [],
           constructions: Array.isArray(bootstrap.constructions) ? bootstrap.constructions : [],
@@ -233,9 +264,95 @@ export function createDataStore() {
         };
       }
       if (authenticatedUser && authenticatedUser.id) {
+        authenticatedActor = { ...authenticatedUser };
         currentUserId = authenticatedUser.id;
         persistSession();
       }
+      return state;
+    },
+
+    setAuthenticatedUser(user) {
+      if (user && user.id) {
+        authenticatedActor = { ...user };
+        currentUserId = user.id;
+      } else {
+        authenticatedActor = null;
+        currentUserId = null;
+      }
+      persistSession();
+    },
+
+    mergeSlice(partial = {}) {
+      if (!partial || typeof partial !== 'object') return state;
+      const next = { ...state };
+      if (Array.isArray(partial.users)) next.users = partial.users;
+      if (Array.isArray(partial.partners)) next.partners = partial.partners;
+      if (Array.isArray(partial.products)) next.products = partial.products;
+      if (Array.isArray(partial.projects)) next.projects = partial.projects;
+      if (Array.isArray(partial.bidPackages)) {
+        next.bidPackages = normalizeBidPackagesFromBackend(partial.bidPackages);
+      }
+      if (partial.projectId) {
+        const pid = partial.projectId;
+        if (Array.isArray(partial.locations)) {
+          next.locations = [
+            ...(state.locations || []).filter((l) => l.projectId !== pid),
+            ...partial.locations
+          ];
+        }
+        if (Array.isArray(partial.allocations)) {
+          next.allocations = [
+            ...(state.allocations || []).filter((a) => a.projectId !== pid),
+            ...partial.allocations
+          ];
+        }
+        if (Array.isArray(partial.procurements)) {
+          next.procurements = [
+            ...(state.procurements || []).filter((p) => p.projectId !== pid),
+            ...partial.procurements
+          ];
+        }
+        if (Array.isArray(partial.deliveries)) {
+          next.deliveries = [
+            ...(state.deliveries || []).filter((d) => d.projectId !== pid),
+            ...partial.deliveries
+          ];
+        }
+        if (Array.isArray(partial.constructions)) {
+          next.constructions = [
+            ...(state.constructions || []).filter((c) => c.projectId !== pid),
+            ...partial.constructions
+          ];
+        }
+        if (partial.acceptance) {
+          next.acceptances = [
+            ...(state.acceptances || []).filter((a) => a.projectId !== pid),
+            partial.acceptance
+          ];
+        }
+      } else {
+        if (Array.isArray(partial.locations)) next.locations = partial.locations;
+        if (Array.isArray(partial.allocations)) next.allocations = partial.allocations;
+        if (Array.isArray(partial.procurements)) next.procurements = partial.procurements;
+        if (Array.isArray(partial.deliveries)) next.deliveries = partial.deliveries;
+        if (Array.isArray(partial.constructions)) next.constructions = partial.constructions;
+        if (Array.isArray(partial.acceptances)) next.acceptances = partial.acceptances;
+      }
+      state = next;
+      return state;
+    },
+
+    upsertEntity(collection, rawItem) {
+      if (!rawItem || typeof rawItem !== 'object' || !rawItem.id) return state;
+      const item = collection === 'bidPackages'
+        ? normalizeBidPackagesFromBackend([rawItem])[0]
+        : rawItem;
+      const list = Array.isArray(state[collection]) ? state[collection] : [];
+      const exists = list.some((x) => x.id === item.id);
+      const nextList = exists
+        ? list.map((x) => (x.id === item.id ? item : x))
+        : [...list, item];
+      state = { ...state, [collection]: nextList };
       return state;
     },
 
@@ -263,7 +380,11 @@ export function createDataStore() {
     },
 
     logout() {
+      authenticatedActor = null;
       currentUserId = null;
+      if (empty) {
+        state = createEmptyState();
+      }
       persistSession();
     },
 

@@ -131,6 +131,18 @@ public class WorkspaceService {
         return data;
     }
 
+    public Map<String, Object> getUsersWorkspace() {
+        authService.assertLeader();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("users", userRepository.findAll().stream().map(authService::toUserDto).toList());
+        data.put("projects", projectRepository.findAll());
+        data.put("procurements", procurementRepository.findAll());
+        data.put("deliveries", deliveryRepository.findAll());
+        data.put("constructions", constructionRepository.findAll());
+        data.put("acceptances", acceptanceRepository.findAll());
+        return data;
+    }
+
     @Transactional
     public Map<String, Object> resetAndReseed() {
         authService.assertLeader();

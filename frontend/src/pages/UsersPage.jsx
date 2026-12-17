@@ -24,11 +24,11 @@ export default function UsersPage({
   const [errorMsg, setErrorMsg] = useState('');
   const [form, setForm] = useState({ fullName: '', phone: '', email: '', department: '' });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     try {
-      onAddUser(form);
+      await onAddUser(form);
       setShowModal(false);
       setForm({ fullName: '', phone: '', email: '', department: '' });
     } catch (err) {

@@ -233,6 +233,7 @@ public class BiddingService {
         if (body.containsKey("dueDate")) {
             step1.put("dueDate", ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành B1"));
         }
+        ValidationUtils.validateDateRange(asString(step1.get("startDate")), asString(step1.get("dueDate")), "Ngày bắt đầu B1", "Hạn hoàn thành B1");
         if (body.containsKey("executedAt")) {
             step1.put("executedAt", ValidationUtils.optionalIsoOrDate(asString(body.get("executedAt")), "Thời gian thực hiện B1"));
         }
@@ -289,6 +290,13 @@ public class BiddingService {
             }
             step2.put("assigneeId", nextAssignee);
         }
+        if (body.containsKey("startDate")) {
+            step2.put("startDate", ValidationUtils.optionalIsoOrDate(asString(body.get("startDate")), "Ngày bắt đầu B2"));
+        }
+        if (body.containsKey("dueDate")) {
+            step2.put("dueDate", ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành B2"));
+        }
+        ValidationUtils.validateDateRange(asString(step2.get("startDate")), asString(step2.get("dueDate")), "Ngày bắt đầu B2", "Hạn hoàn thành B2");
         if (body.containsKey("estimatedAmount")) {
             step2.put("estimatedAmount", ValidationUtils.requireNonNegative(asDouble(body.get("estimatedAmount")), "Giá trị dự toán"));
         }
@@ -363,9 +371,19 @@ public class BiddingService {
             step3.put("submissionDeadline", newDeadline);
         }
 
-        // Compute default targetDueAt (< submissionDeadline) for docs without targetDueAt, and validate existing targetDueAt
+        // Auto-compute submissionDeadline (17:00+07:00) if biddingStartAt + biddingDurationDays provided without explicit deadline
         String deadlineIso = asString(step3.get("submissionDeadline"));
         String startIso = asString(step3.get("biddingStartAt"));
+        Integer durationDays = asInt(step3.get("biddingDurationDays"));
+        if ((deadlineIso == null || deadlineIso.isBlank()) && startIso != null && !startIso.isBlank() && durationDays != null && durationDays >= 1) {
+            Instant startInst = ValidationUtils.parseIsoOrDate(startIso, "Thời điểm bắt đầu đấu thầu");
+            OffsetDateTime vnTarget = startInst.atOffset(ValidationUtils.VN_ZONE_OFFSET).plusDays(durationDays);
+            deadlineIso = String.format("%04d-%02d-%02dT17:00:00+07:00",
+                    vnTarget.getYear(), vnTarget.getMonthValue(), vnTarget.getDayOfMonth());
+            step3.put("submissionDeadline", deadlineIso);
+        }
+
+        // Compute default targetDueAt (< submissionDeadline) for docs without targetDueAt, and validate existing targetDueAt
         if (deadlineIso != null && !deadlineIso.isBlank()) {
             Instant deadline = ValidationUtils.parseIsoOrDate(deadlineIso, "Hạn nộp thầu");
             Instant defaultDue = deadline.minus(48, ChronoUnit.HOURS);
@@ -465,7 +483,17 @@ public class BiddingService {
                     ? null
                     : usersService.assertActiveUser(rawOwner, "Người phụ trách hồ sơ").getId());
         }
-        if (body.containsKey("targetDueAt")) {
+        if (body.containsKey("targetDurationDays") && body.get("targetDurationDays") != null) {
+            Integer docDays = asInt(body.get("targetDurationDays"));
+            String resolvedDue = computeDocTargetDueFromDays(
+                    docDays,
+                    asString(step3.get("biddingStartAt")),
+                    asString(step3.get("submissionDeadline")),
+                    asInt(step3.get("biddingDurationDays"))
+            );
+            doc.put("targetDurationDays", docDays);
+            doc.put("targetDueAt", resolvedDue);
+        } else if (body.containsKey("targetDueAt")) {
             String nextDue = ValidationUtils.optionalIsoOrDate(asString(body.get("targetDueAt")), "Hạn nội bộ hồ sơ");
             validateDocDeadlineBeforeSubmission(nextDue, asString(step3.get("submissionDeadline")));
             doc.put("targetDueAt", nextDue);
@@ -740,6 +768,37 @@ public class BiddingService {
                     "Hồ sơ \"" + doc.get("name") + "\" đã được duyệt và khóa chỉnh sửa. Muốn sửa phải báo Leader mở khóa."
             );
         }
+    }
+
+    private String computeDocTargetDueFromDays(
+            Integer targetDurationDays,
+            String biddingStartAt,
+            String submissionDeadline,
+            Integer biddingDurationDays
+    ) {
+        if (targetDurationDays == null || targetDurationDays < 1) {
+            throw DomainException.badRequest(ErrorCode.INVALID_DOC_DEADLINE, "Số ngày hoàn thành nội bộ phải là số nguyên >= 1.");
+        }
+        if (biddingDurationDays != null && biddingDurationDays >= 2 && targetDurationDays >= biddingDurationDays) {
+            throw DomainException.badRequest(
+                    ErrorCode.INVALID_DOC_DEADLINE,
+                    "Số ngày hoàn thành nội bộ (" + targetDurationDays + ") phải ngắn hơn hạn gói thầu (" + biddingDurationDays + " ngày)."
+            );
+        }
+        if (biddingStartAt == null || biddingStartAt.isBlank() || submissionDeadline == null || submissionDeadline.isBlank()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_DOC_DEADLINE, "Cần thiết lập thời điểm bắt đầu và hạn nộp thầu trước khi gán số ngày nội bộ.");
+        }
+        Instant start = ValidationUtils.parseIsoOrDate(biddingStartAt, "Thời điểm bắt đầu đấu thầu");
+        Instant deadline = ValidationUtils.parseIsoOrDate(submissionDeadline, "Hạn nộp thầu");
+        Instant candidate = start.plus(targetDurationDays, ChronoUnit.DAYS);
+        Instant latestAllowed = deadline.minus(1, ChronoUnit.HOURS);
+        if (candidate.isAfter(latestAllowed)) {
+            candidate = latestAllowed;
+        }
+        if (!candidate.isAfter(start) || !candidate.isBefore(deadline)) {
+            throw DomainException.badRequest(ErrorCode.INVALID_DOC_DEADLINE, "Thời hạn nội bộ phải nằm giữa thời điểm bắt đầu và ngắn hơn hạn nộp thầu.");
+        }
+        return candidate.atOffset(ValidationUtils.VN_ZONE_OFFSET).toString();
     }
 
     private void validateDocDeadlineBeforeSubmission(String docDueIso, String submissionDeadlineIso) {

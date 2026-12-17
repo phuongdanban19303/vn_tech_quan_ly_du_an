@@ -45,8 +45,64 @@ export const backendAdapter = {
     return apiRequest('/api/workspace/bootstrap');
   },
 
+  // Per-Page REST API GET Endpoints (SPEC-012)
+  fetchUsers() {
+    return apiRequest('/api/users');
+  },
+  fetchUsersWorkspace() {
+    return apiRequest('/api/users/workspace');
+  },
+  fetchFulfillmentWorkspace(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/fulfillment/workspace`);
+  },
+  fetchPartners(type = '') {
+    const qs = type ? `?type=${encodeURIComponent(type)}` : '';
+    return apiRequest(`/api/partners${qs}`);
+  },
+  fetchProducts(category = '') {
+    const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+    return apiRequest(`/api/products${qs}`);
+  },
+  fetchProjects() {
+    return apiRequest('/api/projects');
+  },
+  fetchLocations(projectId = '') {
+    const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return apiRequest(`/api/locations${qs}`);
+  },
+  fetchAllocations(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/allocations`);
+  },
+  fetchBidPackages() {
+    return apiRequest('/api/bid-packages');
+  },
+  fetchProcurements(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/procurements`);
+  },
+  fetchDeliveries(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/deliveries`);
+  },
+  fetchConstructions(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/constructions`);
+  },
+  fetchAcceptance(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/acceptance`);
+  },
+
   resetSeed() {
     return apiRequest('/api/admin/reset-seed', { method: 'POST' });
+  },
+
+  // Reports & Analytics (100% Server-Side)
+  fetchProjectOverviewReport(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/overview-report`);
+  },
+  fetchPortfolioReport({ period = 'all', status = 'all' } = {}) {
+    const params = new URLSearchParams({ period, status });
+    return apiRequest(`/api/reports/portfolio?${params.toString()}`);
+  },
+  fetchFulfillmentSummary(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/fulfillment/summary`);
   },
 
   // Projects

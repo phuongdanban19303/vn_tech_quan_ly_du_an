@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ShieldCheck,
   Lock,
@@ -24,14 +24,22 @@ function getInitials(fullName = '') {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMode = 'offline' }) {
-  const [identifier, setIdentifier] = useState('minh.nv@vntech.vn');
+export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMode = 'live' }) {
+  const activeUsers = (users || []).filter((u) => u && u.active !== false);
+  const [identifier, setIdentifier] = useState(() => activeUsers[0]?.email || 'admin@yb04.vn');
   const [password, setPassword] = useState('123456');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const activeUsers = (users || []).filter((u) => u && u.active !== false);
+  useEffect(() => {
+    if (activeUsers.length > 0) {
+      const firstEmail = activeUsers[0].email || activeUsers[0].username || 'admin@yb04.vn';
+      setIdentifier((prev) => (
+        !prev || prev === 'admin@yb04.vn' || prev === 'minh.nv@vntech.vn' ? firstEmail : prev
+      ));
+    }
+  }, [activeUsers.length]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -136,17 +144,10 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
         <div className="relative z-10 mt-8 pt-6 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
           <span>Project Workspace · YB04</span>
           <span className="inline-flex items-center gap-1.5">
-            {backendMode === 'live' ? (
-              <>
-                <Database className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-emerald-300 font-semibold">Backend Live · PostgreSQL + JWT</span>
-              </>
-            ) : (
-              <>
-                <WifiOff className="w-3.5 h-3.5 text-slate-400" />
-                <span>Chế độ Offline mẫu</span>
-              </>
-            )}
+            <Database className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="text-emerald-300 font-semibold">
+              {backendMode === 'live' ? 'Backend Live · PostgreSQL + JWT' : 'Xác thực RBAC'}
+            </span>
           </span>
         </div>
       </div>

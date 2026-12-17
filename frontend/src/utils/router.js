@@ -1,0 +1,124 @@
+/**
+ * Lightweight zero-dependency SPA History Router (HTML5 History API).
+ * Supports clean URLs:
+ *  - /login
+ *  - /portfolio
+ *  - /bidding
+ *  - /projects/:projectId/dashboard
+ *  - /projects/:projectId/fulfillment
+ *  - /projects/:projectId/allocations
+ *  - /projects/:projectId/locations
+ *  - /partners
+ *  - /users
+ */
+
+export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'fulfillment', 'allocations', 'locations']);
+export const LEADER_ONLY_TABS = new Set(['portfolio', 'partners', 'users']);
+export const GLOBAL_TABS = new Set(['portfolio', 'bidding', 'partners', 'users']);
+
+function safeDecode(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * Parse a browser pathname into { tab, projectId }.
+ * @param {string | null | undefined} rawPath
+ * @returns {{ tab: string, projectId: string }}
+ */
+export function parseRoute(rawPath) {
+  if (!rawPath || typeof rawPath !== 'string') {
+    return { tab: 'dashboard', projectId: '' };
+  }
+  const clean = rawPath.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
+  if (clean === '/' || clean === '/dashboard') {
+    return { tab: 'dashboard', projectId: '' };
+  }
+  if (clean === '/login') {
+    return { tab: 'login', projectId: '' };
+  }
+
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length === 1 && GLOBAL_TABS.has(parts[0])) {
+    return { tab: parts[0], projectId: '' };
+  }
+  if (parts.length === 1 && PROJECT_SCOPED_TABS.has(parts[0])) {
+    return { tab: parts[0], projectId: '' };
+  }
+  if (parts[0] === 'projects' && parts.length >= 2) {
+    const projectId = safeDecode(parts[1]);
+    const subTab = parts[2] || 'dashboard';
+    if (PROJECT_SCOPED_TABS.has(subTab)) {
+      return { tab: subTab, projectId };
+    }
+    return { tab: 'dashboard', projectId };
+  }
+
+  return { tab: 'dashboard', projectId: '' };
+}
+
+/**
+ * Build a clean URL path from { tab, projectId }.
+ * @param {{ tab: string, projectId?: string }} params
+ * @returns {string}
+ */
+export function buildRoutePath({ tab, projectId = '' }) {
+  if (tab === 'login') {
+    return '/login';
+  }
+  if (GLOBAL_TABS.has(tab)) {
+    return `/${tab}`;
+  }
+  const safeTab = PROJECT_SCOPED_TABS.has(tab) ? tab : 'dashboard';
+  if (projectId && String(projectId).trim()) {
+    return `/projects/${encodeURIComponent(String(projectId).trim())}/${safeTab}`;
+  }
+  return `/${safeTab}`;
+}
+
+/**
+ * Enforce role guard on a parsed route.
+ * @param {{ tab: string, projectId: string }} route
+ * @param {boolean} isLeader
+ * @param {string} fallbackProjectId
+ * @returns {{ tab: string, projectId: string }}
+ */
+export function resolveAuthorizedRoute(route, isLeader, fallbackProjectId = '') {
+  const tab = route?.tab || 'dashboard';
+  const projectId = route?.projectId || fallbackProjectId || '';
+
+  if (!isLeader && LEADER_ONLY_TABS.has(tab)) {
+    return fallbackProjectId
+      ? { tab: 'dashboard', projectId: fallbackProjectId }
+      : { tab: 'bidding', projectId: '' };
+  }
+
+  if (PROJECT_SCOPED_TABS.has(tab)) {
+    return { tab, projectId };
+  }
+
+  return { tab: GLOBAL_TABS.has(tab) ? tab : 'dashboard', projectId: '' };
+}
+
+/**
+ * Push or replace browser URL without full page reload.
+ * @param {string} path
+ * @param {{ replace?: boolean }} options
+ */
+export function navigateTo(path, { replace = false } = {}) {
+  if (typeof window === 'undefined' || !window.history) return;
+  const current = window.location.pathname || '/';
+  if (current === path) return;
+  try {
+    if (replace) {
+      window.history.replaceState({}, '', path);
+    } else {
+      window.history.pushState({}, '', path);
+    }
+  } catch {
+    // Ignore history API errors in restricted test environments
+  }
+}

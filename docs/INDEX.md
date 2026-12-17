@@ -26,6 +26,8 @@ last_updated: 2026-12-16
 | SPEC-008 | Đăng nhập & Phân quyền 2 Vai trò (Leader Dự án & Nhân viên) | [SPEC-008](specs/SPEC-008-dang-nhap-va-phan-quyen.md) | [PLAN-008](plans/PLAN-008-dang-nhap-va-phan-quyen.md) | done | 2026-12-16 |
 | SPEC-009 | Luồng Kế thừa Hàng hóa 1 Lần (Bảng kê → B1 Tập kết → B2 Phân phát) | [SPEC-009](specs/SPEC-009-luong-ke-thua-bang-ke-tap-ket-phan-phat.md) | [PLAN-009](plans/PLAN-009-luong-ke-thua-bang-ke-tap-ket-phan-phat.md) | done | 2026-12-16 |
 | SPEC-010 | Hoàn thiện Backend Java 21 (ApiResponse, JWT, RBAC, File thật) & Kết nối Frontend | [SPEC-010](specs/SPEC-010-hoan-thien-backend-jwt-api-response-va-ket-noi-frontend.md) | [PLAN-010](plans/PLAN-010-hoan-thien-backend-jwt-api-response-va-ket-noi-frontend.md) | done | 2026-12-16 |
+| SPEC-011 | Chuyển 100% Nghiệp vụ sang Backend Java 21, Bỏ Mock-up Frontend & Chuẩn hóa SQL PostgreSQL | [SPEC-011](specs/SPEC-011-backend-100-phan-tram-bo-mockup-va-chuan-hoa-sql.md) | [PLAN-011](plans/PLAN-011-backend-100-phan-tram-bo-mockup-va-chuan-hoa-sql.md) | done | 2026-12-17 |
+| SPEC-012 | URL Router Chuẩn SPA, Gọi REST API Theo Từng Màn Hình & Cấu hình Deploy | [SPEC-012](specs/SPEC-012-url-router-chuan-api-theo-tung-man-hinh-va-cau-hinh-deploy.md) | [PLAN-012](plans/PLAN-012-url-router-chuan-api-theo-tung-man-hinh-va-cau-hinh-deploy.md) | done | 2026-12-17 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

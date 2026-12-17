@@ -3,7 +3,9 @@ package com.yb04.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +13,16 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "delivery_batches")
+@Table(
+        name = "delivery_batches",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_delivery_batches_project_code", columnNames = {"project_id", "code"})
+        },
+        indexes = {
+                @Index(name = "idx_delivery_batches_project_status", columnList = "project_id, status"),
+                @Index(name = "idx_delivery_batches_procurement_id", columnList = "procurement_batch_id")
+        }
+)
 public class DeliveryBatchEntity {
     @Id
     @Column(length = 64)

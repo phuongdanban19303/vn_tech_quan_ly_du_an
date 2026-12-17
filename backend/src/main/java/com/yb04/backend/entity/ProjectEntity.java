@@ -3,14 +3,25 @@ package com.yb04.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.util.ArrayList;
 import java.util.List;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "projects")
+@Table(
+        name = "projects",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_projects_source_bid", columnNames = {"source_bid_package_id"})
+        },
+        indexes = {
+                @Index(name = "idx_projects_status", columnList = "status"),
+                @Index(name = "idx_projects_leader_id", columnList = "leader_id")
+        }
+)
 public class ProjectEntity {
     @Id
     @Column(length = 64)

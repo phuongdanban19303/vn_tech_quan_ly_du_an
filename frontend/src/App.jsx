@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ServerCrash, RefreshCw } from 'lucide-react';
 import { createDataStore } from './services/dataStore.js';
 import {
   clearJwtToken,
@@ -7,6 +8,12 @@ import {
   setUnauthorizedHandler
 } from './services/apiClient.js';
 import { backendAdapter } from './services/backendAdapter.js';
+import {
+  buildRoutePath,
+  navigateTo,
+  parseRoute,
+  resolveAuthorizedRoute
+} from './utils/router.js';
 import {
   getAccessibleBidPackages,
   getAccessibleProjects,
@@ -54,8 +61,9 @@ function writeStoredValue(key, value) {
 }
 
 export default function App() {
-  const store = useMemo(() => createDataStore(), []);
-  const [, setVersion] = useState(0);
+  const isTestEnv = Boolean(import.meta.env?.MODE === 'test' || import.meta.env?.VITEST);
+  const store = useMemo(() => createDataStore({ empty: !isTestEnv }), [isTestEnv]);
+  const [dataVersion, setVersion] = useState(0);
   const refresh = () => setVersion((v) => v + 1);
 
   const state = store.getState();
@@ -64,7 +72,15 @@ export default function App() {
   const accessibleProjects = currentUser ? getAccessibleProjects(currentUser, state) : [];
   const accessibleBidPackages = currentUser ? getAccessibleBidPackages(currentUser, state) : [];
 
+  const initialRoute = useMemo(() => {
+    if (isTestEnv || typeof window === 'undefined') {
+      return { tab: 'dashboard', projectId: '' };
+    }
+    return parseRoute(window.location.pathname);
+  }, [isTestEnv]);
+
   const [activeProjectId, setActiveProjectId] = useState(() => {
+    if (initialRoute.projectId) return initialRoute.projectId;
     const saved = readStoredValue(ACTIVE_PROJECT_STORAGE_KEY, '');
     if (saved && accessibleProjects.some((p) => p.id === saved)) {
       return saved;
@@ -72,6 +88,9 @@ export default function App() {
     return accessibleProjects[0]?.id || state.projects[0]?.id || '';
   });
   const [activeTab, setActiveTab] = useState(() => {
+    if (!isTestEnv && initialRoute.tab && initialRoute.tab !== 'login') {
+      return VALID_TABS.has(initialRoute.tab) ? initialRoute.tab : 'dashboard';
+    }
     const saved = readStoredValue(ACTIVE_TAB_STORAGE_KEY, 'dashboard');
     return VALID_TABS.has(saved) ? saved : 'dashboard';
   });
@@ -81,8 +100,10 @@ export default function App() {
   const [viewingFile, setViewingFile] = useState(null);
   const [showNewProject, setShowNewProject] = useState(false);
   const [allowManualProject, setAllowManualProject] = useState(false);
-  const [backendMode, setBackendMode] = useState('offline');
+  const [backendMode, setBackendMode] = useState(isTestEnv ? 'offline' : 'checking');
   const [demoAccounts, setDemoAccounts] = useState([]);
+  const [serverOverviewReport, setServerOverviewReport] = useState(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
   const [newProjectForm, setNewProjectForm] = useState({
     sourceBidPackageId: '',
     code: '',
@@ -93,75 +114,121 @@ export default function App() {
     description: ''
   });
 
-  const syncFromBackend = async (authenticatedUser = null) => {
-    const bootstrap = await backendAdapter.fetchWorkspaceBootstrap();
-    const nextState = store.hydrateFromBackend(bootstrap, authenticatedUser);
+  const loadCoreShell = useCallback(async (authenticatedUser = null) => {
+    if (authenticatedUser) {
+      store.setAuthenticatedUser(authenticatedUser);
+    }
+    const [projects, users] = await Promise.all([
+      backendAdapter.fetchProjects(),
+      backendAdapter.fetchUsers()
+    ]);
+    const nextState = store.mergeSlice({ projects, users });
     refresh();
     return nextState;
-  };
+  }, [store]);
 
-  useEffect(() => {
-    writeStoredValue(ACTIVE_TAB_STORAGE_KEY, activeTab);
-  }, [activeTab]);
+  const inFlightRouteRef = useRef(new Map());
 
-  useEffect(() => {
-    writeStoredValue(ACTIVE_PROJECT_STORAGE_KEY, activeProjectId);
-  }, [activeProjectId]);
-
-  useEffect(() => {
-    const isTestEnv = Boolean(import.meta.env?.MODE === 'test' || import.meta.env?.VITEST);
-    if (isTestEnv) {
-      setBackendLiveMode(false);
-      return;
+  const loadRouteData = useCallback(async (tab, projectId) => {
+    const routeKey = `${tab}:${projectId || ''}`;
+    if (inFlightRouteRef.current.has(routeKey)) {
+      return inFlightRouteRef.current.get(routeKey);
     }
 
-    let active = true;
-    (async () => {
-      const alive = await backendAdapter.checkHealth();
-      if (!active) return;
-      if (!alive) {
-        setBackendLiveMode(false);
-        setBackendMode('offline');
-        return;
-      }
-
-      setBackendLiveMode(true);
-      setBackendMode('live');
-      try {
-        const accounts = await backendAdapter.fetchDemoAccounts();
-        if (active && Array.isArray(accounts)) {
-          setDemoAccounts(accounts);
-        }
-      } catch {
-        // Ignore demo accounts fetch error
-      }
-
-      const savedToken = getJwtToken();
-      if (!savedToken) {
-        store.logout();
+    const task = (async () => {
+      if (tab === 'bidding') {
+        const bidPackages = await backendAdapter.fetchBidPackages();
+        store.mergeSlice({ bidPackages });
         refresh();
         return;
       }
-
-      try {
-        const me = await backendAdapter.fetchMe();
-        const nextState = await syncFromBackend(me);
-        if (!active) return;
-        const nextProjects = getAccessibleProjects(me, nextState);
-        setActiveProjectId((prev) => (
-          nextProjects.some((p) => p.id === prev) ? prev : (nextProjects[0]?.id || '')
-        ));
-      } catch {
-        clearJwtToken();
-        store.logout();
-        if (active) refresh();
+      if (tab === 'partners') {
+        const partners = await backendAdapter.fetchPartners();
+        store.mergeSlice({ partners });
+        refresh();
+        return;
+      }
+      if (tab === 'users') {
+        const workspace = await backendAdapter.fetchUsersWorkspace();
+        store.mergeSlice({
+          users: workspace.users,
+          projects: workspace.projects,
+          procurements: workspace.procurements,
+          deliveries: workspace.deliveries,
+          constructions: workspace.constructions,
+          acceptances: workspace.acceptances
+        });
+        refresh();
+        return;
+      }
+      if (tab === 'portfolio') {
+        return;
+      }
+      if (!projectId) {
+        return;
+      }
+      if (tab === 'dashboard') {
+        const [locations, allocations, procurements] = await Promise.all([
+          backendAdapter.fetchLocations(projectId),
+          backendAdapter.fetchAllocations(projectId),
+          backendAdapter.fetchProcurements(projectId)
+        ]);
+        store.mergeSlice({ projectId, locations, allocations, procurements });
+        refresh();
+        return;
+      }
+      if (tab === 'fulfillment') {
+        const workspace = await backendAdapter.fetchFulfillmentWorkspace(projectId);
+        store.mergeSlice({
+          projectId,
+          procurements: workspace.procurements,
+          deliveries: workspace.deliveries,
+          constructions: workspace.constructions,
+          acceptance: workspace.acceptance,
+          allocations: workspace.allocations,
+          locations: workspace.locations,
+          partners: workspace.partners,
+          products: workspace.products
+        });
+        refresh();
+        return;
+      }
+      if (tab === 'allocations') {
+        const [allocations, products, locations, deliveries] = await Promise.all([
+          backendAdapter.fetchAllocations(projectId),
+          backendAdapter.fetchProducts(),
+          backendAdapter.fetchLocations(projectId),
+          backendAdapter.fetchDeliveries(projectId)
+        ]);
+        store.mergeSlice({ projectId, allocations, products, locations, deliveries });
+        refresh();
+        return;
+      }
+      if (tab === 'locations') {
+        const [locations, allocations, products, deliveries, constructions] = await Promise.all([
+          backendAdapter.fetchLocations(projectId),
+          backendAdapter.fetchAllocations(projectId),
+          backendAdapter.fetchProducts(),
+          backendAdapter.fetchDeliveries(projectId),
+          backendAdapter.fetchConstructions(projectId)
+        ]);
+        store.mergeSlice({ projectId, locations, allocations, products, deliveries, constructions });
+        refresh();
       }
     })();
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    inFlightRouteRef.current.set(routeKey, task);
+    try {
+      return await task;
+    } finally {
+      inFlightRouteRef.current.delete(routeKey);
+    }
+  }, [store]);
+
+  const syncFromBackend = useCallback(async (authenticatedUser = null) => {
+    const nextState = await loadCoreShell(authenticatedUser);
+    return nextState;
+  }, [loadCoreShell]);
 
   useEffect(() => {
     writeStoredValue(ACTIVE_TAB_STORAGE_KEY, activeTab);
@@ -170,6 +237,74 @@ export default function App() {
   useEffect(() => {
     writeStoredValue(ACTIVE_PROJECT_STORAGE_KEY, activeProjectId);
   }, [activeProjectId]);
+
+  useEffect(() => {
+    if (isTestEnv || typeof window === 'undefined') return undefined;
+    const handlePopState = () => {
+      const parsed = parseRoute(window.location.pathname);
+      if (parsed.tab === 'login') return;
+      if (VALID_TABS.has(parsed.tab)) {
+        setActiveTab(parsed.tab);
+      }
+      if (parsed.projectId) {
+        setActiveProjectId(parsed.projectId);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isTestEnv]);
+
+  const connectToBackend = useCallback(async () => {
+    if (isTestEnv) {
+      setBackendLiveMode(false);
+      setBackendMode('offline');
+      return;
+    }
+    setBackendMode('checking');
+    const alive = await backendAdapter.checkHealth();
+    if (!alive) {
+      setBackendLiveMode(false);
+      setBackendMode('unavailable');
+      return;
+    }
+
+    setBackendLiveMode(true);
+    setBackendMode('live');
+    try {
+      const accounts = await backendAdapter.fetchDemoAccounts();
+      if (Array.isArray(accounts)) {
+        setDemoAccounts(accounts);
+      }
+    } catch {
+      setDemoAccounts([]);
+    }
+
+    const savedToken = getJwtToken();
+    if (!savedToken) {
+      store.logout();
+      navigateTo('/login', { replace: true });
+      refresh();
+      return;
+    }
+
+    try {
+      const me = await backendAdapter.fetchMe();
+      const nextState = await loadCoreShell(me);
+      const nextProjects = getAccessibleProjects(me, nextState);
+      setActiveProjectId((prev) => (
+        nextProjects.some((p) => p.id === prev) ? prev : (nextProjects[0]?.id || '')
+      ));
+    } catch {
+      clearJwtToken();
+      store.logout();
+      navigateTo('/login', { replace: true });
+      refresh();
+    }
+  }, [isTestEnv, store, loadCoreShell]);
+
+  useEffect(() => {
+    connectToBackend();
+  }, [connectToBackend]);
 
   useEffect(() => {
     setUnauthorizedHandler((msg) => {
@@ -231,8 +366,23 @@ export default function App() {
     }));
   };
 
-  const handleOpenNewProjectModal = () => {
-    const firstBid = signedAvailableBids[0] || null;
+  const handleOpenNewProjectModal = async () => {
+    let availableBids = signedAvailableBids;
+    if (backendMode === 'live') {
+      try {
+        const latestBids = await backendAdapter.fetchBidPackages();
+        const nextState = store.mergeSlice({ bidPackages: latestBids });
+        refresh();
+        availableBids = (nextState.bidPackages || []).filter(
+          (pkg) =>
+            (pkg.overallStatus === 'won_contract_signed' || pkg.step4?.signStatus === 'da_ky') &&
+            !pkg.linkedProjectId
+        );
+      } catch {
+        // Keep current list on transient error
+      }
+    }
+    const firstBid = availableBids[0] || null;
     setAllowManualProject(!firstBid);
     if (firstBid) {
       const contractInfo = [
@@ -273,27 +423,118 @@ export default function App() {
   const projectProcurements = (state.procurements || []).filter((p) => p.projectId === activeProject?.id);
   const projectDeliveries = (state.deliveries || []).filter((d) => d.projectId === activeProject?.id);
   const projectConstructions = (state.constructions || []).filter((c) => c.projectId === activeProject?.id);
-  const projectAcceptance = activeProject ? store.getOrInitAcceptance(activeProject.id) : null;
-  const projectOverviewReport = activeProject
-    ? store.getProjectOverviewReport(activeProject.id, { now: '2026-12-16T10:00:00+07:00' })
+  const projectAcceptance = activeProject
+    ? (backendMode === 'live'
+      ? (state.acceptances || []).find((a) => a.projectId === activeProject.id) || null
+      : store.getOrInitAcceptance(activeProject.id))
     : null;
+
+  const currentUserId = currentUser?.id || '';
+
+  // Sync URL with current authenticated route (HTML5 History API)
+  useEffect(() => {
+    if (isTestEnv || backendMode !== 'live') return;
+    if (!currentUserId) {
+      navigateTo('/login', { replace: true });
+      return;
+    }
+    const resolved = resolveAuthorizedRoute(
+      { tab: activeTab, projectId: activeProject?.id || '' },
+      leaderMode,
+      accessibleProjects[0]?.id || ''
+    );
+    const targetPath = buildRoutePath(resolved);
+    navigateTo(targetPath, { replace: false });
+  }, [isTestEnv, backendMode, currentUserId, activeTab, activeProject?.id, leaderMode, accessibleProjects.length]);
+
+  // Fetch per-route REST APIs whenever user navigates to a tab or switches project
+  useEffect(() => {
+    if (backendMode !== 'live' || !currentUserId) return;
+    loadRouteData(effectiveTab, activeProject?.id || '').catch(() => {});
+  }, [backendMode, currentUserId, effectiveTab, activeProject?.id, loadRouteData]);
+
+  useEffect(() => {
+    if (backendMode !== 'live' || !currentUserId || !activeProject?.id) {
+      setServerOverviewReport(null);
+      return;
+    }
+    if (effectiveTab !== 'dashboard') {
+      return;
+    }
+    let active = true;
+    const loadOverview = () => {
+      setOverviewLoading(true);
+      backendAdapter
+        .fetchProjectOverviewReport(activeProject.id)
+        .then((data) => {
+          if (active) {
+            setServerOverviewReport(data);
+            setOverviewLoading(false);
+          }
+        })
+        .catch(() => {
+          if (active) setOverviewLoading(false);
+        });
+    };
+
+    loadOverview();
+    const timer = setInterval(loadOverview, 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [backendMode, currentUserId, activeProject?.id, effectiveTab, dataVersion]);
+
+  const handleGetPortfolioReport = useCallback(
+    (filters) => (
+      backendMode === 'live'
+        ? backendAdapter.fetchPortfolioReport(filters)
+        : store.getPortfolioReport(filters)
+    ),
+    [backendMode, store]
+  );
+
+  const projectOverviewReport = backendMode === 'live'
+    ? serverOverviewReport
+    : (activeProject ? store.getProjectOverviewReport(activeProject.id, { now: '2026-12-16T10:00:00+07:00' }) : null);
 
   const notify = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
   };
 
-  const runAction = (fn, successMsg, fallbackErr = 'Thao tác không hợp lệ.') => {
+  const applyResolvedSync = async (resolved, syncMode = 'route') => {
+    if (backendMode !== 'live') {
+      refresh();
+      return;
+    }
+    if (typeof syncMode === 'string' && syncMode.startsWith('upsert:')) {
+      const collection = syncMode.slice('upsert:'.length);
+      if (Array.isArray(resolved)) {
+        for (const item of resolved) {
+          store.upsertEntity(collection, item);
+        }
+        refresh();
+        return;
+      }
+      if (resolved && typeof resolved === 'object' && resolved.id) {
+        store.upsertEntity(collection, resolved);
+        refresh();
+        return;
+      }
+    }
+    await loadRouteData(effectiveTab, activeProject?.id || '');
+  };
+
+  const runAction = (fn, successMsg, options = {}) => {
+    const fallbackErr = typeof options === 'string' ? options : (options.fallbackErr || 'Thao tác không hợp lệ.');
+    const syncMode = typeof options === 'object' && options?.sync ? options.sync : 'route';
     try {
       const result = fn();
       if (result && typeof result.then === 'function') {
         return result
           .then(async (resolved) => {
-            if (backendMode === 'live') {
-              await syncFromBackend();
-            } else {
-              refresh();
-            }
+            await applyResolvedSync(resolved, syncMode);
             if (successMsg) notify(successMsg);
             return resolved;
           })
@@ -318,7 +559,16 @@ export default function App() {
         return result
           .then(async (resolved) => {
             if (backendMode === 'live') {
-              await syncFromBackend();
+              if (resolved?.bidPackage && resolved?.project) {
+                store.upsertEntity('bidPackages', resolved.bidPackage);
+                store.upsertEntity('projects', resolved.project);
+                refresh();
+              } else if (resolved?.id) {
+                store.upsertEntity('bidPackages', resolved);
+                refresh();
+              } else {
+                await loadRouteData('bidding', '');
+              }
             } else {
               refresh();
             }
@@ -441,10 +691,47 @@ export default function App() {
     refresh();
   };
 
+  if (!isTestEnv && backendMode === 'checking') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="flex items-center gap-3 rounded-2xl bg-white border border-slate-200 px-6 py-4 shadow-sm text-sm text-slate-700 font-medium">
+          <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
+          Đang kết nối Backend Java 21 &amp; PostgreSQL...
+        </div>
+      </div>
+    );
+  }
+
+  if (!isTestEnv && backendMode === 'unavailable') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md w-full rounded-2xl bg-white border border-rose-200 p-6 shadow-md space-y-4 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center mx-auto text-rose-600">
+            <ServerCrash className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-base font-bold text-slate-900">Không thể kết nối Backend Java 21</h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Hệ thống đang chạy ở chế độ <strong>100% dữ liệu thật từ PostgreSQL</strong> (không dùng dữ liệu mô phỏng). Vui lòng bật Docker PostgreSQL và khởi chạy <code>Yb04BackendApplication</code> (cổng <code>3001</code>) trong IntelliJ IDEA.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={connectToBackend}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Thử kết nối lại
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return (
       <LoginPage
-        users={backendMode === 'live' && demoAccounts.length > 0 ? demoAccounts : state.users}
+        users={backendMode === 'live' ? demoAccounts : state.users}
         onLogin={handleLogin}
         onQuickLogin={handleQuickLogin}
         backendMode={backendMode}
@@ -526,7 +813,7 @@ export default function App() {
 
           {effectiveTab === 'portfolio' && leaderMode && (
             <PortfolioReportPage
-              getPortfolioReport={(filters) => store.getPortfolioReport(filters)}
+              getPortfolioReport={handleGetPortfolioReport}
               onOpenProject={(projectId) => {
                 setActiveProjectId(projectId);
                 setActiveTab('dashboard');
@@ -535,17 +822,26 @@ export default function App() {
           )}
 
           {effectiveTab === 'dashboard' && activeProject && (
-            <DashboardPage
-              project={activeProject}
-              overviewReport={projectOverviewReport}
-              users={state.users}
-              setupStats={{
-                locationCount: state.locations.filter((l) => l.projectId === activeProject.id && l.active !== false).length,
-                allocationCount: projectAllocations.length,
-                procurementCount: projectProcurements.length
-              }}
-              onNavigateTab={setActiveTab}
-            />
+            projectOverviewReport ? (
+              <DashboardPage
+                project={activeProject}
+                overviewReport={projectOverviewReport}
+                users={state.users}
+                setupStats={{
+                  locationCount: state.locations.filter((l) => l.projectId === activeProject.id && l.active !== false).length,
+                  allocationCount: projectAllocations.length,
+                  procurementCount: projectProcurements.length
+                }}
+                onNavigateTab={setActiveTab}
+              />
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
+                <div className="inline-flex items-center gap-2 text-xs text-slate-600">
+                  <RefreshCw className={`w-4 h-4 text-blue-600 ${overviewLoading ? 'animate-spin' : ''}`} />
+                  Đang tải Tổng quan Dự án từ PostgreSQL...
+                </div>
+              </div>
+            )
           )}
 
           {effectiveTab === 'fulfillment' && activeProject && (
@@ -565,14 +861,16 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.createProcurement(activeProject.id, input)
                     : store.addProcurement(activeProject.id, input)),
-                  'Đã tạo Lô nhập mua (Bước 1).'
+                  'Đã tạo Lô nhập mua (Bước 1).',
+                  { sync: 'upsert:procurements' }
                 )
               }
               onBulkImportProcurements={(rows) => {
                 if (backendMode === 'live') {
                   return runAction(
                     () => backendAdapter.bulkCreateProcurements(activeProject.id, rows),
-                    `Đã import ${rows.length} lô nhập mua vào PostgreSQL.`
+                    `Đã import ${rows.length} lô nhập mua vào PostgreSQL.`,
+                    { sync: 'upsert:procurements' }
                   );
                 }
                 const res = store.bulkAddProcurements(activeProject.id, rows);
@@ -584,7 +882,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.updateProcurement(activeProject.id, batchId, patch)
                     : store.editProcurement(batchId, patch)),
-                  'Đã cập nhật Lô nhập mua.'
+                  'Đã cập nhật Lô nhập mua.',
+                  { sync: 'upsert:procurements' }
                 )
               }
               onAddProcurementFile={(batchId, docInput) =>
@@ -592,7 +891,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.addProcurementFile(activeProject.id, batchId, docInput)
                     : store.addProcurementFile(batchId, docInput)),
-                  'Đã tải chứng từ nhập mua.'
+                  'Đã tải chứng từ nhập mua.',
+                  { sync: 'upsert:procurements' }
                 )
               }
               onCreateDelivery={(input) =>
@@ -627,7 +927,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.addDeliveryFile(activeProject.id, batchId, fileInput)
                     : store.addDeliveryFile(batchId, fileInput)),
-                  'Đã tải Biên bản giao nhận.'
+                  'Đã tải Biên bản giao nhận.',
+                  { sync: 'upsert:deliveries' }
                 )
               }
               onCreateConstruction={(input) =>
@@ -662,7 +963,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.addConstructionCommitment(activeProject.id, taskId, fileInput)
                     : store.addConstructionCommitment(taskId, fileInput)),
-                  'Đã tải Văn bản cam kết thanh toán NCTM.'
+                  'Đã tải Văn bản cam kết thanh toán NCTM.',
+                  { sync: 'upsert:constructions' }
                 )
               }
               onUpdateAcceptanceMeta={(patch) =>
@@ -670,7 +972,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.updateAcceptanceMeta(activeProject.id, patch)
                     : store.editAcceptanceMeta(activeProject.id, patch)),
-                  'Đã cập nhật thông tin BGNThu.'
+                  'Đã cập nhật thông tin BGNThu.',
+                  { sync: 'upsert:acceptances' }
                 )
               }
               onAddAcceptanceDoc={(input) =>
@@ -678,7 +981,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.addAcceptanceDoc(activeProject.id, input)
                     : store.addAcceptanceDoc(activeProject.id, input)),
-                  'Đã thêm hạng mục hồ sơ nghiệm thu.'
+                  'Đã thêm hạng mục hồ sơ nghiệm thu.',
+                  { sync: 'upsert:acceptances' }
                 )
               }
               onUploadAcceptanceFile={(docId, fileInput) =>
@@ -686,7 +990,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.uploadAcceptanceFile(activeProject.id, docId, fileInput)
                     : store.uploadAcceptanceDocFile(activeProject.id, docId, fileInput)),
-                  'Đã tải file hồ sơ nghiệm thu.'
+                  'Đã tải file hồ sơ nghiệm thu.',
+                  { sync: 'upsert:acceptances' }
                 )
               }
               onUpdateAcceptanceDocStatus={(docId, patch) =>
@@ -694,7 +999,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.updateAcceptanceDocStatus(activeProject.id, docId, patch)
                     : store.updateAcceptanceDocStatus(activeProject.id, docId, patch)),
-                  'Đã cập nhật trạng thái duyệt hồ sơ.'
+                  'Đã cập nhật trạng thái duyệt hồ sơ.',
+                  { sync: 'upsert:acceptances' }
                 )
               }
               onCompleteAcceptance={() =>
@@ -729,7 +1035,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.updateAllocationClassification(activeProject.id, aid, patch)
                     : store.updateAllocationClassification(aid, patch)),
-                  'Đã cập nhật phân loại LĐ / Nguồn gốc.'
+                  'Đã cập nhật phân loại LĐ / Nguồn gốc.',
+                  { sync: 'upsert:allocations' }
                 )
               }
             />
@@ -747,7 +1054,8 @@ export default function App() {
                 if (backendMode === 'live') {
                   return runAction(
                     () => backendAdapter.createLocation(input),
-                    `Đã thêm địa điểm "${input.name}".`
+                    `Đã thêm địa điểm "${input.name}".`,
+                    { sync: 'upsert:locations' }
                   );
                 }
                 const res = store.addLocation(input);
@@ -759,7 +1067,8 @@ export default function App() {
                 if (backendMode === 'live') {
                   return runAction(
                     () => backendAdapter.bulkCreateLocations(activeProject.id, rows),
-                    `Đã import ${rows.length} địa điểm vào cây.`
+                    `Đã import ${rows.length} địa điểm vào cây.`,
+                    { sync: 'upsert:locations' }
                   );
                 }
                 const res = store.bulkAddLocations(activeProject.id, rows);
@@ -775,7 +1084,11 @@ export default function App() {
               searchQuery={searchQuery}
               onAddPartner={(input) => {
                 if (backendMode === 'live') {
-                  return runAction(() => backendAdapter.createPartner(input), 'Đã thêm đối tác mới vào danh mục.');
+                  return runAction(
+                    () => backendAdapter.createPartner(input),
+                    'Đã thêm đối tác mới vào danh mục.',
+                    { sync: 'upsert:partners' }
+                  );
                 }
                 store.addPartner(input);
                 refresh();
@@ -783,7 +1096,11 @@ export default function App() {
               }}
               onBulkImportPartners={(rows) => {
                 if (backendMode === 'live') {
-                  return runAction(() => backendAdapter.bulkCreatePartners(rows), `Đã import ${rows.length} đối tác.`);
+                  return runAction(
+                    () => backendAdapter.bulkCreatePartners(rows),
+                    `Đã import ${rows.length} đối tác.`,
+                    { sync: 'upsert:partners' }
+                  );
                 }
                 const res = store.bulkAddPartners(rows);
                 refresh();
@@ -791,7 +1108,11 @@ export default function App() {
               }}
               onEditPartner={(id, patch) => {
                 if (backendMode === 'live') {
-                  return runAction(() => backendAdapter.updatePartner(id, patch), 'Đã cập nhật thông tin đối tác.');
+                  return runAction(
+                    () => backendAdapter.updatePartner(id, patch),
+                    'Đã cập nhật thông tin đối tác.',
+                    { sync: 'upsert:partners' }
+                  );
                 }
                 store.editPartner(id, patch);
                 refresh();
@@ -811,7 +1132,11 @@ export default function App() {
               acceptances={state.acceptances || []}
               onAddUser={(input) => {
                 if (backendMode === 'live') {
-                  return runAction(() => backendAdapter.createUser(input), 'Đã thêm nhân sự mới.');
+                  return runAction(
+                    () => backendAdapter.createUser(input),
+                    'Đã thêm nhân sự mới.',
+                    { sync: 'upsert:users' }
+                  );
                 }
                 store.addUser(input);
                 refresh();
@@ -822,7 +1147,8 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.updateUserRole(userId, systemRole)
                     : store.updateUserRole(userId, systemRole)),
-                  'Đã cập nhật vai trò hệ thống.'
+                  'Đã cập nhật vai trò hệ thống.',
+                  { sync: 'upsert:users' }
                 )
               }
               onUpdateProjectMembers={(projectId, memberIds) =>
@@ -830,12 +1156,17 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.updateProjectMembers(projectId, memberIds)
                     : store.updateProjectMembers(projectId, memberIds)),
-                  'Đã cập nhật danh sách nhân sự được phân vào dự án.'
+                  'Đã cập nhật danh sách nhân sự được phân vào dự án.',
+                  { sync: 'upsert:projects' }
                 )
               }
               onBulkImportUsers={(rows) => {
                 if (backendMode === 'live') {
-                  return runAction(() => backendAdapter.bulkCreateUsers(rows), `Đã import ${rows.length} nhân sự.`);
+                  return runAction(
+                    () => backendAdapter.bulkCreateUsers(rows),
+                    `Đã import ${rows.length} nhân sự.`,
+                    { sync: 'upsert:users' }
+                  );
                 }
                 const res = store.bulkAddUsers(rows);
                 refresh();

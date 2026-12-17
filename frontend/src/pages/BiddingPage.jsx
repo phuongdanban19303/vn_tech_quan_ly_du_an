@@ -16,6 +16,17 @@ function resolveDefaultStep(pkg) {
   return 1;
 }
 
+function onSyncOrAsync(result, callback) {
+  if (result && typeof result.then === 'function') {
+    return result.then((resolved) => {
+      callback(resolved);
+      return resolved;
+    });
+  }
+  callback(result);
+  return result;
+}
+
 export default function BiddingPage({
   bidPackages,
   users,
@@ -55,13 +66,14 @@ export default function BiddingPage({
         bidPackages={bidPackages}
         users={users}
         onSelectPackage={handleSelectPackage}
-        onCreatePackage={(input) => {
-          const created = onCreatePackage(input);
-          if (created?.id) {
-            setSelectedBidId(created.id);
-            setActiveStep(1);
-          }
-        }}
+        onCreatePackage={(input) =>
+          onSyncOrAsync(onCreatePackage(input), (created) => {
+            if (created?.id) {
+              setSelectedBidId(created.id);
+              setActiveStep(1);
+            }
+          })
+        }
       />
     );
   }
@@ -105,10 +117,11 @@ export default function BiddingPage({
         <Step1QuotationPanel
           pkg={selectedPkg}
           users={users}
-          onUpdateStep1={(patch) => {
-            const updated = onUpdateStep1(selectedPkg.id, patch);
-            if (updated?.overallStatus === 'step2_estimating') setActiveStep(2);
-          }}
+          onUpdateStep1={(patch) =>
+            onSyncOrAsync(onUpdateStep1(selectedPkg.id, patch), (updated) => {
+              if (updated?.overallStatus === 'step2_estimating') setActiveStep(2);
+            })
+          }
           onAddFile={(fileInput) => onAddStep1File(selectedPkg.id, fileInput)}
         />
       )}
@@ -117,10 +130,11 @@ export default function BiddingPage({
         <Step2EstimationPanel
           pkg={selectedPkg}
           users={users}
-          onUpdateStep2={(patch) => {
-            const updated = onUpdateStep2(selectedPkg.id, patch);
-            if (updated?.overallStatus === 'step3_bidding') setActiveStep(3);
-          }}
+          onUpdateStep2={(patch) =>
+            onSyncOrAsync(onUpdateStep2(selectedPkg.id, patch), (updated) => {
+              if (updated?.overallStatus === 'step3_bidding') setActiveStep(3);
+            })
+          }
           onAddFile={(fileInput) => onAddStep2File(selectedPkg.id, fileInput)}
         />
       )}
@@ -137,10 +151,11 @@ export default function BiddingPage({
           onRemoveDocFile={(docId, fileId) => onRemoveStep3DocFile(selectedPkg.id, docId, fileId)}
           onReviewDoc={(docId, input) => onReviewStep3Doc(selectedPkg.id, docId, input)}
           onUnlockDoc={(docId, input) => onUnlockStep3Doc(selectedPkg.id, docId, input)}
-          onFinalizeStep3={(input) => {
-            const updated = onFinalizeStep3(selectedPkg.id, input);
-            if (updated?.overallStatus === 'step4_contracting') setActiveStep(4);
-          }}
+          onFinalizeStep3={(input) =>
+            onSyncOrAsync(onFinalizeStep3(selectedPkg.id, input), (updated) => {
+              if (updated?.overallStatus === 'step4_contracting') setActiveStep(4);
+            })
+          }
         />
       )}
 

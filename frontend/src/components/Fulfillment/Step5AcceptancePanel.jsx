@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Upload, CheckCircle2, AlertTriangle, Plus, FileCheck2, FileText, Eye, Lock } from 'lucide-react';
 import {
   ACCEPTANCE_APPROVAL_STATUSES,
@@ -32,6 +32,11 @@ export default function Step5AcceptancePanel({
   const [errorMsg, setErrorMsg] = useState('');
   const [newDocName, setNewDocName] = useState('');
   const [showAddDoc, setShowAddDoc] = useState(false);
+  const [notesDraft, setNotesDraft] = useState(dossier?.stakeholderNotes || '');
+
+  useEffect(() => {
+    setNotesDraft(dossier?.stakeholderNotes || '');
+  }, [dossier?.id, dossier?.stakeholderNotes]);
 
   if (!dossier) return null;
 
@@ -44,10 +49,10 @@ export default function Step5AcceptancePanel({
   const totalStep1Docs = procurements.reduce((s, p) => s + (p.documents?.length || 0), 0);
   const isCompleted = dossier.acceptanceStatus === 'completed';
 
-  const runSafe = (fn) => {
+  const runSafe = async (fn) => {
     setErrorMsg('');
     try {
-      fn();
+      await fn();
     } catch (err) {
       setErrorMsg(err.message || 'Thao tác không hợp lệ.');
     }
@@ -59,20 +64,26 @@ export default function Step5AcceptancePanel({
     const payload = await prepareUploadedFilePayload(file, {
       uploadedBy: dossier.assigneeId || users[0]?.id
     });
-    runSafe(() => {
-      onUploadFile(docId, payload);
+    await runSafe(async () => {
+      await onUploadFile(docId, payload);
       event.target.value = '';
     });
   };
 
-  const handleAddCustomDoc = (e) => {
+  const handleAddCustomDoc = async (e) => {
     e.preventDefault();
     if (!newDocName.trim()) return;
-    runSafe(() => {
-      onAddDoc({ name: newDocName.trim(), isRequired: false });
+    await runSafe(async () => {
+      await onAddDoc({ name: newDocName.trim(), isRequired: false });
       setNewDocName('');
       setShowAddDoc(false);
     });
+  };
+
+  const commitStakeholderNotes = () => {
+    const trimmed = notesDraft;
+    if (trimmed === (dossier.stakeholderNotes || '')) return;
+    runSafe(() => onUpdateMeta({ stakeholderNotes: trimmed }));
   };
 
   return (
@@ -140,8 +151,14 @@ export default function Step5AcceptancePanel({
           <input
             type="text"
             disabled={!canEditDossier}
-            value={dossier.stakeholderNotes || ''}
-            onChange={(e) => runSafe(() => onUpdateMeta({ stakeholderNotes: e.target.value }))}
+            value={notesDraft}
+            onChange={(e) => setNotesDraft(e.target.value)}
+            onBlur={commitStakeholderNotes}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              }
+            }}
             placeholder="Chủ đầu tư, BGH nhà trường, liên danh..."
             className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs disabled:bg-slate-100"
           />

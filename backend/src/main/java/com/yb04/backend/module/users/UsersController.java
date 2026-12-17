@@ -2,6 +2,7 @@ package com.yb04.backend.module.users;
 
 import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
+import com.yb04.backend.module.workspace.WorkspaceService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,15 +18,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class UsersController {
     private final UsersService usersService;
     private final AuthService authService;
+    private final WorkspaceService workspaceService;
 
-    public UsersController(UsersService usersService, AuthService authService) {
+    public UsersController(UsersService usersService, AuthService authService, WorkspaceService workspaceService) {
         this.usersService = usersService;
         this.authService = authService;
+        this.workspaceService = workspaceService;
     }
 
     @GetMapping
     public List<UserEntity> findAll() {
         return usersService.findAll();
+    }
+
+    @GetMapping("/workspace")
+    public Map<String, Object> getUsersWorkspace() {
+        authService.assertLeader();
+        return workspaceService.getUsersWorkspace();
     }
 
     @PostMapping

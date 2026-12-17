@@ -84,6 +84,8 @@ public class PartnersService {
         entity.setName(name);
         entity.setTaxCode(ValidationUtils.optionalString(asString(body.get("taxCode"))));
         entity.setAddress(ValidationUtils.optionalString(asString(body.get("address"))));
+        entity.setPaymentAccount(ValidationUtils.optionalString(asString(body.get("paymentAccount"))));
+        entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         entity.setContacts(normalizeContacts(body.get("contacts")));
         entity.setActive(body.get("active") == null ? true : Boolean.TRUE.equals(body.get("active")));
         return partnerRepository.save(entity);
@@ -128,6 +130,12 @@ public class PartnersService {
         }
         if (body.containsKey("address")) {
             current.setAddress(ValidationUtils.optionalString(asString(body.get("address"))));
+        }
+        if (body.containsKey("paymentAccount")) {
+            current.setPaymentAccount(ValidationUtils.optionalString(asString(body.get("paymentAccount"))));
+        }
+        if (body.containsKey("note")) {
+            current.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         }
         if (body.containsKey("contacts")) {
             current.setContacts(normalizeContacts(body.get("contacts")));

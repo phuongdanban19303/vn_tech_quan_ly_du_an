@@ -3,6 +3,7 @@ package com.yb04.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,7 +12,13 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "project_allocations")
+@Table(
+        name = "project_allocations",
+        indexes = {
+                @Index(name = "idx_project_allocations_project_id", columnList = "project_id"),
+                @Index(name = "idx_project_allocations_product_id", columnList = "product_id")
+        }
+)
 public class ProjectAllocationEntity {
     @Id
     @Column(length = 64)

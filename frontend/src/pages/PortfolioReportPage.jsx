@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Filter, Building2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Filter, Building2, RefreshCw } from 'lucide-react';
 import PersonnelWorkloadDonut from '../components/Analytics/PersonnelWorkloadDonut.jsx';
 import PersonnelProgressBarWithDrilldown from '../components/Analytics/PersonnelProgressBarWithDrilldown.jsx';
 import TwoPhaseProgressChart from '../components/Analytics/TwoPhaseProgressChart.jsx';
@@ -14,11 +14,55 @@ export default function PortfolioReportPage({
   const [period, setPeriod] = useState('all');
   const [status, setStatus] = useState('all');
   const [selectedUserId, setSelectedUserId] = useState(null);
+  const [report, setReport] = useState(() => {
+    const initial = getPortfolioReport({ period: 'all', status: 'all', now: '2026-12-16T10:00:00+07:00' });
+    return initial && typeof initial.then === 'function' ? null : initial;
+  });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const report = useMemo(
-    () => getPortfolioReport({ period, status, now: '2026-12-16T10:00:00+07:00' }),
-    [getPortfolioReport, period, status]
-  );
+  useEffect(() => {
+    let active = true;
+    const res = getPortfolioReport({ period, status, now: '2026-12-16T10:00:00+07:00' });
+    if (res && typeof res.then === 'function') {
+      setLoading(true);
+      setError('');
+      res
+        .then((data) => {
+          if (active) {
+            setReport(data);
+            setLoading(false);
+          }
+        })
+        .catch((err) => {
+          if (active) {
+            setError(err?.message || 'Không thể tải báo cáo tổng từ máy chủ.');
+            setLoading(false);
+          }
+        });
+    } else {
+      setReport(res);
+      setLoading(false);
+    }
+    return () => {
+      active = false;
+    };
+  }, [getPortfolioReport, period, status]);
+
+  if (!report) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-2">
+        {error ? (
+          <div className="text-xs font-medium text-rose-700">{error}</div>
+        ) : (
+          <div className="inline-flex items-center gap-2 text-xs text-slate-600">
+            <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
+            Đang tải Báo cáo tổng Các dự án từ PostgreSQL...
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -30,6 +74,7 @@ export default function PortfolioReportPage({
             <h2 className="text-base font-bold text-slate-900">
               Báo cáo tổng Các dự án (Toàn Công ty)
             </h2>
+            {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-500" />}
           </div>
           <p className="text-xs text-slate-500">
             Theo dõi đồng thời toàn bộ danh mục gói thầu Tiền dự án và tất cả dự án đang triển khai, năng suất nhân sự đa dự án và chi phí ngoài hàng hóa.

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Clock, AlertTriangle, CheckCircle2, XCircle, ShieldAlert } from 'lucide-react';
 import { evaluateStep3Bidding } from '../../domain/bidding-step3-sla.js';
 import {
@@ -39,6 +39,16 @@ export default function Step3BiddingPanel({
     submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline || ''),
     resultNote: step3.resultNote || ''
   });
+
+  useEffect(() => {
+    setConfigForm({
+      assigneeId: step3.assigneeId || defaultUser?.id || '',
+      biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt || '2026-12-15T08:00:00+07:00'),
+      biddingDurationDays: step3.biddingDurationDays || 12,
+      submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline || ''),
+      resultNote: step3.resultNote || ''
+    });
+  }, [pkg.id, step3.assigneeId, step3.biddingStartAt, step3.biddingDurationDays, step3.submissionDeadline, step3.resultNote, users.length]);
 
   const evaluation = useMemo(() => evaluateStep3Bidding(step3, nowIso), [step3, nowIso]);
   const slaMeta = SLA_RATING_LABELS[evaluation.slaRating] || SLA_RATING_LABELS.CHUA_HOAN_THANH;

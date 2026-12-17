@@ -3,10 +3,16 @@ package com.yb04.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 @Entity
-@Table(name = "stored_files")
+@Table(
+        name = "stored_files",
+        indexes = {
+                @Index(name = "idx_stored_files_uploaded_by", columnList = "uploaded_by")
+        }
+)
 public class StoredFileEntity {
     @Id
     @Column(length = 64)

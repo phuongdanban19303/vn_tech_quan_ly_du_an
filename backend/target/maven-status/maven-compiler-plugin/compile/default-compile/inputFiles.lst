@@ -4,6 +4,7 @@ C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\com
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\common\ErrorCode.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\common\GlobalExceptionHandler.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\common\ValidationUtils.java
+C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\config\BootstrapAdminInitializer.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\config\CorsConfig.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\config\SeedDataInitializer.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\config\WebMvcAuthConfig.java

@@ -10,6 +10,7 @@ import com.yb04.backend.entity.DeliveryBatchEntity;
 import com.yb04.backend.entity.LocationNodeEntity;
 import com.yb04.backend.entity.PartnerEntity;
 import com.yb04.backend.entity.ProcurementBatchEntity;
+import com.yb04.backend.entity.ProductEntity;
 import com.yb04.backend.entity.ProjectAllocationEntity;
 import com.yb04.backend.entity.ProjectEntity;
 import com.yb04.backend.entity.UserEntity;
@@ -24,6 +25,7 @@ import com.yb04.backend.repository.BidPackageRepository;
 import com.yb04.backend.repository.ConstructionTaskRepository;
 import com.yb04.backend.repository.DeliveryBatchRepository;
 import com.yb04.backend.repository.ProcurementBatchRepository;
+import com.yb04.backend.repository.ProductRepository;
 import com.yb04.backend.repository.ProjectAllocationRepository;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -59,6 +61,7 @@ public class FulfillmentService {
     private final ProductsService productsService;
     private final LocationsService locationsService;
     private final ProjectAllocationRepository allocationRepository;
+    private final ProductRepository productRepository;
     private final BidPackageRepository bidPackageRepository;
     private final ProcurementBatchRepository procurementRepository;
     private final DeliveryBatchRepository deliveryRepository;
@@ -73,6 +76,7 @@ public class FulfillmentService {
             ProductsService productsService,
             LocationsService locationsService,
             ProjectAllocationRepository allocationRepository,
+            ProductRepository productRepository,
             BidPackageRepository bidPackageRepository,
             ProcurementBatchRepository procurementRepository,
             DeliveryBatchRepository deliveryRepository,
@@ -86,11 +90,141 @@ public class FulfillmentService {
         this.productsService = productsService;
         this.locationsService = locationsService;
         this.allocationRepository = allocationRepository;
+        this.productRepository = productRepository;
         this.bidPackageRepository = bidPackageRepository;
         this.procurementRepository = procurementRepository;
         this.deliveryRepository = deliveryRepository;
         this.constructionRepository = constructionRepository;
         this.acceptanceRepository = acceptanceRepository;
+    }
+
+    // ==================== AGGREGATED WORKSPACE (1-CALL SCREEN LOAD) ====================
+    @Transactional
+    public Map<String, Object> getFulfillmentWorkspace(String projectId) {
+        ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
+        AcceptanceDossierEntity acceptance = acceptanceRepository.findByProjectId(projectId)
+                .orElseGet(() -> initializeAcceptance(project));
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("projectId", projectId);
+        data.put("procurements", procurementRepository.findByProjectId(projectId));
+        data.put("deliveries", deliveryRepository.findByProjectId(projectId));
+        data.put("constructions", constructionRepository.findByProjectId(projectId));
+        data.put("acceptance", acceptance);
+        data.put("allocations", allocationRepository.findByProjectId(projectId));
+        data.put("locations", locationsService.findAll(projectId));
+        data.put("partners", partnersService.findAll(null));
+        data.put("products", productRepository.findAll());
+        return data;
+    }
+
+    // ==================== HUB-AND-SPOKE SUMMARY (SPEC-009 / SPEC-011) ====================
+    public Map<String, Object> getFulfillmentSummary(String projectId) {
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
+        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        List<ProcurementBatchEntity> procs = procurementRepository.findByProjectId(projectId);
+        List<DeliveryBatchEntity> dels = deliveryRepository.findByProjectId(projectId);
+        Map<String, ProductEntity> prodMap = new HashMap<>();
+        for (ProductEntity p : productRepository.findAll()) {
+            prodMap.put(p.getId(), p);
+        }
+
+        // 1. Unprocured BOM items (for Step 1 pull-through)
+        Map<String, Integer> procuredByAlloc = new HashMap<>();
+        for (ProcurementBatchEntity p : procs) {
+            for (Map<String, Object> it : copyList(p.getItems())) {
+                String aId = asString(it.get("allocationId"));
+                Integer qty = asInt(it.get("qty"));
+                if (aId != null && qty != null && qty > 0) {
+                    procuredByAlloc.merge(aId, qty, Integer::sum);
+                }
+            }
+        }
+        List<Map<String, Object>> unprocured = new ArrayList<>();
+        for (ProjectAllocationEntity a : allocs) {
+            int totalQty = a.getTotalQty() != null ? a.getTotalQty() : 0;
+            int procuredQty = procuredByAlloc.getOrDefault(a.getId(), 0);
+            int remainingQty = Math.max(0, totalQty - procuredQty);
+            if (remainingQty <= 0) continue;
+            ProductEntity prod = prodMap.get(a.getProductId());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("allocationId", a.getId());
+            row.put("productId", a.getProductId());
+            row.put("productName", prod != null ? prod.getName() : a.getProductId());
+            row.put("sku", prod != null ? prod.getSku() : "");
+            row.put("unit", prod != null ? prod.getUnit() : "Chiếc");
+            row.put("totalQty", totalQty);
+            row.put("procuredQty", procuredQty);
+            row.put("remainingQty", remainingQty);
+            row.put("originType", a.getOriginType());
+            row.put("requiresInstallation", Boolean.TRUE.equals(a.getRequiresInstallation()));
+            row.put("siteAllocations", a.getSiteAllocations());
+            unprocured.add(row);
+        }
+
+        // 2. Hub Inventory (received Step 1 batches minus Step 2 distributed quantities)
+        Map<String, Map<String, Integer>> distributedByBatchAlloc = new HashMap<>();
+        for (DeliveryBatchEntity d : dels) {
+            String pId = d.getProcurementBatchId();
+            if (pId == null || pId.isBlank()) continue;
+            Map<String, Integer> byAlloc = distributedByBatchAlloc.computeIfAbsent(pId, k -> new HashMap<>());
+            for (Map<String, Object> it : copyList(d.getItems())) {
+                String aId = asString(it.get("allocationId"));
+                Integer qty = asInt(it.get("totalDeliveredQty"));
+                if (aId != null && qty != null && qty > 0) {
+                    byAlloc.merge(aId, qty, Integer::sum);
+                }
+            }
+        }
+        Map<String, ProjectAllocationEntity> allocMap = new HashMap<>();
+        for (ProjectAllocationEntity a : allocs) {
+            allocMap.put(a.getId(), a);
+        }
+        List<Map<String, Object>> hubInventory = new ArrayList<>();
+        for (ProcurementBatchEntity p : procs) {
+            if (!"received".equals(p.getStatus())) continue;
+            Map<String, Integer> distMap = distributedByBatchAlloc.getOrDefault(p.getId(), Map.of());
+            List<Map<String, Object>> remItems = new ArrayList<>();
+            int totalReceived = 0;
+            int totalRemaining = 0;
+            for (Map<String, Object> it : copyList(p.getItems())) {
+                String aId = asString(it.get("allocationId"));
+                int qty = asInt(it.get("qty")) != null ? asInt(it.get("qty")) : 0;
+                int dist = aId != null ? distMap.getOrDefault(aId, 0) : 0;
+                int rem = Math.max(0, qty - dist);
+                totalReceived += qty;
+                totalRemaining += rem;
+                if (rem <= 0) continue;
+                ProjectAllocationEntity alloc = allocMap.get(aId);
+                ProductEntity prod = alloc != null ? prodMap.get(alloc.getProductId()) : null;
+                Map<String, Object> itemRow = new LinkedHashMap<>();
+                itemRow.put("allocationId", aId);
+                itemRow.put("productName", prod != null ? prod.getName() : aId);
+                itemRow.put("sku", prod != null ? prod.getSku() : "");
+                itemRow.put("unit", prod != null ? prod.getUnit() : "Chiếc");
+                itemRow.put("receivedQty", qty);
+                itemRow.put("distributedQty", dist);
+                itemRow.put("remainingQty", rem);
+                remItems.add(itemRow);
+            }
+            Map<String, Object> batchSummary = new LinkedHashMap<>();
+            batchSummary.put("procurementBatchId", p.getId());
+            batchSummary.put("code", p.getCode());
+            batchSummary.put("batchName", p.getBatchName());
+            batchSummary.put("hubLocationNote", p.getHubLocationNote());
+            batchSummary.put("requiresInstallation", Boolean.TRUE.equals(p.getRequiresInstallation()));
+            batchSummary.put("totalReceivedQty", totalReceived);
+            batchSummary.put("totalRemainingQty", totalRemaining);
+            batchSummary.put("items", remItems);
+            hubInventory.add(batchSummary);
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("projectId", projectId);
+        summary.put("unprocuredAllocations", unprocured);
+        summary.put("hubInventory", hubInventory);
+        return summary;
     }
 
     // ==================== STEP 1: PROCUREMENT ====================
@@ -148,7 +282,7 @@ public class FulfillmentService {
                 : inferOriginScopeFromItems(items);
         boolean requiresInstallation = body.containsKey("requiresInstallation") && body.get("requiresInstallation") != null
                 ? Boolean.TRUE.equals(body.get("requiresInstallation"))
-                : true;
+                : inferRequiresInstallationFromItems(items, projectId);
         String quantitySummary = ValidationUtils.optionalString(asString(body.get("quantitySummary")));
         Map<String, Object> itemListFile = copyOptionalMap(body.get("itemListFile"));
 
@@ -230,6 +364,12 @@ public class FulfillmentService {
         }
         if (body.containsKey("supplierId")) {
             batch.setSupplierId(partnersService.assertValidPartnerReference(asString(body.get("supplierId")), "SUPPLIER", "Nhà cung cấp").getId());
+        }
+        if (body.containsKey("supplierContactName")) {
+            batch.setSupplierContactName(ValidationUtils.optionalString(asString(body.get("supplierContactName"))));
+        }
+        if (body.containsKey("supplierContactPhone")) {
+            batch.setSupplierContactPhone(ValidationUtils.optionalString(asString(body.get("supplierContactPhone"))));
         }
         if (body.containsKey("orderedAt")) {
             String nextOrdered = ValidationUtils.requireNonEmpty(asString(body.get("orderedAt")), "Ngày đặt mua");
@@ -429,6 +569,19 @@ public class FulfillmentService {
         }
         if (body.containsKey("locationNodeId")) {
             batch.setLocationNodeId(locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm giao nhận").getId());
+        }
+        if (body.containsKey("procurementBatchId")) {
+            String rawProcId = asString(body.get("procurementBatchId"));
+            batch.setProcurementBatchId(rawProcId != null && !rawProcId.isBlank() ? rawProcId.trim() : null);
+        }
+        if (body.containsKey("receiverContactName")) {
+            batch.setReceiverContactName(ValidationUtils.optionalString(asString(body.get("receiverContactName"))));
+        }
+        if (body.containsKey("receiverContactPhone")) {
+            batch.setReceiverContactPhone(ValidationUtils.optionalString(asString(body.get("receiverContactPhone"))));
+        }
+        if (body.containsKey("deliveryTermsNote")) {
+            batch.setDeliveryTermsNote(ValidationUtils.optionalString(asString(body.get("deliveryTermsNote"))));
         }
         if (body.containsKey("batchName")) {
             batch.setBatchName(ValidationUtils.requireNonEmpty(asString(body.get("batchName")), "Tên lô hàng giao nhận"));
@@ -1076,6 +1229,21 @@ public class FulfillmentService {
         if (hasImported && hasDomestic) return "MIXED";
         if (hasImported) return "IMPORTED";
         return "DOMESTIC_VN";
+    }
+
+    private boolean inferRequiresInstallationFromItems(List<Map<String, Object>> items, String projectId) {
+        if (items == null || items.isEmpty()) {
+            return true;
+        }
+        Set<String> itemAllocIds = new HashSet<>();
+        for (Map<String, Object> it : items) {
+            String aId = asString(it.get("allocationId"));
+            if (aId != null) itemAllocIds.add(aId);
+        }
+        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        return allocs.stream()
+                .filter(a -> itemAllocIds.contains(a.getId()))
+                .anyMatch(a -> Boolean.TRUE.equals(a.getRequiresInstallation()));
     }
 
     private boolean hasUnfinishedInstallBatches(

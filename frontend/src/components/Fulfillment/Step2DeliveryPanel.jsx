@@ -100,7 +100,7 @@ export default function Step2DeliveryPanel({
     setDistRows((prev) => (prev.length > 1 ? prev.filter((r) => r.key !== key) : prev));
   };
 
-  const handleSubmitDistribution = (e) => {
+  const handleSubmitDistribution = async (e) => {
     e.preventDefault();
     if (!distributeBatch) return;
     setErrorMsg('');
@@ -110,6 +110,10 @@ export default function Step2DeliveryPanel({
         setErrorMsg('Vui lòng chọn ít nhất 1 điểm nhỏ nhận hàng.');
         return;
       }
+      const existingCodes = new Set(deliveries.map((d) => String(d.code || '').toUpperCase()));
+      let seq = deliveries.length + 1;
+      const payloadRows = [];
+
       for (let i = 0; i < validRows.length; i += 1) {
         const r = validRows[i];
         const offPct = r.hasOffsiteException ? Math.min(100, Math.max(1, Number(r.offsiteStoredPercent) || 0)) : 0;
@@ -129,13 +133,20 @@ export default function Step2DeliveryPanel({
             offsiteWarehouseNote: offQty > 0 ? r.offsiteWarehouseNote.trim() : ''
           };
         });
-        const seq = deliveries.length + i + 1;
-        onCreateDelivery({
-          code: `GN-${project.code}-${String(seq).padStart(2, '0')}`,
+        let nextCode = `GN-${project.code}-${String(seq).padStart(2, '0')}`;
+        while (existingCodes.has(nextCode.toUpperCase())) {
+          seq += 1;
+          nextCode = `GN-${project.code}-${String(seq).padStart(2, '0')}`;
+        }
+        existingCodes.add(nextCode.toUpperCase());
+        seq += 1;
+
+        payloadRows.push({
+          code: nextCode,
           procurementBatchId: distributeBatch.id,
           batchName: distributeBatch.batchName || `Lô ${distributeBatch.code}`,
           requiresInstallation: distributeBatch.requiresInstallation !== false,
-          assigneeId: distAssigneeId,
+          assigneeId: distAssigneeId || users[0]?.id || '',
           locationNodeId: r.locationNodeId,
           plannedDeliveryAt: distPlannedAt || null,
           siteReceivedPercent: sitePct,
@@ -145,6 +156,14 @@ export default function Step2DeliveryPanel({
           extraCosts: [],
           items: rowItems
         });
+      }
+
+      if (onBulkImportDeliveries) {
+        await onBulkImportDeliveries(payloadRows);
+      } else {
+        for (const payload of payloadRows) {
+          await onCreateDelivery(payload);
+        }
       }
       setDistributeBatch(null);
     } catch (err) {
@@ -198,6 +217,8 @@ export default function Step2DeliveryPanel({
     setForm((prev) => ({
       ...prev,
       code: `GN-${project.code}-${String(deliveries.length + 1).padStart(2, '0')}`,
+      assigneeId: prev.assigneeId || users[0]?.id || '',
+      locationNodeId: prev.locationNodeId || leafLocations[0]?.id || '',
       procurementBatchId: firstProc?.id || '',
       batchName: firstProc?.batchName || '',
       requiresInstallation: firstProc ? firstProc.requiresInstallation !== false : true,
@@ -228,7 +249,7 @@ export default function Step2DeliveryPanel({
     setForm((prev) => ({ ...prev, procurementBatchId: '' }));
   };
 
-  const handleCreate = (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     try {
@@ -242,7 +263,7 @@ export default function Step2DeliveryPanel({
         offsiteStoredQty: Number(sp.offsiteStoredQty),
         offsiteWarehouseNote: Number(sp.offsiteStoredQty) > 0 ? form.offsiteWarehouseNote : ''
       }));
-      onCreateDelivery({
+      await onCreateDelivery({
         code: form.code,
         procurementBatchId: form.procurementBatchId || null,
         batchName: form.batchName,
@@ -272,17 +293,17 @@ export default function Step2DeliveryPanel({
       const payload = await prepareUploadedFilePayload(file, {
         uploadedBy: users[0]?.id
       });
-      onAddDeliveryFile(batchId, payload);
+      await onAddDeliveryFile(batchId, payload);
       fileEvent.target.value = '';
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tải Biên bản giao nhận.');
     }
   };
 
-  const handleQuickReceipt = (batchId) => {
+  const handleQuickReceipt = async (batchId) => {
     setErrorMsg('');
     try {
-      onAddDeliveryFile(batchId, {
+      await onAddDeliveryFile(batchId, {
         fileName: `BB-Giao-Nhan-${batchId}.pdf`,
         sizeBytes: 310000,
         uploadedBy: users[0]?.id
@@ -292,15 +313,25 @@ export default function Step2DeliveryPanel({
     }
   };
 
-  const handleMarkDelivered = (batch) => {
+  const handleMarkDelivered = async (batch) => {
     setErrorMsg('');
     try {
-      onUpdateDelivery(batch.id, {
+      await onUpdateDelivery(batch.id, {
         status: DELIVERY_STATUSES.DELIVERED,
         deliveredAt: batch.deliveredAt || new Date().toISOString().slice(0, 10)
       });
     } catch (err) {
       setErrorMsg(err.message || 'Không thể chốt giao nhận.');
+    }
+  };
+
+  const handleReassignAssignee = async (batchId, nextAssigneeId) => {
+    if (!nextAssigneeId) return;
+    setErrorMsg('');
+    try {
+      await onUpdateDelivery(batchId, { assigneeId: nextAssigneeId });
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể phân công lại người phụ trách giao nhận.');
     }
   };
 
@@ -453,10 +484,24 @@ export default function Step2DeliveryPanel({
                         • Đầu mối nhận: {del.receiverContactName || '—'} ({del.receiverContactPhone || '—'})
                       </span>
                     </div>
-                    <div className="text-xs text-slate-600">
-                      <strong>Phụ trách giao nhận:</strong> {assignee?.fullName || del.assigneeId} •{' '}
-                      <span>Ngày giao: <strong>{del.deliveredAt || del.plannedDeliveryAt || '—'}</strong></span>
-                      {linkedProc && <span className="ml-2 text-slate-500">• Từ lô B1: <strong>{linkedProc.code}</strong></span>}
+                    <div className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
+                      <strong>Phụ trách giao nhận:</strong>
+                      {isLeader ? (
+                        <select
+                          aria-label={`Phụ trách giao nhận ${del.code}`}
+                          value={del.assigneeId || ''}
+                          onChange={(e) => handleReassignAssignee(del.id, e.target.value)}
+                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-800"
+                        >
+                          {users.filter((u) => u.active !== false).map((u) => (
+                            <option key={u.id} value={u.id}>{u.fullName}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>{assignee?.fullName || del.assigneeId}</span>
+                      )}
+                      <span>• Ngày giao: <strong>{del.deliveredAt || del.plannedDeliveryAt || '—'}</strong></span>
+                      {linkedProc && <span className="ml-1 text-slate-500">• Từ lô B1: <strong>{linkedProc.code}</strong></span>}
                     </div>
                   </div>
 

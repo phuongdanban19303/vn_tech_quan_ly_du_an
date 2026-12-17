@@ -57,6 +57,7 @@ public class UsersService {
         String username = body.get("username") != null && !asString(body.get("username")).isBlank()
                 ? asString(body.get("username")).trim()
                 : (email.contains("@") ? email.substring(0, email.indexOf('@')) : id);
+        assertUniqueCredentials(null, email, username);
         String systemRole = body.get("systemRole") != null && !asString(body.get("systemRole")).isBlank()
                 ? ValidationUtils.requireEnum(asString(body.get("systemRole")).trim().toUpperCase(Locale.ROOT), SYSTEM_ROLES, "Vai trò hệ thống")
                 : AuthService.ROLE_STAFF;
@@ -108,10 +109,14 @@ public class UsersService {
             current.setPhone(ValidationUtils.optionalString(asString(body.get("phone"))));
         }
         if (body.containsKey("email")) {
-            current.setEmail(ValidationUtils.optionalString(asString(body.get("email"))));
+            String nextEmail = ValidationUtils.optionalString(asString(body.get("email")));
+            assertUniqueCredentials(targetId, nextEmail, null);
+            current.setEmail(nextEmail);
         }
         if (body.containsKey("username") && body.get("username") != null && !asString(body.get("username")).isBlank()) {
-            current.setUsername(asString(body.get("username")).trim());
+            String nextUsername = asString(body.get("username")).trim();
+            assertUniqueCredentials(targetId, null, nextUsername);
+            current.setUsername(nextUsername);
         }
         if (body.containsKey("systemRole") && body.get("systemRole") != null) {
             current.setSystemRole(ValidationUtils.requireEnum(
@@ -147,6 +152,27 @@ public class UsersService {
                 ));
         current.setSystemRole(normalizedRole);
         return userRepository.save(current);
+    }
+
+    private void assertUniqueCredentials(String excludeUserId, String email, String username) {
+        String normEmail = email != null ? email.trim().toLowerCase(Locale.ROOT) : "";
+        String normUsername = username != null ? username.trim().toLowerCase(Locale.ROOT) : "";
+        if (normEmail.isEmpty() && normUsername.isEmpty()) {
+            return;
+        }
+        for (UserEntity existing : userRepository.findAll()) {
+            if (excludeUserId != null && excludeUserId.equals(existing.getId())) {
+                continue;
+            }
+            if (!normEmail.isEmpty() && existing.getEmail() != null
+                    && normEmail.equals(existing.getEmail().trim().toLowerCase(Locale.ROOT))) {
+                throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Email \"" + email + "\" đã được sử dụng bởi tài khoản khác.");
+            }
+            if (!normUsername.isEmpty() && existing.getUsername() != null
+                    && normUsername.equals(existing.getUsername().trim().toLowerCase(Locale.ROOT))) {
+                throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Tên đăng nhập \"" + username + "\" đã tồn tại.");
+            }
+        }
     }
 
     private String asString(Object val) {

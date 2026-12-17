@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Upload, FileText, Send, CheckCircle2, XCircle, Eye } from 'lucide-react';
 import { formatVnDateTime } from '../../utils/biddingFormatters.js';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
@@ -19,6 +19,15 @@ export default function Step1QuotationPanel({
     dueDate: step1.dueDate || '',
     resultNote: step1.resultNote || ''
   });
+
+  useEffect(() => {
+    setForm({
+      assigneeId: step1.assigneeId || users.find((u) => u.active !== false)?.id || '',
+      startDate: step1.startDate || '',
+      dueDate: step1.dueDate || '',
+      resultNote: step1.resultNote || ''
+    });
+  }, [pkg.id, step1.assigneeId, step1.startDate, step1.dueDate, step1.resultNote, users.length]);
 
   const handleSaveInfo = (e) => {
     e.preventDefault();

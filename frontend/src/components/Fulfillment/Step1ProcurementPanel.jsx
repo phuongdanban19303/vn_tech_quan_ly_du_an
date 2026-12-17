@@ -168,6 +168,8 @@ export default function Step1ProcurementPanel({
     setForm((prev) => ({
       ...prev,
       code: `NM-${project.code}-${String(procurements.length + 1).padStart(2, '0')}`,
+      assigneeId: prev.assigneeId || users[0]?.id || '',
+      supplierId: prev.supplierId || supplierList[0]?.id || '',
       batchName: '',
       quantitySummary: '',
       itemListFileName: '',
@@ -178,7 +180,7 @@ export default function Step1ProcurementPanel({
     setShowCreate(true);
   };
 
-  const handleCreate = (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     try {
@@ -199,7 +201,7 @@ export default function Step1ProcurementPanel({
         ? `${pickedItems.length} mặt hàng · ${pickedItems.reduce((s, i) => s + i.qty, 0)} ĐV`
         : form.quantitySummary;
 
-      onCreateProcurement({
+      await onCreateProcurement({
         code: form.code,
         batchName: form.batchName,
         originScope: form.originScope,
@@ -233,17 +235,17 @@ export default function Step1ProcurementPanel({
         docType,
         uploadedBy: users[0]?.id
       });
-      onAddProcurementFile(batchId, payload);
+      await onAddProcurementFile(batchId, payload);
       fileEvent.target.value = '';
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tải chứng từ.');
     }
   };
 
-  const handleQuickAttachSampleDoc = (batchId, docType) => {
+  const handleQuickAttachSampleDoc = async (batchId, docType) => {
     setErrorMsg('');
     try {
-      onAddProcurementFile(batchId, {
+      await onAddProcurementFile(batchId, {
         docType,
         fileName: `${docType}-${batchId}.pdf`,
         sizeBytes: 204800,
@@ -254,16 +256,26 @@ export default function Step1ProcurementPanel({
     }
   };
 
-  const handleStatusChange = (batch, nextStatus) => {
+  const handleStatusChange = async (batch, nextStatus) => {
     setErrorMsg('');
     try {
       const patch = { status: nextStatus };
       if (nextStatus === PROCUREMENT_STATUSES.RECEIVED) {
         patch.receivedAt = batch.receivedAt || new Date().toISOString().slice(0, 10);
       }
-      onUpdateProcurement(batch.id, patch);
+      await onUpdateProcurement(batch.id, patch);
     } catch (err) {
       setErrorMsg(err.message || 'Không thể cập nhật trạng thái lô nhập mua.');
+    }
+  };
+
+  const handleReassignAssignee = async (batchId, nextAssigneeId) => {
+    if (!nextAssigneeId) return;
+    setErrorMsg('');
+    try {
+      await onUpdateProcurement(batchId, { assigneeId: nextAssigneeId });
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể phân công lại người phụ trách.');
     }
   };
 
@@ -428,15 +440,29 @@ export default function Step1ProcurementPanel({
                         Đầu mối: {batch.supplierContactName || '—'} ({batch.supplierContactPhone || '—'})
                       </span>
                     </div>
-                    <div className="text-xs text-slate-600">
-                      <strong>Phụ trách:</strong> {assignee?.fullName || batch.assigneeId}{' '}
+                    <div className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
+                      <strong>Phụ trách:</strong>
+                      {isLeader ? (
+                        <select
+                          aria-label={`Phụ trách lô ${batch.code}`}
+                          value={batch.assigneeId || ''}
+                          onChange={(e) => handleReassignAssignee(batch.id, e.target.value)}
+                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-800"
+                        >
+                          {users.filter((u) => u.active !== false).map((u) => (
+                            <option key={u.id} value={u.id}>{u.fullName}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>{assignee?.fullName || batch.assigneeId}</span>
+                      )}
                       <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-medium">
                         {ROLE_LABELS[batch.assigneeRole] || batch.assigneeRole}
                       </span>
                       {batch.hubLocationNote && (
-                        <span className="ml-2 text-blue-700 font-medium">• Tập kết tại: {batch.hubLocationNote}</span>
+                        <span className="ml-1 text-blue-700 font-medium">• Tập kết tại: {batch.hubLocationNote}</span>
                       )}
-                      {batch.routeNote && <span className="ml-2 text-slate-500">• Lộ trình: {batch.routeNote}</span>}
+                      {batch.routeNote && <span className="ml-1 text-slate-500">• Lộ trình: {batch.routeNote}</span>}
                     </div>
                   </div>
 

@@ -13,3 +13,5 @@ app:
   seed:
     enabled: false
     file-path: data/seed.json
+  bootstrap-admin:
+    enabled: false

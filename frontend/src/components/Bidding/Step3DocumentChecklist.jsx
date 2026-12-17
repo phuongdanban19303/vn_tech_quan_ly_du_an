@@ -179,6 +179,7 @@ export default function Step3DocumentChecklist({
                         onChange={(e) => onUpdateDocConfig(doc.id, { ownerId: e.target.value })}
                         className="w-full max-w-[180px] rounded border border-slate-200 px-2 py-1 bg-white text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                       >
+                        <option value="">-- Chưa phân công --</option>
                         {activeUsers.map((u) => (
                           <option key={u.id} value={u.id}>
                             {u.fullName}

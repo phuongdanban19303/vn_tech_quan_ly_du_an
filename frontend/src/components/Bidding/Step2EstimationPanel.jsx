@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Upload, FileSpreadsheet, CheckCircle2, Eye } from 'lucide-react';
 import { formatVnDateTime } from '../../utils/biddingFormatters.js';
 import { formatVnd } from '../../utils/formatters.js';
@@ -21,6 +21,16 @@ export default function Step2EstimationPanel({
     estimatedAmount: step2.estimatedAmount || 0,
     note: step2.note || ''
   });
+
+  useEffect(() => {
+    setForm({
+      assigneeId: step2.assigneeId || users.find((u) => u.active !== false)?.id || '',
+      startDate: step2.startDate || '',
+      dueDate: step2.dueDate || '',
+      estimatedAmount: step2.estimatedAmount || 0,
+      note: step2.note || ''
+    });
+  }, [pkg.id, step2.assigneeId, step2.startDate, step2.dueDate, step2.estimatedAmount, step2.note, users.length]);
 
   const handleSave = (e) => {
     e.preventDefault();

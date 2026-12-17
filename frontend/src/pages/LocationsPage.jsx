@@ -145,11 +145,11 @@ export default function LocationsPage({
   );
   const scopedDoneConstructions = scopedConstructions.filter((c) => c.constructionStatus === 'da_xong').length;
 
-  const handleCreateLocation = (e) => {
+  const handleCreateLocation = async (e) => {
     e.preventDefault();
     setFormError('');
     try {
-      const created = onAddLocation({
+      const created = await onAddLocation({
         projectId: project.id,
         parentId: newLoc.parentId || null,
         code: newLoc.code,
@@ -161,7 +161,9 @@ export default function LocationsPage({
           : []
       });
       setShowAddLoc(false);
-      setSelectedNodeId(created.id);
+      if (created?.id) {
+        setSelectedNodeId(created.id);
+      }
       setNewLoc({ parentId: '', code: '', name: '', levelType: LOCATION_LEVELS.FACILITY, contactName: '', phone: '', address: '' });
     } catch (err) {
       setFormError(err.message || 'Không thể thêm địa điểm.');
