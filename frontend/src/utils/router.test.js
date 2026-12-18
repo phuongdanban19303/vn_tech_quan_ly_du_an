@@ -10,11 +10,13 @@ describe('SPA URL Router (SPEC-012)', () => {
     expect(parseRoute('/login')).toEqual({ tab: 'login', projectId: '' });
     expect(parseRoute('/portfolio/')).toEqual({ tab: 'portfolio', projectId: '' });
     expect(parseRoute('/bidding')).toEqual({ tab: 'bidding', projectId: '' });
+    expect(parseRoute('/products')).toEqual({ tab: 'products', projectId: '' });
     expect(parseRoute('/partners')).toEqual({ tab: 'partners', projectId: '' });
     expect(parseRoute('/users')).toEqual({ tab: 'users', projectId: '' });
     expect(parseRoute('/projects/proj-yb04/dashboard')).toEqual({ tab: 'dashboard', projectId: 'proj-yb04' });
+    expect(parseRoute('/projects/proj-yb04/tasks')).toEqual({ tab: 'tasks', projectId: 'proj-yb04' });
     expect(parseRoute('/projects/proj-yb04/fulfillment')).toEqual({ tab: 'fulfillment', projectId: 'proj-yb04' });
-    expect(parseRoute('/projects/proj-yb04/allocations')).toEqual({ tab: 'allocations', projectId: 'proj-yb04' });
+    expect(parseRoute('/projects/proj-yb04/allocations')).toEqual({ tab: 'fulfillment', projectId: 'proj-yb04' });
     expect(parseRoute('/projects/proj-yb04/locations')).toEqual({ tab: 'locations', projectId: 'proj-yb04' });
     expect(parseRoute('/projects/proj%2001/dashboard')).toEqual({ tab: 'dashboard', projectId: 'proj 01' });
   });
@@ -30,8 +32,10 @@ describe('SPA URL Router (SPEC-012)', () => {
     expect(buildRoutePath({ tab: 'login' })).toBe('/login');
     expect(buildRoutePath({ tab: 'portfolio' })).toBe('/portfolio');
     expect(buildRoutePath({ tab: 'bidding' })).toBe('/bidding');
+    expect(buildRoutePath({ tab: 'products' })).toBe('/products');
     expect(buildRoutePath({ tab: 'partners' })).toBe('/partners');
     expect(buildRoutePath({ tab: 'users' })).toBe('/users');
+    expect(buildRoutePath({ tab: 'tasks', projectId: 'proj-yb04' })).toBe('/projects/proj-yb04/tasks');
     expect(buildRoutePath({ tab: 'fulfillment', projectId: 'proj-yb04' })).toBe('/projects/proj-yb04/fulfillment');
     expect(buildRoutePath({ tab: 'dashboard', projectId: '' })).toBe('/dashboard');
   });

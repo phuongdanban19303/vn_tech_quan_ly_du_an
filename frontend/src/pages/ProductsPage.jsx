@@ -1,53 +1,66 @@
-import React, { useState } from 'react';
-import { Plus } from 'lucide-react';
-import { ORIGIN_TYPES, PRODUCT_CATEGORIES, filterProducts } from '../domain/products.js';
+import React, { useMemo, useState } from 'react';
+import { Plus, FileSpreadsheet, Package, Search, Pencil } from 'lucide-react';
+import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import { formatVnd } from '../utils/formatters.js';
+import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 
-export default function ProductsPage({ products, partners, searchQuery, onAddProduct, onEditProduct }) {
-  const [category, setCategory] = useState('');
-  const [manufacturerId, setManufacturerId] = useState('');
+const CATEGORY_OPTIONS = [
+  { value: 'DIEN_TU_CNTT', label: 'Điện tử & CNTT' },
+  { value: 'NOI_THAT', label: 'Nội thất & Bàn ghế' },
+  { value: 'DIEN_LANH', label: 'Điện lạnh' },
+  { value: 'BEP_INOX', label: 'Thiết bị Bếp Inox' },
+  { value: 'HOC_CU', label: 'Học cụ & Thiết bị GD' },
+  { value: 'KHAC', label: 'Khác' }
+];
+
+const EMPTY_FORM = {
+  sku: '',
+  name: '',
+  unit: 'Chiếc',
+  category: 'KHAC',
+  unitPriceVat: 0,
+  originType: 'DOMESTIC_VN',
+  defaultRequiresInstallation: true,
+  brand: '',
+  note: ''
+};
+
+export default function ProductsPage({
+  products = [],
+  searchQuery = '',
+  onAddProduct,
+  onEditProduct,
+  onBulkImportProducts
+}) {
+  const [localSearch, setLocalSearch] = useState('');
+  const [originFilter, setOriginFilter] = useState('all');
+  const [installFilter, setInstallFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
   const [errorMsg, setErrorMsg] = useState('');
-  const [form, setForm] = useState({
-    sku: '',
-    name: '',
-    category: 'TV',
-    brand: '',
-    manufacturerId: '',
-    origin: 'Việt Nam',
-    originType: ORIGIN_TYPES.DOMESTIC_VN,
-    defaultRequiresInstallation: true,
-    unit: 'Chiếc',
-    unitPriceVat: 0,
-    note: ''
-  });
 
-  const suppliers = partners.filter((p) => p.type === 'SUPPLIER');
-  const supplierMap = new Map(suppliers.map((s) => [s.id, s]));
+  const effectiveQuery = (localSearch || searchQuery || '').trim().toLowerCase();
 
-  const filtered = filterProducts(products, {
-    category: category || undefined,
-    manufacturerId: manufacturerId || undefined,
-    keyword: searchQuery || undefined
-  });
+  const filtered = useMemo(() => {
+    return (products || []).filter((p) => {
+      if (!p || p.active === false) return false;
+      if (originFilter !== 'all' && (p.originType || 'DOMESTIC_VN') !== originFilter) return false;
+      if (installFilter === 'install' && p.defaultRequiresInstallation === false) return false;
+      if (installFilter === 'non_install' && p.defaultRequiresInstallation !== false) return false;
+      if (effectiveQuery) {
+        const haystack = `${p.sku || ''} ${p.name || ''} ${p.brand || ''} ${p.unit || ''}`.toLowerCase();
+        if (!haystack.includes(effectiveQuery)) return false;
+      }
+      return true;
+    });
+  }, [products, originFilter, installFilter, effectiveQuery]);
 
   const openCreate = () => {
     setEditing(null);
     setErrorMsg('');
-    setForm({
-      sku: '',
-      name: '',
-      category: 'TV',
-      brand: '',
-      manufacturerId: '',
-      origin: 'Việt Nam',
-      originType: ORIGIN_TYPES.DOMESTIC_VN,
-      defaultRequiresInstallation: true,
-      unit: 'Chiếc',
-      unitPriceVat: 0,
-      note: ''
-    });
+    setForm(EMPTY_FORM);
     setShowModal(true);
   };
 
@@ -55,155 +68,245 @@ export default function ProductsPage({ products, partners, searchQuery, onAddPro
     setEditing(prod);
     setErrorMsg('');
     setForm({
-      sku: prod.sku,
-      name: prod.name,
-      category: prod.category,
+      sku: prod.sku || '',
+      name: prod.name || '',
+      unit: prod.unit || 'Chiếc',
+      category: prod.category || 'KHAC',
+      unitPriceVat: Number(prod.unitPriceVat || 0),
+      originType: prod.originType || 'DOMESTIC_VN',
+      defaultRequiresInstallation: prod.defaultRequiresInstallation !== false,
       brand: prod.brand || '',
-      manufacturerId: prod.manufacturerId || '',
-      origin: prod.origin || '',
-      originType: prod.originType || ORIGIN_TYPES.DOMESTIC_VN,
-      defaultRequiresInstallation: prod.defaultRequiresInstallation !== undefined ? Boolean(prod.defaultRequiresInstallation) : true,
-      unit: prod.unit,
-      unitPriceVat: prod.unitPriceVat,
       note: prod.note || ''
     });
     setShowModal(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     try {
       const payload = {
         ...form,
-        manufacturerId: form.manufacturerId || null,
+        sku: form.sku.trim().toUpperCase(),
+        name: form.name.trim(),
+        unit: form.unit.trim() || 'Chiếc',
         unitPriceVat: Number(form.unitPriceVat || 0)
       };
       if (editing) {
-        onEditProduct(editing.id, payload);
+        await onEditProduct(editing.id, payload);
       } else {
-        onAddProduct(payload);
+        await onAddProduct(payload);
       }
       setShowModal(false);
     } catch (err) {
-      setErrorMsg(err.message || 'Không thể lưu sản phẩm.');
+      setErrorMsg(err?.message || 'Không thể lưu sản phẩm.');
     }
   };
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Lọc theo nhóm hàng"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
-          >
-            <option value="">Tất cả nhóm hàng ({products.length})</option>
-            {Object.entries(PRODUCT_CATEGORIES).map(([k, label]) => (
-              <option key={k} value={k}>[{k}] {label}</option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Lọc theo hãng sản xuất"
-            value={manufacturerId}
-            onChange={(e) => setManufacturerId(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
-          >
-            <option value="">Tất cả hãng sản xuất</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
-          </select>
-          <span className="text-xs text-slate-500">Hiển thị {filtered.length} mặt hàng</span>
+      {/* Header Toolbar */}
+      <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+            <Package className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="text-sm font-bold text-slate-900">
+              Kho Danh mục Sản phẩm chung ({products.filter((p) => p.active !== false).length} mặt hàng)
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Nạp 1 lần toàn bộ danh mục sản phẩm (VD: 159 mặt hàng) để tích chọn &amp; chia đơn nhập mua ngay tại Bước 1 của mọi dự án.
+            </div>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Thêm sản phẩm mới
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onBulkImportProducts && (
+            <button
+              type="button"
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel (Danh mục SP)
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm sản phẩm
+          </button>
+        </div>
       </div>
 
+      {/* Filters */}
+      <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2.5 text-xs">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={localSearch}
+            onChange={(e) => setLocalSearch(e.target.value)}
+            placeholder="Tìm theo Mã SP (SKU), Tên sản phẩm, Hãng SX..."
+            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white"
+          />
+        </div>
+        <select
+          aria-label="Lọc nguồn gốc"
+          value={originFilter}
+          onChange={(e) => setOriginFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+        >
+          <option value="all">Tất cả nguồn gốc</option>
+          <option value="IMPORTED">Nhập khẩu (CO-CQ)</option>
+          <option value="DOMESTIC_VN">SX tại VN (GTCNXX)</option>
+        </select>
+        <select
+          aria-label="Lọc lắp đặt"
+          value={installFilter}
+          onChange={(e) => setInstallFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+        >
+          <option value="all">Tất cả lắp đặt</option>
+          <option value="install">Có lắp đặt (Có LĐ)</option>
+          <option value="non_install">Không lắp đặt (Không LĐ)</option>
+        </select>
+        <span className="text-[11px] text-slate-500 font-medium">
+          Đang hiện {filtered.length} / {products.length} SP
+        </span>
+      </div>
+
+      {/* Table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <th className="py-2.5 px-3 font-semibold">Ký mã hiệu</th>
-                <th className="py-2.5 px-3 font-semibold">Tên hàng hóa</th>
-                <th className="py-2.5 px-3 font-semibold">Nhóm</th>
-                <th className="py-2.5 px-3 font-semibold">Hãng SX / NCC</th>
-                <th className="py-2.5 px-3 font-semibold">Xuất xứ &amp; Nguồn gốc</th>
-                <th className="py-2.5 px-3 font-semibold">Mặc định LĐ</th>
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="py-2.5 px-3 font-semibold">Mã SP (SKU)</th>
+                <th className="py-2.5 px-3 font-semibold">Tên sản phẩm</th>
                 <th className="py-2.5 px-3 font-semibold">ĐVT</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Đơn giá (VAT)</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Đơn giá tham khảo</th>
+                <th className="py-2.5 px-3 font-semibold">Nguồn gốc</th>
+                <th className="py-2.5 px-3 font-semibold">Lắp đặt</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((prod) => (
-                <tr key={prod.id} className="hover:bg-slate-50">
-                  <td className="py-2 px-3 font-mono font-semibold text-slate-700">{prod.sku}</td>
-                  <td className="py-2 px-3 font-medium text-slate-900">
-                    <div>{prod.name}</div>
-                    {prod.note && <div className="text-[11px] text-amber-700">{prod.note}</div>}
-                  </td>
-                  <td className="py-2 px-3">
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">{prod.category}</span>
-                  </td>
-                  <td className="py-2 px-3 text-slate-600">
-                    {supplierMap.get(prod.manufacturerId)?.name || prod.brand || '—'}
-                  </td>
-                  <td className="py-2 px-3 text-slate-600">
-                    <div>{prod.origin || '—'}</div>
-                    <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold ${prod.originType === 'IMPORTED' ? 'bg-indigo-50 text-indigo-700' : 'bg-teal-50 text-teal-700'}`}>
-                      {prod.originType === 'IMPORTED' ? 'Nhập khẩu (CO-CQ)' : 'SX tại VN (GTCNXX)'}
-                    </span>
-                  </td>
-                  <td className="py-2 px-3">
-                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${prod.defaultRequiresInstallation !== false ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                      {prod.defaultRequiresInstallation !== false ? 'Có LĐ' : 'Không LĐ'}
-                    </span>
-                  </td>
-                  <td className="py-2 px-3">{prod.unit}</td>
-                  <td className="py-2 px-3 text-right font-semibold tabular-nums">{formatVnd(prod.unitPriceVat)}</td>
-                  <td className="py-2 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(prod)}
-                      className="text-blue-600 hover:underline font-medium cursor-pointer"
-                    >
-                      Sửa
-                    </button>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                    Chưa có sản phẩm nào khớp bộ lọc. Hãy bấm <strong>Import Excel (Danh mục SP)</strong> hoặc <strong>Thêm sản phẩm</strong>.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filtered.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3 font-mono font-semibold text-slate-700">{p.sku}</td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-slate-900">{p.name}</div>
+                      {(p.brand || p.note) && (
+                        <div className="text-[11px] text-slate-500">
+                          {[p.brand, p.note].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">{p.unit}</td>
+                    <td className="py-2.5 px-3 text-right font-semibold tabular-nums text-slate-800">
+                      {formatVnd(p.unitPriceVat || 0)}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          p.originType === 'IMPORTED'
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            : 'bg-teal-50 text-teal-700 border-teal-200'
+                        }`}
+                      >
+                        {p.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX tại VN'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          p.defaultRequiresInstallation !== false
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {p.defaultRequiresInstallation !== false ? 'Có LĐ' : 'Không LĐ'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(p)}
+                        className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Sửa
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
+      {/* Create / Edit Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form onSubmit={handleSubmit} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
             <h3 className="text-base font-bold text-slate-900">
-              {editing ? `Cập nhật sản phẩm ${editing.sku}` : 'Thêm sản phẩm vào Danh mục gốc'}
+              {editing ? `Cập nhật sản phẩm ${editing.sku}` : 'Thêm sản phẩm vào Danh mục chung'}
             </h3>
             {errorMsg && <div className="p-2.5 rounded bg-rose-50 text-xs text-rose-700">{errorMsg}</div>}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Ký mã hiệu (SKU) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã SP (SKU) *</label>
                 <input
                   type="text"
                   required
                   value={form.sku}
                   onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                  placeholder="VD: TV-65-SS"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên sản phẩm *</label>
+                <input
+                  type="text"
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Đơn vị tính *</label>
+                <input
+                  type="text"
+                  required
+                  value={form.unit}
+                  onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Đơn giá tham khảo (đ)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={form.unitPriceVat}
+                  onChange={(e) => setForm({ ...form, unitPriceVat: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
                 />
               </div>
@@ -214,90 +317,52 @@ export default function ProductsPage({ products, partners, searchQuery, onAddPro
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
                 >
-                  {Object.entries(PRODUCT_CATEGORIES).map(([k, label]) => (
-                    <option key={k} value={k}>[{k}] {label}</option>
+                  {CATEGORY_OPTIONS.map((c) => (
+                    <option key={c.value} value={c.value}>{c.label}</option>
                   ))}
                 </select>
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên hàng hóa *</label>
-              <input
-                type="text"
-                required
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-              />
-            </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">ĐVT *</label>
-                <input
-                  type="text"
-                  required
-                  value={form.unit}
-                  onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Đơn giá VAT (đ)</label>
-                <input
-                  type="number"
-                  min="0"
-                  required
-                  value={form.unitPriceVat}
-                  onChange={(e) => setForm({ ...form, unitPriceVat: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Xuất xứ</label>
-                <input
-                  type="text"
-                  value={form.origin}
-                  onChange={(e) => setForm({ ...form, origin: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nguồn gốc (Bước 1 Nhập mua)</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Nguồn gốc</label>
                 <select
                   value={form.originType}
                   onChange={(e) => setForm({ ...form, originType: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
                 >
-                  <option value={ORIGIN_TYPES.DOMESTIC_VN}>SX tại Việt Nam (Yêu cầu GTCNXX)</option>
-                  <option value={ORIGIN_TYPES.IMPORTED}>Hàng nhập khẩu (Yêu cầu CO-CQ)</option>
+                  <option value="DOMESTIC_VN">SX tại VN (GTCNXX)</option>
+                  <option value="IMPORTED">Nhập khẩu (CO-CQ)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Phân loại mặc định (Bước 3)</label>
-                <select
-                  value={form.defaultRequiresInstallation ? 'true' : 'false'}
-                  onChange={(e) => setForm({ ...form, defaultRequiresInstallation: e.target.value === 'true' })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
-                >
-                  <option value="true">Có lắp đặt (Có LĐ → qua Bước 4)</option>
-                  <option value="false">Không lắp đặt (Không LĐ → xong sau Bước 2)</option>
-                </select>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Hãng SX</label>
+                <input
+                  type="text"
+                  value={form.brand}
+                  onChange={(e) => setForm({ ...form, brand: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+              </div>
+              <div className="flex items-end pb-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.defaultRequiresInstallation}
+                    onChange={(e) => setForm({ ...form, defaultRequiresInstallation: e.target.checked })}
+                  />
+                  Cần thi công lắp đặt
+                </label>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Hãng sản xuất / Nhà cung cấp</label>
-              <select
-                value={form.manufacturerId}
-                onChange={(e) => setForm({ ...form, manufacturerId: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
-              >
-                <option value="">— Chưa gán —</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Ghi chú</label>
+              <input
+                type="text"
+                value={form.note}
+                onChange={(e) => setForm({ ...form, note: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+              />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowModal(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
@@ -305,6 +370,25 @@ export default function ProductsPage({ products, partners, searchQuery, onAddPro
             </div>
           </form>
         </div>
+      )}
+
+      {onBulkImportProducts && (
+        <ExcelImportModal
+          open={showImport}
+          entityType={IMPORT_ENTITY_TYPES.PRODUCT}
+          title="Import Danh mục Sản phẩm chung từ Excel (VD: 159 mặt hàng)"
+          subtitle="Tải file Excel mẫu (.xlsx) gồm: Mã SP (SKU), Tên sản phẩm, ĐVT, Đơn giá tham khảo, Nguồn gốc, Có lắp đặt. Nếu trùng Mã SP sẽ tự cập nhật."
+          templateFilePrefix="danh-muc-san-pham"
+          previewColumns={[
+            { key: 'sku', label: 'Mã SP' },
+            { key: 'name', label: 'Tên sản phẩm' },
+            { key: 'unit', label: 'ĐVT' },
+            { key: 'unitPriceVat', label: 'Đơn giá', render: (r) => formatVnd(r.unitPriceVat || 0) },
+            { key: 'originType', label: 'Nguồn gốc', render: (r) => (r.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX tại VN') }
+          ]}
+          onConfirmImport={(rows) => onBulkImportProducts(rows)}
+          onClose={() => setShowImport(false)}
+        />
       )}
     </div>
   );

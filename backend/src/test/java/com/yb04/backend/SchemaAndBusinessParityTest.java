@@ -250,6 +250,13 @@ class SchemaAndBusinessParityTest {
                 .andExpect(jsonPath("$.data.constructions").isArray())
                 .andExpect(jsonPath("$.data.acceptances").isArray());
 
+        // 4b. Staff assigned to a task is auto-added to project.memberIds and sees the project immediately on login
+        String staffAuth = authSupport.ensureUserAndBearerToken("staff-w1", "Nhân viên W1", "w1@yb04.vn", "STAFF");
+        mockMvc.perform(get("/api/projects").header("Authorization", staffAuth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.id=='proj-w1')]").isNotEmpty())
+                .andExpect(jsonPath("$.data[?(@.id=='proj-w1')].memberIds[*]").value(org.hamcrest.Matchers.hasItem("staff-w1")));
+
         // 5. Bidding Step 2 persists startDate & dueDate + Step 3 doc ownerId persists
         mockMvc.perform(post("/api/bid-packages").header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -267,5 +274,70 @@ class SchemaAndBusinessParityTest {
                 .andExpect(jsonPath("$.data.step2.assigneeId").value("staff-w1"))
                 .andExpect(jsonPath("$.data.step2.startDate").value("2026-12-02"))
                 .andExpect(jsonPath("$.data.step2.dueDate").value("2026-12-08"));
+    }
+
+    @Test
+    void supportsSpec013BulkProductsAndPurchaseOrderPricingAnd3DestinationCases() throws Exception {
+        String auth = authSupport.leaderBearer();
+
+        // 1. POST /api/products/bulk creates and upserts catalog items
+        mockMvc.perform(post("/api/products/bulk").header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rows\":["
+                                + "{\"sku\":\"TV65-S13\",\"name\":\"Smart TV 65 S13\",\"unit\":\"Chiếc\",\"category\":\"DIEN_TU_CNTT\",\"unitPriceVat\":14500000,\"originType\":\"IMPORTED\",\"defaultRequiresInstallation\":true},"
+                                + "{\"sku\":\"CM01-S13\",\"name\":\"Chăn màn S13\",\"unit\":\"Bộ\",\"category\":\"KHAC\",\"unitPriceVat\":350000,\"originType\":\"DOMESTIC_VN\",\"defaultRequiresInstallation\":false}"
+                                + "]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+
+        // Upsert updates existing SKU price cleanly instead of 409
+        mockMvc.perform(post("/api/products/bulk").header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rows\":[{\"sku\":\"TV65-S13\",\"name\":\"Smart TV 65 S13 Pro\",\"unit\":\"Chiếc\",\"unitPriceVat\":15000000,\"originType\":\"IMPORTED\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].unitPriceVat").value(15000000.0));
+
+        // Setup supplier, project, leaf location
+        mockMvc.perform(post("/api/partners").header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"sup-s13\",\"code\":\"SUPS13\",\"name\":\"NCC S13\",\"type\":\"SUPPLIER\"}")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/projects").header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"proj-s13\",\"code\":\"PS13\",\"name\":\"Dự án S13\",\"leaderId\":\"user-1\"}")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/locations").header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"loc-s13-a\",\"projectId\":\"proj-s13\",\"code\":\"DA\",\"name\":\"Điểm trường A\",\"levelType\":\"FACILITY\"}")).andExpect(status().isOk());
+
+        // Fetch product id for TV65-S13
+        String productsBody = mockMvc.perform(get("/api/products").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String tvId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(productsBody)
+                .get("data").findValuesAsText("id").stream().findFirst().orElseThrow();
+
+        // 2. TH1 (DIRECT_TO_SITE) without destinationLocationNodeId -> 400
+        mockMvc.perform(post("/api/projects/proj-s13/procurements").header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"NM-S13-BAD\",\"batchName\":\"Lỗi TH1\",\"assigneeId\":\"user-1\",\"supplierId\":\"sup-s13\",\"orderedAt\":\"2026-12-17\",\"deliveryDestinationType\":\"DIRECT_TO_SITE\",\"items\":[{\"productId\":\"" + tvId + "\",\"qty\":5,\"unitPrice\":14000000}]}"))
+                .andExpect(status().isBadRequest());
+
+        // 3. TH1 valid -> computes lineTotal & totalAmount, and when received does NOT show up in Hub summary
+        mockMvc.perform(post("/api/projects/proj-s13/procurements").header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"po-s13-1\",\"code\":\"NM-S13-01\",\"batchName\":\"Đơn giao thẳng Điểm A\",\"assigneeId\":\"user-1\",\"supplierId\":\"sup-s13\",\"orderedAt\":\"2026-12-17\",\"deliveryDestinationType\":\"DIRECT_TO_SITE\",\"destinationLocationNodeId\":\"loc-s13-a\",\"items\":[{\"productId\":\"" + tvId + "\",\"qty\":8,\"unitPrice\":14000000}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deliveryDestinationType").value("DIRECT_TO_SITE"))
+                .andExpect(jsonPath("$.data.destinationLocationNodeId").value("loc-s13-a"))
+                .andExpect(jsonPath("$.data.totalAmount").value(112000000.0))
+                .andExpect(jsonPath("$.data.items[0].lineTotal").value(112000000.0));
+
+        // 4. TH2 (COMPANY_WAREHOUSE) defaults hubLocationNote to "Kho chính Công ty"
+        mockMvc.perform(post("/api/projects/proj-s13/procurements").header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"po-s13-2\",\"code\":\"NM-S13-02\",\"batchName\":\"Đơn về Kho Công ty\",\"assigneeId\":\"user-1\",\"supplierId\":\"sup-s13\",\"orderedAt\":\"2026-12-17\",\"deliveryDestinationType\":\"COMPANY_WAREHOUSE\",\"items\":[{\"productId\":\"" + tvId + "\",\"qty\":2,\"unitPrice\":14500000}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deliveryDestinationType").value("COMPANY_WAREHOUSE"))
+                .andExpect(jsonPath("$.data.hubLocationNote").value("Kho chính Công ty"))
+                .andExpect(jsonPath("$.data.totalAmount").value(29000000.0));
     }
 }

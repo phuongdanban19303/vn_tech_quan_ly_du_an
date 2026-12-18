@@ -183,6 +183,16 @@ function collectAssignedProjectIds(userId, state = {}) {
   addFromList(state.constructions);
   addFromList(state.acceptances);
 
+  if (Array.isArray(state.projectTasks)) {
+    for (const pTask of state.projectTasks) {
+      if (!pTask || !pTask.projectId) continue;
+      const isOpen = pTask.assigneeId === null || pTask.assigneeId === undefined || String(pTask.assigneeId).trim() === '';
+      if (isOpen || pTask.assigneeId === userId) {
+        projectIds.add(pTask.projectId);
+      }
+    }
+  }
+
   if (Array.isArray(state.steps)) {
     for (const step of state.steps) {
       if (!step || !step.projectId) continue;
@@ -250,10 +260,14 @@ export function getAccessibleBidPackages(actor, state = {}) {
   }
   return packages.filter((pkg) => {
     if (!pkg) return false;
+    if (pkg.createdBy === actor.id) return true;
     if (pkg.step1?.assigneeId === actor.id) return true;
     if (pkg.step2?.assigneeId === actor.id) return true;
-    if (pkg.step4?.assigneeId === actor.id) return true;
-    const docs = Array.isArray(pkg.step3?.documents) ? pkg.step3.documents : [];
+    if (pkg.step3?.assigneeId === actor.id) return true;
+    if (pkg.step4?.signerId === actor.id || pkg.step4?.assigneeId === actor.id) return true;
+    const docs = Array.isArray(pkg.step3?.requiredDocuments)
+      ? pkg.step3.requiredDocuments
+      : (Array.isArray(pkg.step3?.documents) ? pkg.step3.documents : []);
     return docs.some((doc) => doc && (doc.ownerId === actor.id || doc.assigneeId === actor.id));
   });
 }
@@ -274,7 +288,7 @@ export function canEditTask(actor, task) {
   if (!task || typeof task !== 'object') {
     return false;
   }
-  return task.assigneeId === actor.id;
+  return task.assigneeId === actor.id || task.signerId === actor.id || task.ownerId === actor.id;
 }
 
 /**

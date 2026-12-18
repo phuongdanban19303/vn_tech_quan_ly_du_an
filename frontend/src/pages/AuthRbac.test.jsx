@@ -15,8 +15,8 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     fireEvent.click(screen.getByRole('button', { name: /^Đăng nhập$/i }));
 
     expect(screen.getAllByText(/Báo cáo tổng Các dự án/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Nhân sự \(Vai trò động\)/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Khôi phục mẫu YB04/i })).toBeInTheDocument();
+    expect(screen.getByText(/Nhân sự & Phân quyền/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Khôi phục mẫu YB04/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Đăng xuất/i })).toBeInTheDocument();
   });
 
@@ -28,7 +28,7 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
 
     // Ẩn các mục chỉ dành cho Leader
     expect(screen.queryByText(/Báo cáo tổng Các dự án/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Nhân sự \(Vai trò động\)/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nhân sự & Phân quyền/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Khôi phục mẫu YB04/i })).not.toBeInTheDocument();
 
     // Chỉ thấy dự án được phân công (Yên Bài 04)
@@ -37,8 +37,8 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
 
     // Chuyển sang Quy trình Cấp hàng (5 Bước)
     fireEvent.click(screen.getByRole('button', { name: /Quy trình Cấp hàng \(5 Bước\)/i }));
-    // Nhân viên không thấy nút Tạo lô nhập mua
-    expect(screen.queryByRole('button', { name: /Tạo lô nhập mua/i })).not.toBeInTheDocument();
+    // Nhân viên không thấy nút Tạo đơn nhập mua
+    expect(screen.queryByRole('button', { name: /Tạo đơn nhập mua/i })).not.toBeInTheDocument();
     // Có phân biệt việc của mình vs chỉ xem
     expect(screen.getAllByText(/Việc của bạn|Chỉ xem/i).length).toBeGreaterThan(0);
 

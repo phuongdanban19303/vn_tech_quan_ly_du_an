@@ -126,6 +126,12 @@ export const backendAdapter = {
   bulkCreateUsers(rows) {
     return apiRequest('/api/users/bulk', { method: 'POST', body: { rows } });
   },
+  updateUser(userId, patch) {
+    return apiRequest(`/api/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: patch
+    });
+  },
   updateUserRole(userId, systemRole) {
     return apiRequest(`/api/users/${encodeURIComponent(userId)}/role`, {
       method: 'PATCH',
@@ -142,6 +148,17 @@ export const backendAdapter = {
   },
   bulkCreatePartners(rows) {
     return apiRequest('/api/partners/bulk', { method: 'POST', body: { rows } });
+  },
+
+  // Products (Master 159-item Catalog)
+  createProduct(input) {
+    return apiRequest('/api/products', { method: 'POST', body: input });
+  },
+  updateProduct(id, patch) {
+    return apiRequest(`/api/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
+  },
+  bulkCreateProducts(rows) {
+    return apiRequest('/api/products/bulk', { method: 'POST', body: { rows } });
   },
 
   // Locations
@@ -163,6 +180,36 @@ export const backendAdapter = {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/allocations/${encodeURIComponent(allocationId)}/classification`, {
       method: 'PATCH',
       body: patch
+    });
+  },
+
+  // Project Tasks (SPEC-014)
+  fetchProjectTasks(projectId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks`);
+  },
+  createProjectTask(projectId, input) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks`, { method: 'POST', body: input });
+  },
+  applyProjectTaskTemplate(projectId, mode = 'skip_if_exists') {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks/apply-template`, {
+      method: 'POST',
+      body: { mode }
+    });
+  },
+  updateProjectTask(projectId, taskId, patch) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: patch
+    });
+  },
+  claimProjectTask(projectId, taskId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/claim`, {
+      method: 'POST'
+    });
+  },
+  deleteProjectTask(projectId, taskId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE'
     });
   },
 

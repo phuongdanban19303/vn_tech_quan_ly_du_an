@@ -9,27 +9,23 @@ describe('T9: FulfillmentPage — Quy trình 5 Bước Cấp hàng & Thi công',
     window.localStorage.setItem('yb04_auth_session_v1', 'user-1');
   });
 
-  it('điều hướng đầy đủ 5 bước theo Lô hàng (Bỏ chọn sản phẩm lẻ & Gỡ 2 mục thừa khỏi Sidebar)', () => {
+  it('điều hướng đầy đủ 5 bước theo SPEC-013 (Bỏ Bảng kê Hàng hóa Dự án, Đơn nhập mua đa mặt hàng + 2 góc nhìn)', () => {
     render(<App />);
 
-    // Sidebar đã gỡ các mục thừa cũ và vẫn bỏ tab Sản phẩm/Thiết bị, mở đúng 1 tab Bảng kê Hàng hóa Dự án
+    // Sidebar đã gỡ Bảng kê Hàng hóa Dự án và bật Danh mục Sản phẩm (SP gốc)
     expect(screen.queryByRole('button', { name: /Đối tiền & Công nợ/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Quy trình & Công việc/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Sản phẩm \/ Thiết bị/i })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /Bảng kê Hàng hóa Dự án/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('button', { name: /Bảng kê Hàng hóa Dự án/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Danh mục Sản phẩm/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Quy trình Cấp hàng \(5 Bước\)/i }));
 
-    // Bước 1: Nhập mua theo Lô hàng + nút mở xem SP trong lô theo ngữ cảnh + nút Import Excel
+    // Bước 1: Đơn nhập mua (hiển thị bảng chi tiết mặt hàng + Đơn giá/Thành tiền + 2 góc nhìn)
     expect(screen.getByText(/NM-YB04-01/i)).toBeInTheDocument();
     expect(screen.getByText(/Lô Smart TV Samsung 65 inch/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Import Excel/i })).toBeInTheDocument();
-    const expandButtons = screen.getAllByRole('button', { name: /Xem SP trong lô/i });
-    expect(expandButtons.length).toBeGreaterThan(0);
-    fireEvent.click(expandButtons[0]);
-    expect(screen.getByText(/Tivi 65 inch/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Tivi 65 inch/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/NM-YB04-02/i)).toBeInTheDocument();
-    expect(screen.getByText(/Trễ hạn NCC hứa giao/i)).toBeInTheDocument();
+    expect(screen.getByText(/Trễ hẹn NCC/i)).toBeInTheDocument();
 
     // Bấm vào file chứng từ đã tải lên -> mở FileViewerModal xem tài liệu
     fireEvent.click(screen.getByRole('button', { name: /HD-VAT-Samsung-YB04\.pdf/i }));

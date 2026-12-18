@@ -1,9 +1,10 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  ListTodo,
   BarChart3,
   Truck,
-  PackageCheck,
+  Package,
   FolderTree,
   Building2,
   Users,
@@ -19,14 +20,15 @@ const COMPANY_NAV = [
 
 const PROJECT_NAV = [
   { id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard },
+  { id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo },
   { id: 'locations', label: 'Cây Địa điểm Triển khai', icon: FolderTree },
-  { id: 'allocations', label: 'Bảng kê Hàng hóa Dự án', icon: PackageCheck },
   { id: 'fulfillment', label: 'Quy trình Cấp hàng (5 Bước)', icon: Truck }
 ];
 
 const MASTER_NAV = [
+  { id: 'products', label: 'Danh mục Sản phẩm (SP gốc)', icon: Package },
   { id: 'partners', label: 'Nhà thầu / NCC / Thợ', icon: Building2 },
-  { id: 'users', label: 'Nhân sự (Vai trò động)', icon: Users }
+  { id: 'users', label: 'Nhân sự & Phân quyền', icon: Users }
 ];
 
 export default function Sidebar({
@@ -197,7 +199,7 @@ export default function Sidebar({
         </nav>
 
         <div className="p-3 border-t border-slate-800 text-[11px] text-slate-400">
-          Dữ liệu lưu tự động trên trình duyệt (<code className="text-slate-200">localStorage</code>)
+          Hệ thống Quản lý Dự án · Java 21 + PostgreSQL
         </div>
       </aside>
     </>

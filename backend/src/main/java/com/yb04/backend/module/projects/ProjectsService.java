@@ -5,10 +5,13 @@ import com.yb04.backend.common.ErrorCode;
 import com.yb04.backend.common.ValidationUtils;
 import com.yb04.backend.entity.BidPackageEntity;
 import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.entity.ProjectTaskEntity;
 import com.yb04.backend.module.partners.PartnersService;
+import com.yb04.backend.module.tasks.ProjectTasksService;
 import com.yb04.backend.module.users.UsersService;
 import com.yb04.backend.repository.BidPackageRepository;
 import com.yb04.backend.repository.ProjectRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -21,17 +24,20 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProjectsService {
     private final ProjectRepository projectRepository;
     private final BidPackageRepository bidPackageRepository;
+    private final ProjectTaskRepository projectTaskRepository;
     private final UsersService usersService;
     private final PartnersService partnersService;
 
     public ProjectsService(
             ProjectRepository projectRepository,
             BidPackageRepository bidPackageRepository,
+            ProjectTaskRepository projectTaskRepository,
             UsersService usersService,
             PartnersService partnersService
     ) {
         this.projectRepository = projectRepository;
         this.bidPackageRepository = bidPackageRepository;
+        this.projectTaskRepository = projectTaskRepository;
         this.usersService = usersService;
         this.partnersService = partnersService;
     }
@@ -116,6 +122,11 @@ public class ProjectsService {
                 : "active");
         entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
         ProjectEntity saved = projectRepository.save(entity);
+        if (!Boolean.FALSE.equals(body.get("autoApplyTaskTemplate"))
+                && !projectTaskRepository.existsByProjectId(saved.getId())) {
+            List<ProjectTaskEntity> defaults = ProjectTasksService.buildDefaultTasks(saved.getId(), leaderId);
+            projectTaskRepository.saveAll(defaults);
+        }
         if (sourceBidId != null) {
             bidPackageRepository.findById(sourceBidId).ifPresent(pkg -> {
                 if (pkg.getLinkedProjectId() == null || pkg.getLinkedProjectId().isBlank()) {
@@ -201,6 +212,25 @@ public class ProjectsService {
         }
         current.setMemberIds(nextMembers);
         return projectRepository.save(current);
+    }
+
+    @Transactional
+    public void ensureProjectMember(String projectId, String userId) {
+        if (projectId == null || projectId.isBlank() || userId == null || userId.isBlank()) {
+            return;
+        }
+        ProjectEntity project = projectRepository.findById(projectId).orElse(null);
+        if (project == null) {
+            return;
+        }
+        List<String> currentMembers = project.getMemberIds() != null
+                ? new ArrayList<>(project.getMemberIds())
+                : new ArrayList<>();
+        if (!currentMembers.contains(userId)) {
+            currentMembers.add(userId);
+            project.setMemberIds(currentMembers);
+            projectRepository.save(project);
+        }
     }
 
     private String asString(Object val) {

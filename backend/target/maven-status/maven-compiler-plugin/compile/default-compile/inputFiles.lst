@@ -18,6 +18,7 @@ C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\ent
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\entity\ProductEntity.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\entity\ProjectAllocationEntity.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\entity\ProjectEntity.java
+C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\entity\ProjectTaskEntity.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\entity\StoredFileEntity.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\entity\UserEntity.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\allocations\AllocationsController.java
@@ -44,6 +45,8 @@ C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\mod
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\projects\ProjectsService.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\reports\ReportsController.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\reports\ReportsService.java
+C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\tasks\ProjectTasksController.java
+C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\tasks\ProjectTasksService.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\users\UsersController.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\users\UsersService.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\module\workspace\WorkspaceController.java
@@ -58,6 +61,7 @@ C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\rep
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\repository\ProductRepository.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\repository\ProjectAllocationRepository.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\repository\ProjectRepository.java
+C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\repository\ProjectTaskRepository.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\repository\StoredFileRepository.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\repository\UserRepository.java
 C:\Users\Asus\Documents\Quan_ly_du_an\backend\src\main\java\com\yb04\backend\Yb04BackendApplication.java

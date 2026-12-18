@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ShoppingCart, Truck, GitFork, Wrench, FileCheck2 } from 'lucide-react';
 import { formatVnd } from '../utils/formatters.js';
 import { evaluateBatchClassificationGate } from '../domain/fulfillment-delivery.js';
@@ -35,9 +35,16 @@ export default function FulfillmentPage({
   onAddAcceptanceDoc,
   onUploadAcceptanceFile,
   onUpdateAcceptanceDocStatus,
-  onCompleteAcceptance
+  onCompleteAcceptance,
+  onImportBom
 }) {
   const [activeStep, setActiveStep] = useState(1);
+
+  useEffect(() => {
+    if (project?.__jumpStep >= 1 && project?.__jumpStep <= 5) {
+      setActiveStep(project.__jumpStep);
+    }
+  }, [project?.__jumpStep, project?.__jumpStamp]);
 
   const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
   const totalDeliveryCost = deliveries.reduce((s, d) => s + (d.totalDeliveryCost || 0), 0);
@@ -51,8 +58,8 @@ export default function FulfillmentPage({
   const stepsMeta = [
     {
       num: 1,
-      title: 'B1. Nhập mua',
-      sub: `${receivedProcs}/${procurements.length} lô nhập`,
+      title: 'B1. Đơn nhập mua',
+      sub: `${receivedProcs}/${procurements.length} đơn nhập`,
       icon: ShoppingCart
     },
     {
@@ -86,9 +93,9 @@ export default function FulfillmentPage({
       {/* Top KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Lô nhập mua</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Đơn nhập mua</div>
           <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-            {receivedProcs}/{procurements.length} <span className="text-xs font-normal text-slate-500">lô đã đủ chứng từ</span>
+            {receivedProcs}/{procurements.length} <span className="text-xs font-normal text-slate-500">đơn đã bàn giao</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
@@ -143,11 +150,13 @@ export default function FulfillmentPage({
           allocations={allocations}
           products={products}
           partners={partners}
+          locations={locations}
           users={users}
           onCreateProcurement={onCreateProcurement}
           onBulkImportProcurements={onBulkImportProcurements}
           onUpdateProcurement={onUpdateProcurement}
           onAddProcurementFile={onAddProcurementFile}
+          onImportBom={onImportBom}
         />
       )}
 

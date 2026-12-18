@@ -70,6 +70,21 @@ public class ProcurementBatchEntity {
     @Column(name = "hub_location_note", columnDefinition = "TEXT")
     private String hubLocationNote = "";
 
+    @Column(name = "delivery_destination_type", nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'OTHER_HUB' NOT NULL")
+    private String deliveryDestinationType = "OTHER_HUB";
+
+    @Column(name = "destination_location_node_id", length = 64)
+    private String destinationLocationNodeId;
+
+    @Column(name = "destination_contact_name", columnDefinition = "VARCHAR(255) DEFAULT ''")
+    private String destinationContactName = "";
+
+    @Column(name = "destination_contact_phone", columnDefinition = "VARCHAR(64) DEFAULT ''")
+    private String destinationContactPhone = "";
+
+    @Column(name = "total_amount", nullable = false, columnDefinition = "DOUBLE PRECISION DEFAULT 0 NOT NULL")
+    private Double totalAmount = 0.0;
+
     @Column(name = "ordered_at", nullable = false, length = 64)
     private String orderedAt;
 
@@ -123,6 +138,16 @@ public class ProcurementBatchEntity {
     public void setRouteNote(String routeNote) { this.routeNote = routeNote; }
     public String getHubLocationNote() { return hubLocationNote; }
     public void setHubLocationNote(String hubLocationNote) { this.hubLocationNote = hubLocationNote != null ? hubLocationNote : ""; }
+    public String getDeliveryDestinationType() { return deliveryDestinationType; }
+    public void setDeliveryDestinationType(String deliveryDestinationType) { this.deliveryDestinationType = deliveryDestinationType != null && !deliveryDestinationType.isBlank() ? deliveryDestinationType : "OTHER_HUB"; }
+    public String getDestinationLocationNodeId() { return destinationLocationNodeId; }
+    public void setDestinationLocationNodeId(String destinationLocationNodeId) { this.destinationLocationNodeId = destinationLocationNodeId; }
+    public String getDestinationContactName() { return destinationContactName; }
+    public void setDestinationContactName(String destinationContactName) { this.destinationContactName = destinationContactName != null ? destinationContactName : ""; }
+    public String getDestinationContactPhone() { return destinationContactPhone; }
+    public void setDestinationContactPhone(String destinationContactPhone) { this.destinationContactPhone = destinationContactPhone != null ? destinationContactPhone : ""; }
+    public Double getTotalAmount() { return totalAmount; }
+    public void setTotalAmount(Double totalAmount) { this.totalAmount = totalAmount != null ? totalAmount : 0.0; }
     public String getOrderedAt() { return orderedAt; }
     public void setOrderedAt(String orderedAt) { this.orderedAt = orderedAt; }
     public String getSupplierPromisedAt() { return supplierPromisedAt; }

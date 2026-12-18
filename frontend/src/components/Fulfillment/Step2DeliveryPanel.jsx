@@ -36,7 +36,7 @@ export default function Step2DeliveryPanel({
   onAddDeliveryFile
 }) {
   const { openFileViewer } = useFileViewer();
-  const { isLeader, canEditTask } = useAuth();
+  const { currentUser, isLeader, canEditTask } = useAuth();
   const projectLocations = locations.filter((l) => l.projectId === project.id && l.active !== false);
   const leafLocations = getLeafLocations(project.id, locations);
   const locMap = new Map(projectLocations.map((l) => [l.id, l]));
@@ -46,11 +46,13 @@ export default function Step2DeliveryPanel({
   const allocMap = new Map(allocations.map((a) => [a.id, a]));
 
   const [showCreate, setShowCreate] = useState(false);
+  const [createReceipts, setCreateReceipts] = useState([]);
   const [showImport, setShowImport] = useState(false);
   const [distributeBatch, setDistributeBatch] = useState(null);
   const [distAssigneeId, setDistAssigneeId] = useState(users[0]?.id || '');
   const [distPlannedAt, setDistPlannedAt] = useState(new Date().toISOString().slice(0, 10));
   const [distRows, setDistRows] = useState([]);
+  const [distReceipts, setDistReceipts] = useState([]);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [itemSplits, setItemSplits] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
@@ -58,10 +60,11 @@ export default function Step2DeliveryPanel({
 
   const handleOpenDistribute = (batch) => {
     setErrorMsg('');
-    const drafts = buildDistributionDraftsFromBatch(batch, allocations, leafLocations);
+    const drafts = buildDistributionDraftsFromBatch(batch, allocations, leafLocations, deliveries);
     setDistBatch(batch);
     setDistAssigneeId(batch.assigneeId || users[0]?.id || '');
     setDistPlannedAt(new Date().toISOString().slice(0, 10));
+    setDistReceipts([]);
     setDistRows(
       drafts.map((d, idx) => ({
         key: `${Date.now()}-${idx}`,
@@ -154,6 +157,7 @@ export default function Step2DeliveryPanel({
           offsiteWarehouseNote: offPct > 0 ? r.offsiteWarehouseNote.trim() : '',
           shippingCost: Number(r.shippingCost || 0),
           extraCosts: [],
+          handoverReceiptFiles: distReceipts,
           items: rowItems
         });
       }
@@ -165,6 +169,7 @@ export default function Step2DeliveryPanel({
           await onCreateDelivery(payload);
         }
       }
+      setDistReceipts([]);
       setDistributeBatch(null);
     } catch (err) {
       setErrorMsg(err.message || 'Không thể phân phát lô hàng.');
@@ -230,6 +235,7 @@ export default function Step2DeliveryPanel({
       extraCostName: '',
       extraCostAmount: 0
     }));
+    setCreateReceipts([]);
     setShowCreate(true);
   };
 
@@ -277,39 +283,57 @@ export default function Step2DeliveryPanel({
         incidentNote: form.incidentNote,
         shippingCost: Number(form.shippingCost || 0),
         extraCosts,
+        handoverReceiptFiles: createReceipts,
         items: payloadItems
       });
+      setCreateReceipts([]);
       setShowCreate(false);
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tạo đợt giao nhận.');
     }
   };
 
+  const buildReceiptPayloadList = async (files) => {
+    const out = [];
+    for (const file of files) {
+      const payload = await prepareUploadedFilePayload(file, {
+        uploadedBy: currentUser?.id || users[0]?.id,
+        uploadedByName: currentUser?.fullName || ''
+      });
+      out.push({
+        ...payload,
+        id: payload.id || payload.fileId || `att-del-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        approvalStatus: 'pending'
+      });
+    }
+    return out;
+  };
+
   const handleUploadReceipt = async (batchId, fileEvent) => {
-    const file = fileEvent.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(fileEvent.target.files || []);
+    if (files.length === 0) return;
     setErrorMsg('');
     try {
-      const payload = await prepareUploadedFilePayload(file, {
-        uploadedBy: users[0]?.id
-      });
-      await onAddDeliveryFile(batchId, payload);
+      const payloads = await buildReceiptPayloadList(files);
+      for (const payload of payloads) {
+        await onAddDeliveryFile(batchId, payload);
+      }
       fileEvent.target.value = '';
     } catch (err) {
-      setErrorMsg(err.message || 'Không thể tải Biên bản giao nhận.');
+      setErrorMsg(err.message || 'Không thể tải Biên bản bàn giao.');
     }
   };
 
-  const handleQuickReceipt = async (batchId) => {
+  const handleModalReceiptUpload = async (fileEvent, setter) => {
+    const files = Array.from(fileEvent.target.files || []);
+    if (files.length === 0) return;
     setErrorMsg('');
     try {
-      await onAddDeliveryFile(batchId, {
-        fileName: `BB-Giao-Nhan-${batchId}.pdf`,
-        sizeBytes: 310000,
-        uploadedBy: users[0]?.id
-      });
+      const payloads = await buildReceiptPayloadList(files);
+      setter((prev) => [...prev, ...payloads]);
+      fileEvent.target.value = '';
     } catch (err) {
-      setErrorMsg(err.message || 'Không thể đính kèm Biên bản.');
+      setErrorMsg(err.message || 'Không thể tải Biên bản bàn giao.');
     }
   };
 
@@ -376,51 +400,65 @@ export default function Step2DeliveryPanel({
       )}
 
       {/* Hub-and-Spoke Ready Batches from Step 1 */}
-      {readyHubBatches.length > 0 && (
-        <div className="bg-blue-50/60 border border-blue-200 rounded-xl p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
-                <Share2 className="w-3.5 h-3.5 text-blue-600" />
-                Lô hàng đã về Điểm tập kết — Sẵn sàng phân phát xuống các điểm nhỏ ({readyHubBatches.length})
-              </div>
-              <div className="text-[11px] text-blue-800/80">
-                Kế thừa trực tiếp danh sách hàng từ Bước 1 (không cần nhập lại sản phẩm). Điểm nhỏ nào không chứa được thì tích ghi chú gửi nhờ bên khác.
+      {readyHubBatches.length > 0 && (() => {
+        const pendingCount = readyHubBatches.filter((h) => !h.isFullyDistributed).length;
+        return (
+          <div className="bg-blue-50/60 border border-blue-200 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                  <Share2 className="w-3.5 h-3.5 text-blue-600" />
+                  Lô hàng từ Bước 1 đã về Điểm tập kết ({readyHubBatches.length} lô · {pendingCount > 0 ? `${pendingCount} lô còn hàng cần phân phát` : 'Đã phân phát đủ 100%'})
+                </div>
+                <div className="text-[11px] text-blue-800/80">
+                  Lấy tự động từ các lô đã chốt <strong>Đã nhập hàng</strong> ở Bước 1 &amp; tự trừ số lượng đã chia xuống các điểm nhỏ bên dưới.
+                </div>
               </div>
             </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {readyHubBatches.map(({ batch, distributedCount, isDistributed }) => (
-              <div key={batch.id} className="bg-white border border-blue-100 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
-                  <div className="font-bold text-slate-900 truncate">
-                    <span className="font-mono text-slate-500 mr-1.5">{batch.code}</span>
-                    {batch.batchName}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {readyHubBatches.map(({ batch, distributedCount, totalBatchQty, distributedQty, remainingQty, isFullyDistributed }) => (
+                <div key={batch.id} className="bg-white border border-blue-100 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 truncate">
+                      <span className="font-mono text-slate-500 mr-1.5">{batch.code}</span>
+                      {batch.batchName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {batch.hubLocationNote ? `Tập kết: ${batch.hubLocationNote} · ` : ''}
+                      {totalBatchQty > 0
+                        ? `Đã phân phát ${distributedQty}/${totalBatchQty} ĐV (${distributedCount} đợt)`
+                        : (batch.quantitySummary || `${(batch.items || []).length} mặt hàng`)}
+                      {' · '}
+                      <span className={isFullyDistributed ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                        {isFullyDistributed
+                          ? 'Đã phân phát đủ 100%'
+                          : (totalBatchQty > 0 ? `Còn ${remainingQty} ĐV chờ phân phát` : 'Chờ phân phát')}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">
-                    {batch.hubLocationNote ? `Tập kết: ${batch.hubLocationNote} · ` : ''}
-                    {batch.quantitySummary || `${(batch.items || []).length} mặt hàng`}
-                    {' · '}
-                    <span className={isDistributed ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                      {isDistributed ? `Đã tạo ${distributedCount} đợt phân phát` : 'Chờ phân phát'}
+                  {isFullyDistributed ? (
+                    <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Đã phân phát đủ
                     </span>
-                  </div>
+                  ) : (
+                    isLeader && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDistribute(batch)}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Share2 className="w-3 h-3" />
+                        {distributedCount > 0 ? 'Phân phát phần còn lại' : 'Phân phát lô này'}
+                      </button>
+                    )
+                  )}
                 </div>
-                {isLeader && (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenDistribute(batch)}
-                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                  >
-                    <Share2 className="w-3 h-3" />
-                    Phân phát lô này
-                  </button>
-                )}
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {deliveries.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
@@ -613,33 +651,25 @@ export default function Step2DeliveryPanel({
                     ))}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {latestReceipt ? (
-                      <AttachmentChip
-                        file={latestReceipt}
-                        scope="delivery"
-                        entityId={del.id}
-                        ownerAssigneeId={del.assigneeId}
-                      />
+                    {Array.isArray(del.handoverReceiptFiles) && del.handoverReceiptFiles.length > 0 ? (
+                      del.handoverReceiptFiles.map((receiptFile, rIdx) => (
+                        <AttachmentChip
+                          key={receiptFile.id || receiptFile.fileId || rIdx}
+                          file={receiptFile}
+                          scope="delivery"
+                          entityId={del.id}
+                          ownerAssigneeId={del.assigneeId}
+                        />
+                      ))
                     ) : (
-                      <span className="text-xs text-amber-700 font-medium">Chưa có Biên bản giao nhận</span>
+                      <span className="text-xs text-amber-700 font-medium">Chưa có Biên bản bàn giao</span>
                     )}
                     {(isLeader || (editable && !receiptLocked)) && (
-                      <>
-                        <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
-                          <Upload className="w-3.5 h-3.5" />
-                          Tải Biên bản
-                          <input type="file" className="hidden" onChange={(e) => handleUploadReceipt(del.id, e)} />
-                        </label>
-                        {!latestReceipt && (
-                          <button
-                            type="button"
-                            onClick={() => handleQuickReceipt(del.id)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-medium cursor-pointer"
-                          >
-                            +BB mẫu
-                          </button>
-                        )}
-                      </>
+                      <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        Tải Biên bản bàn giao
+                        <input type="file" multiple className="hidden" onChange={(e) => handleUploadReceipt(del.id, e)} />
+                      </label>
                     )}
                     {editable && del.status !== DELIVERY_STATUSES.DELIVERED && (
                       <button
@@ -794,6 +824,33 @@ export default function Step2DeliveryPanel({
                   )}
                 </div>
               ))}
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700">Biên bản bàn giao đính kèm ({distReceipts.length} file)</span>
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-700 font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  Tải Biên bản bàn giao
+                  <input type="file" multiple className="hidden" onChange={(e) => handleModalReceiptUpload(e, setDistReceipts)} />
+                </label>
+              </div>
+              {distReceipts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {distReceipts.map((f, idx) => (
+                    <span key={f.id || idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px]">
+                      <span>{f.fileName}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDistReceipts((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-rose-600 cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -1012,6 +1069,36 @@ export default function Step2DeliveryPanel({
                 />
               </div>
             </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-semibold text-slate-800">Biên bản bàn giao / giao nhận ({createReceipts.length} file)</span>
+                  <div className="text-[11px] text-slate-500">Có thể tải lên ngay khi tạo hoặc bổ sung sau trên thẻ giao nhận trước khi chốt Đã giao nhận.</div>
+                </div>
+                <label className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-700 font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  Tải Biên bản bàn giao
+                  <input type="file" multiple aria-label="Tải Biên bản bàn giao khi tạo" className="hidden" onChange={(e) => handleModalReceiptUpload(e, setCreateReceipts)} />
+                </label>
+              </div>
+              {createReceipts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {createReceipts.map((f, idx) => (
+                    <span key={f.id || idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px]">
+                      <span>{f.fileName}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCreateReceipts((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-rose-600 cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowCreate(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
               <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu đợt giao nhận</button>

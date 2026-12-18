@@ -7,6 +7,16 @@ import {
 } from './errors.js';
 import { SYSTEM_ROLES, validateSystemRole } from './auth-rbac.js';
 
+export const JOB_TITLE_SUGGESTIONS = Object.freeze([
+  'Quản lý dự án',
+  'Kế toán',
+  'Mua hàng',
+  'Kho vận & Giao nhận',
+  'Kỹ thuật Triển khai',
+  'Vận hành & Hồ sơ',
+  'Giám sát'
+]);
+
 export const DYNAMIC_ROLES = Object.freeze({
   LEADER: 'Leader dự án',
   KE_TOAN: 'Kế toán / Đối tiền',

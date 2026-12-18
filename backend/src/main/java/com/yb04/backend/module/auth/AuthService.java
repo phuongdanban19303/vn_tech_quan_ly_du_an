@@ -9,6 +9,7 @@ import com.yb04.backend.repository.AcceptanceDossierRepository;
 import com.yb04.backend.repository.ConstructionTaskRepository;
 import com.yb04.backend.repository.DeliveryBatchRepository;
 import com.yb04.backend.repository.ProcurementBatchRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
 import com.yb04.backend.repository.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -32,6 +33,7 @@ public class AuthService {
     private final DeliveryBatchRepository deliveryRepository;
     private final ConstructionTaskRepository constructionRepository;
     private final AcceptanceDossierRepository acceptanceRepository;
+    private final ProjectTaskRepository projectTaskRepository;
 
     public AuthService(
             JwtTokenProvider jwtTokenProvider,
@@ -39,7 +41,8 @@ public class AuthService {
             ProcurementBatchRepository procurementRepository,
             DeliveryBatchRepository deliveryRepository,
             ConstructionTaskRepository constructionRepository,
-            AcceptanceDossierRepository acceptanceRepository
+            AcceptanceDossierRepository acceptanceRepository,
+            ProjectTaskRepository projectTaskRepository
     ) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.userRepository = userRepository;
@@ -47,6 +50,7 @@ public class AuthService {
         this.deliveryRepository = deliveryRepository;
         this.constructionRepository = constructionRepository;
         this.acceptanceRepository = acceptanceRepository;
+        this.projectTaskRepository = projectTaskRepository;
     }
 
     public static String hashPassword(String raw) {
@@ -264,6 +268,11 @@ public class AuthService {
         boolean inCon = constructionRepository.findByProjectId(projectId).stream()
                 .anyMatch(c -> userId.equals(c.getAssigneeId()));
         if (inCon) return true;
+
+        if (projectTaskRepository.existsByProjectIdAndAssigneeIdIsNull(projectId)
+                || projectTaskRepository.existsByProjectIdAndAssigneeId(projectId, userId)) {
+            return true;
+        }
 
         return acceptanceRepository.findByProjectId(projectId)
                 .map(a -> userId.equals(a.getAssigneeId()))

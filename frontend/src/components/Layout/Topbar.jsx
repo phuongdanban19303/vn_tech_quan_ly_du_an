@@ -1,16 +1,17 @@
 import React from 'react';
-import { Menu, Search, RotateCcw, LogOut, ShieldCheck, UserCheck, Database, WifiOff } from 'lucide-react';
+import { Menu, Search, LogOut, ShieldCheck, UserCheck, Database } from 'lucide-react';
 import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 
 const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
   bidding: 'Quy trình Đấu thầu & Nhận Dự án (4 Bước)',
   dashboard: 'Tổng quan Dự án',
-  fulfillment: 'Quy trình Cấp hàng & Thi công (5 Bước theo Lô hàng)',
-  allocations: 'Bảng kê Hàng hóa Dự án (Tiến độ & Import Excel)',
+  tasks: 'Kế hoạch Đầu việc & Tự nhận việc Dự án',
+  fulfillment: 'Quy trình Cấp hàng & Thi công (5 Bước)',
   locations: 'Cây Địa điểm Triển khai',
+  products: 'Danh mục Sản phẩm gốc (Kho SP chung)',
   partners: 'Danh mục Nhà thầu, NCC & Thợ thi công',
-  users: 'Danh mục Nhân sự & Vai trò động'
+  users: 'Nhân sự, Chức danh & Phân quyền Tài khoản'
 };
 
 export default function Topbar({
@@ -18,7 +19,6 @@ export default function Topbar({
   activeTab,
   searchQuery,
   onSearchChange,
-  onResetSeed,
   onOpenMobileMenu,
   currentUser = null,
   isLeader = true,
@@ -41,6 +41,8 @@ export default function Topbar({
           <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
             {activeTab === 'portfolio' || activeTab === 'bidding' ? (
               <span>Toàn Công ty &amp; Tiền Dự án</span>
+            ) : ['products', 'partners', 'users'].includes(activeTab) ? (
+              <span>Danh mục Nền</span>
             ) : (
               <>
                 <span>{activeProject?.code || 'DA'}</span>
@@ -76,17 +78,6 @@ export default function Topbar({
             className="w-44 sm:w-56 pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
-
-        {isLeader && (
-          <button
-            type="button"
-            onClick={onResetSeed}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-medium text-amber-800 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Khôi phục mẫu YB04
-          </button>
-        )}
 
         {currentUser && (
           <div className="flex items-center gap-2 pl-2 border-l border-slate-200">

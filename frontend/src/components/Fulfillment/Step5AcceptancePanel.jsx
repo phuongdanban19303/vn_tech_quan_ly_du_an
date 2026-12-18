@@ -121,7 +121,7 @@ export default function Step5AcceptancePanel({
       )}
 
       {/* Assignee & Stakeholders */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+      <div className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div>
           <label className="block font-semibold text-slate-700 mb-1">Người phụ trách BGNThu (1 người)</label>
           <select
@@ -131,19 +131,11 @@ export default function Step5AcceptancePanel({
             className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white disabled:bg-slate-100"
           >
             <option value="">-- Chưa phân công (Tự gán sau) --</option>
-            {users.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Vai trò đảm nhiệm</label>
-          <select
-            disabled={!isLeader}
-            value={dossier.assigneeRole || ACCEPTANCE_ROLES.NGUOI_PHU_TRACH_DA}
-            onChange={(e) => runSafe(() => onUpdateMeta({ assigneeRole: e.target.value }))}
-            className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white disabled:bg-slate-100"
-          >
-            <option value={ACCEPTANCE_ROLES.NGUOI_PHU_TRACH_DA}>Người phụ trách Dự án</option>
-            <option value={ACCEPTANCE_ROLES.KE_TOAN}>Kế toán</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.fullName}{u.department ? ` (${u.department})` : ''}
+              </option>
+            ))}
           </select>
         </div>
         <div>

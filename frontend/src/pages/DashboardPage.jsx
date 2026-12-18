@@ -89,14 +89,14 @@ export default function DashboardPage({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider text-blue-900">
-                Thiết lập Dự án mới (3 bước theo trình tự)
+                Thiết lập Dự án mới (2 bước nhanh)
               </h3>
               <p className="text-xs text-blue-800/80">
-                Cấu hình địa điểm và import Bảng kê 1 lần — Bước 1 &amp; Bước 2 sẽ tự động kế thừa mà không cần gõ lại sản phẩm.
+                Cấu hình Cây địa điểm và tạo Đơn nhập mua ở Bước 1 từ Danh mục sản phẩm chung (159 SP).
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
             {[
               {
                 step: '1. Cây Địa điểm Triển khai',
@@ -106,16 +106,9 @@ export default function DashboardPage({
                 cta: 'Thiết lập Địa điểm'
               },
               {
-                step: '2. Bảng kê Hàng hóa Dự án',
-                done: setupStats.allocationCount > 0,
-                desc: setupStats.allocationCount > 0 ? `Đã nhập ${setupStats.allocationCount} mặt hàng` : 'Import Excel 1 lần duy nhất',
-                tab: 'allocations',
-                cta: 'Nhập Bảng kê'
-              },
-              {
-                step: '3. Tạo Lô Nhập mua (B1)',
+                step: '2. Tạo Đơn Nhập mua (B1)',
                 done: setupStats.procurementCount > 0,
-                desc: setupStats.procurementCount > 0 ? `Đã có ${setupStats.procurementCount} lô nhập mua` : 'Tích chọn từ Bảng kê về tập kết',
+                desc: setupStats.procurementCount > 0 ? `Đã có ${setupStats.procurementCount} đơn nhập mua` : 'Chọn từ 159 SP hoặc Import Excel ngay tại B1',
                 tab: 'fulfillment',
                 cta: 'Mở Quy trình 5 Bước'
               }
@@ -253,10 +246,10 @@ export default function DashboardPage({
             </div>
             <button
               type="button"
-              onClick={() => onNavigateTab('allocations')}
+              onClick={() => onNavigateTab('fulfillment')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
             >
-              Xem Bảng kê Hàng hóa Dự án <ArrowRight className="w-3.5 h-3.5" />
+              Mở Quy trình Cấp hàng (B1–B5) <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-lg">

@@ -12,9 +12,9 @@
  *  - /users
  */
 
-export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'fulfillment', 'allocations', 'locations']);
-export const LEADER_ONLY_TABS = new Set(['portfolio', 'partners', 'users']);
-export const GLOBAL_TABS = new Set(['portfolio', 'bidding', 'partners', 'users']);
+export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'tasks', 'fulfillment', 'locations']);
+export const LEADER_ONLY_TABS = new Set(['portfolio', 'products', 'partners', 'users']);
+export const GLOBAL_TABS = new Set(['portfolio', 'bidding', 'products', 'partners', 'users']);
 
 function safeDecode(segment) {
   try {
@@ -51,6 +51,9 @@ export function parseRoute(rawPath) {
   if (parts[0] === 'projects' && parts.length >= 2) {
     const projectId = safeDecode(parts[1]);
     const subTab = parts[2] || 'dashboard';
+    if (subTab === 'allocations') {
+      return { tab: 'fulfillment', projectId };
+    }
     if (PROJECT_SCOPED_TABS.has(subTab)) {
       return { tab: subTab, projectId };
     }

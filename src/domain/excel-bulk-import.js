@@ -10,6 +10,7 @@ import {
 import { LOCATION_LEVELS, PARTNER_TYPES, isLeafLocation } from './partners-locations.js';
 
 export const IMPORT_ENTITY_TYPES = Object.freeze({
+  PRODUCT: 'PRODUCT',
   PROCUREMENT: 'PROCUREMENT',
   DELIVERY: 'DELIVERY',
   CONSTRUCTION: 'CONSTRUCTION',
@@ -238,6 +239,21 @@ const COLUMN_MATCHERS = {
       if (h.includes('ghi chu') || h === 'note') return 'note';
       return null;
     }
+  },
+  [IMPORT_ENTITY_TYPES.PRODUCT]: {
+    required: ['sku', 'name'],
+    match(h) {
+      if (h === 'sku' || h.includes('ma sp') || h.includes('ma san pham') || h.includes('ma hang') || h.includes('ky ma hieu')) return 'sku';
+      if (h.includes('ten sp') || h.includes('ten san pham') || h.includes('ten hang') || h === 'ten' || h === 'name') return 'name';
+      if (h === 'dvt' || h.includes('don vi')) return 'unit';
+      if (h.includes('nhom') || h.includes('category') || h.includes('loai')) return 'category';
+      if (h.includes('don gia') || h.includes('gia')) return 'unitPriceVat';
+      if (h.includes('nguon goc') || h.includes('xuat xu') || h.includes('origin')) return 'originType';
+      if (h.includes('lap dat') || h === 'co ld' || h === 'ld') return 'defaultRequiresInstallation';
+      if (h.includes('hang') || h.includes('nhan hieu') || h.includes('brand')) return 'brand';
+      if (h.includes('ghi chu') || h === 'note') return 'note';
+      return null;
+    }
   }
 };
 
@@ -337,6 +353,12 @@ export function buildEntityCsvTemplate(entityType) {
       'Họ và tên,SĐT,Email,Vai trò mặc định,Ghi chú',
       'Ngô Quang Huy,0905123456,huy.nq@company.vn,Giám sát thi công,Phụ trách khu vực Ba Vì',
       'Đặng Thu Trang,0916789123,trang.dt@company.vn,Kế toán mua hàng,Kiểm soát chứng từ CO-CQ'
+    ],
+    [IMPORT_ENTITY_TYPES.PRODUCT]: [
+      'Mã SP (SKU),Tên sản phẩm,ĐVT,Nhóm hàng,Đơn giá tham khảo,Nguồn gốc,Có lắp đặt,Hãng SX,Ghi chú',
+      'TV-65-SS,Smart Tivi Samsung 65 inch 4K,Chiếc,DIEN_TU_CNTT,14500000,Nhập khẩu,Có LĐ,Samsung,Lắp phòng học',
+      'BG-HS-01,Bộ bàn ghế học sinh 2 chỗ,Bộ,NOI_THAT,1250000,SX tại VN,Có LĐ,Hòa Phát,Gỗ tự nhiên',
+      'CM-BT-01,Bộ chăn màn bán trú,Bộ,KHAC,350000,SX tại VN,Không LĐ,Sông Hồng,Không cần lắp đặt'
     ]
   };
 
@@ -783,6 +805,40 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
         defaultRole: cellVal(row, mapping, 'defaultRole'),
         note: cellVal(row, mapping, 'note')
       });
+      continue;
+    }
+
+    if (entityType === IMPORT_ENTITY_TYPES.PRODUCT) {
+      const sku = cellVal(row, mapping, 'sku').toUpperCase();
+      const name = cellVal(row, mapping, 'name');
+      const unit = cellVal(row, mapping, 'unit') || 'Chiếc';
+      if (!sku || !name) {
+        errorRows.push({ rowNumber, reason: 'Thiếu Mã SP (SKU) hoặc Tên sản phẩm.' });
+        continue;
+      }
+      const rawPrice = parseNumberOrZero(cellVal(row, mapping, 'unitPriceVat'));
+      if (Number.isNaN(rawPrice) || rawPrice < 0) {
+        errorRows.push({ rowNumber, reason: 'Đơn giá tham khảo không hợp lệ (phải >= 0).' });
+        continue;
+      }
+      const originRaw = normalizeViText(cellVal(row, mapping, 'originType'));
+      const originType = originRaw.includes('nhap khau') || originRaw === 'imported' ? 'IMPORTED' : 'DOMESTIC_VN';
+      const rawCat = cellVal(row, mapping, 'category').toUpperCase();
+      const validCats = new Set(['DIEN_TU_CNTT', 'NOI_THAT', 'DIEN_LANH', 'BEP_INOX', 'HOC_CU', 'KHAC']);
+      const category = validCats.has(rawCat) ? rawCat : 'KHAC';
+
+      validRows.push({
+        rowNumber,
+        sku,
+        name,
+        unit,
+        category,
+        unitPriceVat: rawPrice,
+        originType,
+        defaultRequiresInstallation: parseBooleanVi(cellVal(row, mapping, 'defaultRequiresInstallation'), true),
+        brand: cellVal(row, mapping, 'brand'),
+        note: cellVal(row, mapping, 'note')
+      });
     }
   }
 
@@ -832,4 +888,125 @@ export function parseEntityImportText(entityType, rawText, context = {}) {
   const delimiter = detectDelimiter(lines);
   const rows = lines.map((line) => splitDelimitedLine(line, delimiter));
   return parseEntityImportRows(entityType, rows, context);
+}
+
+/**
+ * Build an Excel (.xlsx) template containing all catalog products so user fills Số lượng & Đơn giá
+ * for items to include inside a single Step 1 Purchase Order (Đơn nhập mua).
+ * @param {Array<Record<string, any>>} products
+ * @returns {Array<Array<string | number>>}
+ */
+export function buildProcurementItemsTemplateRows(products = []) {
+  const header = ['Mã SP (SKU)', 'Tên sản phẩm', 'ĐVT', 'Số lượng đặt mua', 'Đơn giá nhập (đ)'];
+  const activeProds = (Array.isArray(products) ? products : []).filter((p) => p && p.active !== false);
+  if (activeProds.length === 0) {
+    return [header, ['TV-65-SS', 'Smart Tivi Samsung 65 inch', 'Chiếc', 10, 14500000]];
+  }
+  return [
+    header,
+    ...activeProds.map((p) => [p.sku || p.id, p.name || '', p.unit || 'Chiếc', '', Number(p.unitPriceVat || 0)])
+  ];
+}
+
+/**
+ * Parse 2D Excel rows for a single Step 1 Purchase Order's item list.
+ * Blank/zero quantity rows are silently skipped so users can upload the full 159-row template with only needed items filled.
+ * @param {Array<Array<unknown>>} rows
+ * @param {Array<Record<string, any>>} products
+ * @param {Array<Record<string, any>>} allocations
+ * @returns {{ validItems: Array<Record<string, any>>, errorRows: Array<{ rowNumber: number, reason: string }> }}
+ */
+export function parseProcurementItemsRows(rows, products = [], allocations = []) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new DomainError(ERROR_CODES.INVALID_INPUT, 400, 'File danh sách mặt hàng không có dữ liệu.');
+  }
+
+  let headerIdx = -1;
+  let mapping = {};
+  const scanLimit = Math.min(rows.length, HEADER_SCAN_LIMIT);
+  for (let r = 0; r < scanLimit; r += 1) {
+    const row = rows[r];
+    if (!Array.isArray(row)) continue;
+    const m = {};
+    row.forEach((cell, idx) => {
+      const h = normalizeViText(cell);
+      if ((h === 'sku' || h.includes('ma sp') || h.includes('ma san pham') || h.includes('ma hang') || h.includes('ky ma hieu')) && m.sku === undefined) {
+        m.sku = idx;
+      } else if ((h.includes('ten sp') || h.includes('ten san pham') || h.includes('ten hang')) && m.name === undefined) {
+        m.name = idx;
+      } else if ((h.includes('so luong') || h === 'sl' || h.includes('sl dat') || h.includes('kl goi thau')) && m.qty === undefined) {
+        m.qty = idx;
+      } else if ((h.includes('don gia') || h.includes('gia nhap') || h === 'gia') && m.unitPrice === undefined) {
+        m.unitPrice = idx;
+      }
+    });
+    if ((m.sku !== undefined || m.name !== undefined) && m.qty !== undefined) {
+      headerIdx = r;
+      mapping = m;
+      break;
+    }
+  }
+
+  if (headerIdx < 0) {
+    throw new DomainError(
+      ERROR_CODES.INVALID_INPUT,
+      400,
+      'Không tìm thấy dòng tiêu đề hợp lệ (cần tối thiểu cột "Mã SP (SKU)" và "Số lượng đặt mua").'
+    );
+  }
+
+  const safeProds = Array.isArray(products) ? products : [];
+  const safeAllocs = Array.isArray(allocations) ? allocations : [];
+  const bySku = new Map(safeProds.map((p) => [normalizeViText(p.sku), p]));
+  const byName = new Map(safeProds.map((p) => [normalizeViText(p.name), p]));
+  const allocByProd = new Map(safeAllocs.map((a) => [a.productId, a]));
+
+  const validItems = [];
+  const errorRows = [];
+
+  for (let i = headerIdx + 1; i < rows.length; i += 1) {
+    const row = rows[i];
+    const rowNumber = i + 1;
+    if (!Array.isArray(row) || row.every((c) => !String(c ?? '').trim())) continue;
+
+    const rawQtyStr = cellVal(row, mapping, 'qty');
+    if (!rawQtyStr) continue; // Skip unfilled rows in 159-item template
+
+    const qty = parseNumberOrZero(rawQtyStr);
+    if (Number.isNaN(qty) || qty <= 0) {
+      errorRows.push({ rowNumber, reason: `Số lượng đặt mua "${rawQtyStr}" phải lớn hơn 0.` });
+      continue;
+    }
+
+    const rawSku = cellVal(row, mapping, 'sku');
+    const rawName = cellVal(row, mapping, 'name');
+    const prod = (rawSku && bySku.get(normalizeViText(rawSku))) || (rawName && byName.get(normalizeViText(rawName))) || null;
+    if (!prod) {
+      errorRows.push({ rowNumber, reason: `Không tìm thấy sản phẩm "${rawSku || rawName}" trong Danh mục Sản phẩm.` });
+      continue;
+    }
+
+    const rawPriceStr = cellVal(row, mapping, 'unitPrice');
+    const unitPrice = rawPriceStr ? parseNumberOrZero(rawPriceStr) : Number(prod.unitPriceVat || 0);
+    if (Number.isNaN(unitPrice) || unitPrice < 0) {
+      errorRows.push({ rowNumber, reason: `Đơn giá "${rawPriceStr}" không hợp lệ (phải >= 0).` });
+      continue;
+    }
+
+    const alloc = allocByProd.get(prod.id) || null;
+    validItems.push({
+      productId: prod.id,
+      allocationId: alloc?.id || null,
+      sku: prod.sku,
+      productName: prod.name,
+      unit: prod.unit || 'Chiếc',
+      qty,
+      unitPrice,
+      lineTotal: Math.round(qty * unitPrice * 100) / 100,
+      originType: prod.originType || 'DOMESTIC_VN',
+      requiresInstallation: prod.defaultRequiresInstallation !== false
+    });
+  }
+
+  return { validItems, errorRows };
 }

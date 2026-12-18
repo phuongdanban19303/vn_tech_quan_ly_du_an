@@ -22,6 +22,7 @@ import com.yb04.backend.repository.ProcurementBatchRepository;
 import com.yb04.backend.repository.ProductRepository;
 import com.yb04.backend.repository.ProjectAllocationRepository;
 import com.yb04.backend.repository.ProjectRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
 import com.yb04.backend.repository.StoredFileRepository;
 import com.yb04.backend.repository.UserRepository;
 import java.io.IOException;
@@ -52,6 +53,7 @@ public class WorkspaceService {
     private final ConstructionTaskRepository constructionRepository;
     private final AcceptanceDossierRepository acceptanceRepository;
     private final StoredFileRepository storedFileRepository;
+    private final ProjectTaskRepository projectTaskRepository;
 
     public WorkspaceService(
             AuthService authService,
@@ -67,7 +69,8 @@ public class WorkspaceService {
             DeliveryBatchRepository deliveryRepository,
             ConstructionTaskRepository constructionRepository,
             AcceptanceDossierRepository acceptanceRepository,
-            StoredFileRepository storedFileRepository
+            StoredFileRepository storedFileRepository,
+            ProjectTaskRepository projectTaskRepository
     ) {
         this.authService = authService;
         this.seedDataInitializer = seedDataInitializer;
@@ -83,6 +86,7 @@ public class WorkspaceService {
         this.constructionRepository = constructionRepository;
         this.acceptanceRepository = acceptanceRepository;
         this.storedFileRepository = storedFileRepository;
+        this.projectTaskRepository = projectTaskRepository;
     }
 
     public Map<String, Object> getHealth() {
@@ -127,6 +131,9 @@ public class WorkspaceService {
         data.put("acceptances", acceptanceRepository.findAll().stream()
                 .filter(a -> projectIds.contains(a.getProjectId()))
                 .toList());
+        data.put("projectTasks", projectTaskRepository.findAll().stream()
+                .filter(t -> projectIds.contains(t.getProjectId()))
+                .toList());
         data.put("steps", List.of());
         return data;
     }
@@ -140,12 +147,14 @@ public class WorkspaceService {
         data.put("deliveries", deliveryRepository.findAll());
         data.put("constructions", constructionRepository.findAll());
         data.put("acceptances", acceptanceRepository.findAll());
+        data.put("projectTasks", projectTaskRepository.findAll());
         return data;
     }
 
     @Transactional
     public Map<String, Object> resetAndReseed() {
         authService.assertLeader();
+        projectTaskRepository.deleteAll();
         acceptanceRepository.deleteAll();
         constructionRepository.deleteAll();
         deliveryRepository.deleteAll();

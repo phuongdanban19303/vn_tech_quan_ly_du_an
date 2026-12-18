@@ -13,6 +13,10 @@ import {
   ACCEPTANCE_APPROVAL_STATUSES,
   ACCEPTANCE_OVERALL_STATUSES
 } from './fulfillment-acceptance.js';
+import {
+  PROJECT_TASK_STATUSES,
+  PROJECT_TASK_STEP_LABELS
+} from './project-tasks.js';
 
 export const OVERLOAD_THRESHOLD_PERCENT = 40;
 export const DEFAULT_EXTERNAL_COST_ALERT_RATIO_PERCENT = 8;
@@ -199,7 +203,7 @@ function extractPreProjectTasks(bidPackages, projectMap, nowMs) {
   return tasks;
 }
 
-function extractExecutionTasks(projects, procurements, deliveries, constructions, acceptances, nowMs) {
+function extractExecutionTasks(projects, procurements, deliveries, constructions, acceptances, nowMs, projectTasks = []) {
   const projectMap = new Map(projects.map((p) => [p.id, p]));
   const tasks = [];
 
@@ -300,6 +304,29 @@ function extractExecutionTasks(projects, procurements, deliveries, constructions
       dueDate: project.dueDate || null,
       isCompleted: done,
       isOverdue: !done && isDatePast(project.dueDate, nowMs)
+    });
+  }
+
+  for (const pTask of projectTasks) {
+    if (!pTask || !pTask.assigneeId || !projectMap.has(pTask.projectId)) {
+      continue;
+    }
+    const project = projectMap.get(pTask.projectId);
+    const done = pTask.status === PROJECT_TASK_STATUSES.COMPLETED;
+    const progressPercent = done ? 100 : (pTask.status === PROJECT_TASK_STATUSES.IN_PROGRESS ? 50 : 0);
+    tasks.push({
+      id: `exec-ptask-${pTask.id}`,
+      userId: pTask.assigneeId,
+      projectId: project.id,
+      projectName: project.name,
+      phase: 'EXECUTION',
+      stepLabel: `Kế hoạch · ${PROJECT_TASK_STEP_LABELS[pTask.stepCode] || pTask.stepCode}`,
+      title: pTask.title,
+      progressPercent,
+      status: pTask.status,
+      dueDate: pTask.dueDate || null,
+      isCompleted: done,
+      isOverdue: !done && isDatePast(pTask.dueDate, nowMs)
     });
   }
 
@@ -878,8 +905,9 @@ export function buildProjectOverviewReport(state, projectId, options = {}) {
   const deliveries = (data.deliveries || []).filter((d) => d && d.projectId === targetId);
   const constructions = (data.constructions || []).filter((c) => c && c.projectId === targetId);
   const acceptances = (data.acceptances || []).filter((acc) => acc && acc.projectId === targetId);
+  const projectTasks = (data.projectTasks || []).filter((t) => t && t.projectId === targetId);
 
-  const execTasks = extractExecutionTasks([project], procurements, deliveries, constructions, acceptances, nowMs);
+  const execTasks = extractExecutionTasks([project], procurements, deliveries, constructions, acceptances, nowMs, projectTasks);
 
   return {
     projectId: project.id,
@@ -950,6 +978,7 @@ export function buildPortfolioReport(state, filters = {}) {
   const scopedDeliveries = (data.deliveries || []).filter((d) => d && projectIds.has(d.projectId));
   const scopedConstructions = (data.constructions || []).filter((c) => c && projectIds.has(c.projectId));
   const scopedAcceptances = (data.acceptances || []).filter((acc) => acc && projectIds.has(acc.projectId));
+  const scopedProjectTasks = (data.projectTasks || []).filter((t) => t && projectIds.has(t.projectId));
 
   const preTasks = extractPreProjectTasks(scopedBids, projectMap, nowMs);
   const execTasks = extractExecutionTasks(
@@ -958,7 +987,8 @@ export function buildPortfolioReport(state, filters = {}) {
     scopedDeliveries,
     scopedConstructions,
     scopedAcceptances,
-    nowMs
+    nowMs,
+    scopedProjectTasks
   );
   const allTasks = [...preTasks, ...execTasks];
 

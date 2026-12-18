@@ -205,19 +205,6 @@ export default function Step4ConstructionPanel({
     }
   };
 
-  const handleQuickCommitment = async (taskId) => {
-    setErrorMsg('');
-    try {
-      await onAddCommitmentFile(taskId, {
-        fileName: `Cam-ket-thanh-toan-NCTM-${taskId}.pdf`,
-        sizeBytes: 245000,
-        uploadedBy: users[0]?.id
-      });
-    } catch (err) {
-      setErrorMsg(err.message || 'Không thể đính kèm văn bản cam kết.');
-    }
-  };
-
   const handleReassignAssignee = async (taskId, nextAssigneeId) => {
     if (!nextAssigneeId) return;
     setErrorMsg('');
@@ -417,15 +404,6 @@ export default function Step4ConstructionPanel({
                             Tải Cam kết
                             <input type="file" className="hidden" onChange={(e) => handleUploadCommitment(task.id, e)} />
                           </label>
-                          {missingNctmDoc && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickCommitment(task.id)}
-                              className="px-2.5 py-1 rounded-lg bg-purple-700 text-white text-xs font-medium cursor-pointer"
-                            >
-                              +Cam kết mẫu
-                            </button>
-                          )}
                         </>
                       )}
                     </div>

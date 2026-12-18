@@ -1,5 +1,11 @@
-import seedData from '../data/seedData.json';
 import { createUser, updateUser } from '../domain/users-roles.js';
+import {
+  buildDefaultProjectTasks,
+  claimProjectTask as claimProjectTaskDomain,
+  createProjectTask as createProjectTaskDomain,
+  deleteProjectTask as deleteProjectTaskDomain,
+  updateProjectTask as updateProjectTaskDomain
+} from '../domain/project-tasks.js';
 import {
   createLocationNode,
   createPartner,
@@ -110,8 +116,14 @@ function migrateProjects(rawProjects, seedProjects) {
   }));
 }
 
+let registeredTestSeed = null;
+
+export function registerTestSeedFixture(fixture) {
+  registeredTestSeed = fixture || null;
+}
+
 function cloneSeed() {
-  return JSON.parse(JSON.stringify(seedData));
+  return registeredTestSeed ? JSON.parse(JSON.stringify(registeredTestSeed)) : createEmptyState();
 }
 
 function normalizeState(raw) {
@@ -132,7 +144,8 @@ function normalizeState(raw) {
     procurements: Array.isArray(raw.procurements) ? raw.procurements : (base.procurements || []),
     deliveries: Array.isArray(raw.deliveries) ? raw.deliveries : (base.deliveries || []),
     constructions: Array.isArray(raw.constructions) ? raw.constructions : (base.constructions || []),
-    acceptances: Array.isArray(raw.acceptances) ? raw.acceptances : (base.acceptances || [])
+    acceptances: Array.isArray(raw.acceptances) ? raw.acceptances : (base.acceptances || []),
+    projectTasks: Array.isArray(raw.projectTasks) ? raw.projectTasks : (base.projectTasks || [])
   };
 }
 
@@ -150,7 +163,8 @@ function createEmptyState() {
     procurements: [],
     deliveries: [],
     constructions: [],
-    acceptances: []
+    acceptances: [],
+    projectTasks: []
   };
 }
 
@@ -260,7 +274,8 @@ export function createDataStore({ empty = false } = {}) {
           procurements: Array.isArray(bootstrap.procurements) ? bootstrap.procurements : [],
           deliveries: Array.isArray(bootstrap.deliveries) ? bootstrap.deliveries : [],
           constructions: Array.isArray(bootstrap.constructions) ? bootstrap.constructions : [],
-          acceptances: Array.isArray(bootstrap.acceptances) ? bootstrap.acceptances : []
+          acceptances: Array.isArray(bootstrap.acceptances) ? bootstrap.acceptances : [],
+          projectTasks: Array.isArray(bootstrap.projectTasks) ? bootstrap.projectTasks : []
         };
       }
       if (authenticatedUser && authenticatedUser.id) {
@@ -324,6 +339,12 @@ export function createDataStore({ empty = false } = {}) {
             ...partial.constructions
           ];
         }
+        if (Array.isArray(partial.projectTasks)) {
+          next.projectTasks = [
+            ...(state.projectTasks || []).filter((t) => t.projectId !== pid),
+            ...partial.projectTasks
+          ];
+        }
         if (partial.acceptance) {
           next.acceptances = [
             ...(state.acceptances || []).filter((a) => a.projectId !== pid),
@@ -337,6 +358,7 @@ export function createDataStore({ empty = false } = {}) {
         if (Array.isArray(partial.deliveries)) next.deliveries = partial.deliveries;
         if (Array.isArray(partial.constructions)) next.constructions = partial.constructions;
         if (Array.isArray(partial.acceptances)) next.acceptances = partial.acceptances;
+        if (Array.isArray(partial.projectTasks)) next.projectTasks = partial.projectTasks;
       }
       state = next;
       return state;
@@ -670,6 +692,29 @@ export function createDataStore({ empty = false } = {}) {
       return updated;
     },
 
+    bulkAddProducts(rows = []) {
+      let added = 0;
+      let skipped = 0;
+      const bySku = new Map((state.products || []).map((p) => [String(p.sku || '').toUpperCase(), p]));
+      for (const row of rows) {
+        try {
+          const sku = String(row.sku || '').trim().toUpperCase();
+          const existing = bySku.get(sku);
+          if (existing) {
+            const updated = this.editProduct(existing.id, row);
+            bySku.set(sku, updated);
+          } else {
+            const created = this.addProduct(row);
+            bySku.set(sku, created);
+          }
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      return { added, skipped };
+    },
+
     addProject(input) {
       const created = createProject(input, {
         users: state.users,
@@ -691,14 +736,82 @@ export function createDataStore({ empty = false } = {}) {
           nextAcceptances = [...nextAcceptances, initialAcc];
         }
       }
+      const nextProjectTasks = input?.autoApplyTaskTemplate === false
+        ? (state.projectTasks || [])
+        : [...(state.projectTasks || []), ...buildDefaultProjectTasks(created.id, created.leaderId)];
       state = {
         ...state,
         projects: [...state.projects, created],
         bidPackages: nextBidPackages,
-        acceptances: nextAcceptances
+        acceptances: nextAcceptances,
+        projectTasks: nextProjectTasks
       };
       persist();
       return created;
+    },
+
+    addProjectTask(projectId, input) {
+      const actor = getActiveActor();
+      const created = createProjectTaskDomain(
+        { ...input, projectId },
+        {
+          actor,
+          users: state.users,
+          existingCount: (state.projectTasks || []).filter((t) => t.projectId === projectId).length
+        }
+      );
+      state = { ...state, projectTasks: [...(state.projectTasks || []), created] };
+      persist();
+      return created;
+    },
+
+    applyProjectTaskTemplate(projectId, mode = 'skip_if_exists') {
+      guardAction(PERMISSION_ACTIONS.MANAGE_PROJECTS);
+      const actor = getActiveActor();
+      const current = (state.projectTasks || []).filter((t) => t.projectId === projectId);
+      if (mode === 'skip_if_exists' && current.length > 0) {
+        return current;
+      }
+      const generated = buildDefaultProjectTasks(projectId, actor?.id || null);
+      state = { ...state, projectTasks: [...(state.projectTasks || []), ...generated] };
+      persist();
+      return state.projectTasks.filter((t) => t.projectId === projectId);
+    },
+
+    editProjectTask(projectId, taskId, patch) {
+      const actor = getActiveActor();
+      const list = state.projectTasks || [];
+      const current = list.find((t) => t.id === taskId && t.projectId === projectId);
+      if (!current) throw new Error(`Không tìm thấy đầu việc "${taskId}".`);
+      const updated = updateProjectTaskDomain(current, patch, { actor, users: state.users });
+      state = {
+        ...state,
+        projectTasks: list.map((t) => (t.id === taskId ? updated : t))
+      };
+      persist();
+      return updated;
+    },
+
+    claimProjectTask(projectId, taskId) {
+      const actor = getActiveActor();
+      const list = state.projectTasks || [];
+      const current = list.find((t) => t.id === taskId && t.projectId === projectId);
+      if (!current) throw new Error(`Không tìm thấy đầu việc "${taskId}".`);
+      const claimed = claimProjectTaskDomain(current, { actor });
+      state = {
+        ...state,
+        projectTasks: list.map((t) => (t.id === taskId ? claimed : t))
+      };
+      persist();
+      return claimed;
+    },
+
+    removeProjectTask(projectId, taskId) {
+      const actor = getActiveActor();
+      const next = deleteProjectTaskDomain(taskId, state.projectTasks || [], { actor });
+      state = { ...state, projectTasks: next };
+      persist();
+      return { deletedTaskId: taskId, projectId };
     },
 
     addAllocation(projectId, input) {
@@ -1010,6 +1123,8 @@ export function createDataStore({ empty = false } = {}) {
           users: state.users,
           partners: state.partners,
           allocations: state.allocations,
+          products: state.products,
+          locations: state.locations,
           existingBatches: state.procurements || []
         }
       );
@@ -1041,7 +1156,9 @@ export function createDataStore({ empty = false } = {}) {
       const updated = updateProcurementBatch(current, patch, {
         users: state.users,
         partners: state.partners,
-        allocations: state.allocations
+        allocations: state.allocations,
+        products: state.products,
+        locations: state.locations
       });
       const nextProcs = list.map((b) => (b.id === batchId ? updated : b));
       let nextDeliveries = state.deliveries || [];

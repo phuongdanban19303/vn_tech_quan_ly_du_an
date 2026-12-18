@@ -1,6 +1,6 @@
 ---
 project: "Quản lý dự án Yên Bài 04"
-last_updated: 2026-12-16
+last_updated: 2026-12-18
 ---
 
 # Bảng Điều Hướng Dự Án (`docs/INDEX.md`)
@@ -28,6 +28,8 @@ last_updated: 2026-12-16
 | SPEC-010 | Hoàn thiện Backend Java 21 (ApiResponse, JWT, RBAC, File thật) & Kết nối Frontend | [SPEC-010](specs/SPEC-010-hoan-thien-backend-jwt-api-response-va-ket-noi-frontend.md) | [PLAN-010](plans/PLAN-010-hoan-thien-backend-jwt-api-response-va-ket-noi-frontend.md) | done | 2026-12-16 |
 | SPEC-011 | Chuyển 100% Nghiệp vụ sang Backend Java 21, Bỏ Mock-up Frontend & Chuẩn hóa SQL PostgreSQL | [SPEC-011](specs/SPEC-011-backend-100-phan-tram-bo-mockup-va-chuan-hoa-sql.md) | [PLAN-011](plans/PLAN-011-backend-100-phan-tram-bo-mockup-va-chuan-hoa-sql.md) | done | 2026-12-17 |
 | SPEC-012 | URL Router Chuẩn SPA, Gọi REST API Theo Từng Màn Hình & Cấu hình Deploy | [SPEC-012](specs/SPEC-012-url-router-chuan-api-theo-tung-man-hinh-va-cau-hinh-deploy.md) | [PLAN-012](plans/PLAN-012-url-router-chuan-api-theo-tung-man-hinh-va-cau-hinh-deploy.md) | done | 2026-12-17 |
+| SPEC-013 | Bước 1 Đơn Nhập Mua Đa Mặt Hàng (159 SP), Đối Soát Định Mức & 3 TH Bàn Giao | [SPEC-013](specs/SPEC-013-buoc1-don-nhap-mua-159-sp-gia-va-3-th-ban-giao.md) | [PLAN-013](plans/PLAN-013-buoc1-don-nhap-mua-159-sp-gia-va-3-th-ban-giao.md) | done | 2026-12-18 |
+| SPEC-014 | Kế Hoạch Đầu Việc Dự Án (Khung Mẫu 5 Bước, Tự Nhận Việc) & Tài Khoản Gắn Quyền Trực Tiếp | [SPEC-014](specs/SPEC-014-ke-hoach-giao-viec-du-an-va-phan-quyen-tai-khoan.md) | [PLAN-014](plans/PLAN-014-ke-hoach-giao-viec-du-an-va-phan-quyen-tai-khoan.md) | done | 2026-12-18 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

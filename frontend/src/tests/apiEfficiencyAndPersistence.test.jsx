@@ -212,4 +212,150 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     });
     expect(store.getState().bidPackages[0].step3.documents[0].ownerId).toBe('u2');
   });
+
+  it('Step2DeliveryPanel shows "Đã phân phát đủ" when 100% distributed and subtracts already-sent qty for partial batches', async () => {
+    const project = { id: 'proj-1', code: 'P1', name: 'Dự án 1' };
+    const locations = [
+      { id: 'loc-1', projectId: 'proj-1', code: 'L1', name: 'Điểm 1', active: true },
+      { id: 'loc-2', projectId: 'proj-1', code: 'L2', name: 'Điểm 2', active: true }
+    ];
+    const allocations = [
+      {
+        id: 'al-1',
+        projectId: 'proj-1',
+        productId: 'prod-1',
+        totalQty: 10,
+        siteAllocations: [
+          { locationNodeId: 'loc-1', qty: 6 },
+          { locationNodeId: 'loc-2', qty: 4 }
+        ]
+      }
+    ];
+    const procurements = [
+      {
+        id: 'proc-done',
+        projectId: 'proj-1',
+        code: 'NM-DONE',
+        batchName: 'Lô đã chia đủ',
+        status: 'received',
+        assigneeId: 'u1',
+        items: [{ allocationId: 'al-1', qty: 10 }]
+      },
+      {
+        id: 'proc-part',
+        projectId: 'proj-1',
+        code: 'NM-PART',
+        batchName: 'Lô còn dư',
+        status: 'received',
+        assigneeId: 'u1',
+        items: [{ allocationId: 'al-1', qty: 10 }]
+      }
+    ];
+    const deliveries = [
+      {
+        id: 'del-done',
+        projectId: 'proj-1',
+        code: 'GN-01',
+        procurementBatchId: 'proc-done',
+        batchName: 'Lô đã chia đủ',
+        assigneeId: 'u1',
+        locationNodeId: 'loc-1',
+        status: 'scheduled',
+        items: [{ allocationId: 'al-1', totalDeliveredQty: 10 }],
+        handoverReceiptFiles: []
+      },
+      {
+        id: 'del-part',
+        projectId: 'proj-1',
+        code: 'GN-02',
+        procurementBatchId: 'proc-part',
+        batchName: 'Lô còn dư',
+        assigneeId: 'u1',
+        locationNodeId: 'loc-1',
+        status: 'scheduled',
+        items: [{ allocationId: 'al-1', totalDeliveredQty: 6 }],
+        handoverReceiptFiles: []
+      }
+    ];
+
+    render(
+      wrap(
+        <Step2DeliveryPanel
+          project={project}
+          procurements={procurements}
+          deliveries={deliveries}
+          allocations={allocations}
+          products={[{ id: 'prod-1', name: 'TV 65', unit: 'Chiếc' }]}
+          locations={locations}
+          users={USERS}
+          onCreateDelivery={vi.fn()}
+          onBulkImportDeliveries={vi.fn()}
+          onUpdateDelivery={vi.fn()}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    expect(screen.getByText('Đã phân phát đủ')).toBeTruthy();
+    expect(screen.getByText(/Còn 4 ĐV chờ phân phát/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Phân phát phần còn lại/i })).toBeTruthy();
+  });
+
+  it('Step2DeliveryPanel allows uploading Biên bản bàn giao both during creation and on delivery cards', async () => {
+    const onCreateDelivery = vi.fn().mockResolvedValue({});
+    const onAddDeliveryFile = vi.fn().mockResolvedValue({});
+    const project = { id: 'proj-1', code: 'P1', name: 'Dự án 1' };
+    const locations = [{ id: 'loc-1', projectId: 'proj-1', code: 'L1', name: 'Điểm 1', levelType: 'FACILITY', active: true }];
+    const deliveries = [
+      {
+        id: 'del-1',
+        projectId: 'proj-1',
+        code: 'GN-P1-01',
+        batchName: 'Lô TV',
+        assigneeId: 'u1',
+        locationNodeId: 'loc-1',
+        status: 'scheduled',
+        items: [],
+        handoverReceiptFiles: []
+      }
+    ];
+
+    render(
+      wrap(
+        <Step2DeliveryPanel
+          project={project}
+          procurements={[]}
+          deliveries={deliveries}
+          allocations={[]}
+          products={[]}
+          locations={locations}
+          users={USERS}
+          onCreateDelivery={onCreateDelivery}
+          onBulkImportDeliveries={vi.fn()}
+          onUpdateDelivery={vi.fn()}
+          onAddDeliveryFile={onAddDeliveryFile}
+        />
+      )
+    );
+
+    // Upload on existing card
+    const cardInput = document.querySelector('input[type="file"][multiple]');
+    const cardFile = new File(['hello'], 'bien-ban-ban-giao-diem1.pdf', { type: 'application/pdf' });
+    fireEvent.change(cardInput, { target: { files: [cardFile] } });
+    await waitFor(() => expect(onAddDeliveryFile).toHaveBeenCalledTimes(1));
+    expect(onAddDeliveryFile.mock.calls[0][1].fileName).toBe('bien-ban-ban-giao-diem1.pdf');
+
+    // Upload inside Create Delivery modal
+    fireEvent.click(screen.getByRole('button', { name: /Tạo đợt giao nhận/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Lô Chăn màn bán trú/i), { target: { value: 'Lô mới có BB' } });
+    const modalFileInput = screen.getByLabelText('Tải Biên bản bàn giao khi tạo');
+    const modalFile = new File(['pdf'], 'bb-ban-giao-moi.pdf', { type: 'application/pdf' });
+    fireEvent.change(modalFileInput, { target: { files: [modalFile] } });
+    await waitFor(() => expect(screen.getByText('bb-ban-giao-moi.pdf')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Lưu đợt giao nhận/i }));
+    await waitFor(() => expect(onCreateDelivery).toHaveBeenCalledTimes(1));
+    expect(onCreateDelivery.mock.calls[0][0].handoverReceiptFiles).toHaveLength(1);
+    expect(onCreateDelivery.mock.calls[0][0].handoverReceiptFiles[0].fileName).toBe('bb-ban-giao-moi.pdf');
+  });
 });

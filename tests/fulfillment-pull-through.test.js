@@ -128,6 +128,39 @@ test('F1: getReadyToDistributeBatches lọc lô đã nhập về điểm tập k
   assert.equal(drafts[0].items[0].totalDeliveredQty, 12);
   assert.equal(drafts[1].locationNodeId, 'loc-b');
   assert.equal(drafts[1].items[0].totalDeliveredQty, 8);
+
+  // Sau khi đã phân phát 12 chiếc về Điểm A -> chỉ còn 8 chiếc cho Điểm B
+  const partialDeliveries = [
+    {
+      id: 'del-1',
+      procurementBatchId: 'proc-1',
+      locationNodeId: 'loc-a',
+      items: [{ allocationId: 'a-tv', totalDeliveredQty: 12 }]
+    }
+  ];
+  const readyPartial = getReadyToDistributeBatches([procReceived], partialDeliveries);
+  assert.equal(readyPartial[0].distributedQty, 12);
+  assert.equal(readyPartial[0].remainingQty, 8);
+  assert.equal(readyPartial[0].isFullyDistributed, false);
+
+  const remainingDrafts = buildDistributionDraftsFromBatch(procReceived, ALLOCATIONS, LOCATIONS, partialDeliveries);
+  assert.equal(remainingDrafts.length, 1);
+  assert.equal(remainingDrafts[0].locationNodeId, 'loc-b');
+  assert.equal(remainingDrafts[0].items[0].totalDeliveredQty, 8);
+
+  // Sau khi đã phân phát đủ 20/20 -> isFullyDistributed = true, remainingQty = 0
+  const fullDeliveries = [
+    ...partialDeliveries,
+    {
+      id: 'del-2',
+      procurementBatchId: 'proc-1',
+      locationNodeId: 'loc-b',
+      items: [{ allocationId: 'a-tv', totalDeliveredQty: 8 }]
+    }
+  ];
+  const readyFull = getReadyToDistributeBatches([procReceived], fullDeliveries);
+  assert.equal(readyFull[0].remainingQty, 0);
+  assert.equal(readyFull[0].isFullyDistributed, true);
 });
 
 test('F1: createProcurementBatch hỗ trợ lưu Điểm tập kết dự án (hubLocationNote)', () => {

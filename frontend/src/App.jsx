@@ -28,15 +28,16 @@ import LoginPage from './pages/LoginPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import PortfolioReportPage from './pages/PortfolioReportPage.jsx';
 import FulfillmentPage from './pages/FulfillmentPage.jsx';
-import AllocationsPage from './pages/AllocationsPage.jsx';
+import ProductsPage from './pages/ProductsPage.jsx';
 import LocationsPage from './pages/LocationsPage.jsx';
 import PartnersPage from './pages/PartnersPage.jsx';
 import UsersPage from './pages/UsersPage.jsx';
 import BiddingPage from './pages/BiddingPage.jsx';
+import ProjectTasksPage from './pages/ProjectTasksPage.jsx';
 
 const ACTIVE_TAB_STORAGE_KEY = 'yb04_active_tab_v1';
 const ACTIVE_PROJECT_STORAGE_KEY = 'yb04_active_project_v1';
-const VALID_TABS = new Set(['portfolio', 'bidding', 'dashboard', 'fulfillment', 'allocations', 'locations', 'partners', 'users']);
+const VALID_TABS = new Set(['portfolio', 'bidding', 'dashboard', 'tasks', 'fulfillment', 'locations', 'products', 'partners', 'users']);
 
 function readStoredValue(key, fallback = '') {
   if (typeof window === 'undefined') return fallback;
@@ -69,8 +70,13 @@ export default function App() {
   const state = store.getState();
   const currentUser = store.getCurrentUser();
   const leaderMode = checkIsLeader(currentUser);
-  const accessibleProjects = currentUser ? getAccessibleProjects(currentUser, state) : [];
-  const accessibleBidPackages = currentUser ? getAccessibleBidPackages(currentUser, state) : [];
+  const [backendMode, setBackendMode] = useState(isTestEnv ? 'offline' : 'checking');
+  const accessibleProjects = currentUser
+    ? (backendMode === 'live' ? (state.projects || []) : getAccessibleProjects(currentUser, state))
+    : [];
+  const accessibleBidPackages = currentUser
+    ? (backendMode === 'live' ? (state.bidPackages || []) : getAccessibleBidPackages(currentUser, state))
+    : [];
 
   const initialRoute = useMemo(() => {
     if (isTestEnv || typeof window === 'undefined') {
@@ -100,10 +106,9 @@ export default function App() {
   const [viewingFile, setViewingFile] = useState(null);
   const [showNewProject, setShowNewProject] = useState(false);
   const [allowManualProject, setAllowManualProject] = useState(false);
-  const [backendMode, setBackendMode] = useState(isTestEnv ? 'offline' : 'checking');
-  const [demoAccounts, setDemoAccounts] = useState([]);
   const [serverOverviewReport, setServerOverviewReport] = useState(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
+  const [fulfillmentJump, setFulfillmentJump] = useState({ step: 1, stamp: 0 });
   const [newProjectForm, setNewProjectForm] = useState({
     sourceBidPackageId: '',
     code: '',
@@ -148,6 +153,12 @@ export default function App() {
         refresh();
         return;
       }
+      if (tab === 'products') {
+        const products = await backendAdapter.fetchProducts();
+        store.mergeSlice({ products });
+        refresh();
+        return;
+      }
       if (tab === 'users') {
         const workspace = await backendAdapter.fetchUsersWorkspace();
         store.mergeSlice({
@@ -156,7 +167,8 @@ export default function App() {
           procurements: workspace.procurements,
           deliveries: workspace.deliveries,
           constructions: workspace.constructions,
-          acceptances: workspace.acceptances
+          acceptances: workspace.acceptances,
+          projectTasks: workspace.projectTasks
         });
         refresh();
         return;
@@ -165,6 +177,12 @@ export default function App() {
         return;
       }
       if (!projectId) {
+        return;
+      }
+      if (tab === 'tasks') {
+        const projectTasks = await backendAdapter.fetchProjectTasks(projectId);
+        store.mergeSlice({ projectId, projectTasks });
+        refresh();
         return;
       }
       if (tab === 'dashboard') {
@@ -186,21 +204,11 @@ export default function App() {
           constructions: workspace.constructions,
           acceptance: workspace.acceptance,
           allocations: workspace.allocations,
+          projectTasks: workspace.projectTasks,
           locations: workspace.locations,
           partners: workspace.partners,
           products: workspace.products
         });
-        refresh();
-        return;
-      }
-      if (tab === 'allocations') {
-        const [allocations, products, locations, deliveries] = await Promise.all([
-          backendAdapter.fetchAllocations(projectId),
-          backendAdapter.fetchProducts(),
-          backendAdapter.fetchLocations(projectId),
-          backendAdapter.fetchDeliveries(projectId)
-        ]);
-        store.mergeSlice({ projectId, allocations, products, locations, deliveries });
         refresh();
         return;
       }
@@ -270,14 +278,6 @@ export default function App() {
 
     setBackendLiveMode(true);
     setBackendMode('live');
-    try {
-      const accounts = await backendAdapter.fetchDemoAccounts();
-      if (Array.isArray(accounts)) {
-        setDemoAccounts(accounts);
-      }
-    } catch {
-      setDemoAccounts([]);
-    }
 
     const savedToken = getJwtToken();
     if (!savedToken) {
@@ -290,7 +290,7 @@ export default function App() {
     try {
       const me = await backendAdapter.fetchMe();
       const nextState = await loadCoreShell(me);
-      const nextProjects = getAccessibleProjects(me, nextState);
+      const nextProjects = nextState.projects || [];
       setActiveProjectId((prev) => (
         nextProjects.some((p) => p.id === prev) ? prev : (nextProjects[0]?.id || '')
       ));
@@ -416,13 +416,14 @@ export default function App() {
   };
 
   const activeProject = accessibleProjects.find((p) => p.id === activeProjectId) || accessibleProjects[0] || null;
-  const effectiveTab = !leaderMode && ['portfolio', 'partners', 'users'].includes(activeTab)
+  const effectiveTab = !leaderMode && ['portfolio', 'products', 'partners', 'users'].includes(activeTab)
     ? 'dashboard'
-    : activeTab;
+    : (activeTab === 'allocations' ? 'fulfillment' : activeTab);
   const projectAllocations = state.allocations.filter((a) => a.projectId === activeProject?.id);
   const projectProcurements = (state.procurements || []).filter((p) => p.projectId === activeProject?.id);
   const projectDeliveries = (state.deliveries || []).filter((d) => d.projectId === activeProject?.id);
   const projectConstructions = (state.constructions || []).filter((c) => c.projectId === activeProject?.id);
+  const projectTasksList = (state.projectTasks || []).filter((t) => t.projectId === activeProject?.id);
   const projectAcceptance = activeProject
     ? (backendMode === 'live'
       ? (state.acceptances || []).find((a) => a.projectId === activeProject.id) || null
@@ -589,25 +590,6 @@ export default function App() {
     }
   };
 
-  const handleResetSeed = async () => {
-    if (backendMode === 'live') {
-      try {
-        const next = await backendAdapter.resetSeed();
-        store.hydrateFromBackend(next);
-        setActiveProjectId(next?.projects?.[0]?.id || '');
-        refresh();
-        notify('Đã khôi phục dữ liệu mẫu Gói thầu 04 Yên Bài trên PostgreSQL.');
-      } catch (err) {
-        notify(err?.message || 'Không thể khôi phục dữ liệu mẫu.', 'error');
-      }
-      return;
-    }
-    const next = store.resetToSeed();
-    setActiveProjectId(next.projects[0]?.id || '');
-    refresh();
-    notify('Đã khôi phục dữ liệu mẫu Gói thầu 04 Yên Bài.');
-  };
-
   const handleCreateProject = async (e) => {
     e.preventDefault();
     try {
@@ -649,7 +631,7 @@ export default function App() {
     if (backendMode === 'live') {
       const res = await backendAdapter.login(identifier, password);
       const nextState = await syncFromBackend(res.user);
-      const nextProjects = getAccessibleProjects(res.user, nextState);
+      const nextProjects = nextState.projects || [];
       setActiveProjectId(nextProjects[0]?.id || '');
       setActiveTab('dashboard');
       notify(`Xin chào ${res.user.fullName}! (JWT đã xác thực)`);
@@ -664,15 +646,6 @@ export default function App() {
   };
 
   const handleQuickLogin = async (userId) => {
-    if (backendMode === 'live') {
-      const pool = demoAccounts.length > 0 ? demoAccounts : state.users;
-      const target = pool.find((u) => u.id === userId);
-      if (!target) {
-        throw new Error('Không tìm thấy tài khoản mẫu.');
-      }
-      await handleLogin(target.email || target.username, '123456');
-      return;
-    }
     const loggedIn = store.loginAsUserId(userId);
     const nextProjects = getAccessibleProjects(loggedIn, store.getState());
     setActiveProjectId(nextProjects[0]?.id || '');
@@ -731,9 +704,9 @@ export default function App() {
   if (!currentUser) {
     return (
       <LoginPage
-        users={backendMode === 'live' ? demoAccounts : state.users}
+        users={backendMode === 'live' ? [] : state.users}
         onLogin={handleLogin}
-        onQuickLogin={handleQuickLogin}
+        onQuickLogin={backendMode === 'live' ? null : handleQuickLogin}
         backendMode={backendMode}
       />
     );
@@ -779,7 +752,6 @@ export default function App() {
           activeTab={effectiveTab}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onResetSeed={handleResetSeed}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           currentUser={currentUser}
           isLeader={leaderMode}
@@ -802,7 +774,7 @@ export default function App() {
         )}
 
         <main className="flex-1 p-4 sm:p-6">
-          {!activeProject && ['dashboard', 'fulfillment', 'allocations', 'locations'].includes(effectiveTab) && (
+          {!activeProject && ['dashboard', 'tasks', 'fulfillment', 'locations'].includes(effectiveTab) && (
             <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-2 shadow-sm">
               <h2 className="text-base font-bold text-slate-900">Chưa có dự án được phân công</h2>
               <p className="text-xs text-slate-600">
@@ -844,9 +816,85 @@ export default function App() {
             )
           )}
 
+          {effectiveTab === 'tasks' && activeProject && (
+            <ProjectTasksPage
+              project={activeProject}
+              tasks={projectTasksList}
+              users={state.users}
+              searchQuery={searchQuery}
+              onCreateTask={(input) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.createProjectTask(activeProject.id, input),
+                    'Đã thêm đầu việc mới cho dự án.',
+                    { sync: 'upsert:projectTasks' }
+                  );
+                }
+                const res = store.addProjectTask(activeProject.id, input);
+                refresh();
+                notify('Đã thêm đầu việc mới cho dự án.');
+                return res;
+              }}
+              onApplyTemplate={(mode) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.applyProjectTaskTemplate(activeProject.id, mode),
+                    'Đã nạp bộ khung mẫu đầu việc 5 Bước.'
+                  );
+                }
+                const res = store.applyProjectTaskTemplate(activeProject.id, mode);
+                refresh();
+                notify('Đã nạp bộ khung mẫu đầu việc 5 Bước.');
+                return res;
+              }}
+              onUpdateTask={(taskId, patch) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.updateProjectTask(activeProject.id, taskId, patch),
+                    'Đã cập nhật đầu việc.',
+                    { sync: 'upsert:projectTasks' }
+                  );
+                }
+                const res = store.editProjectTask(activeProject.id, taskId, patch);
+                refresh();
+                notify('Đã cập nhật đầu việc.');
+                return res;
+              }}
+              onClaimTask={(taskId) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.claimProjectTask(activeProject.id, taskId),
+                    'Bạn đã tự nhận đầu việc này.',
+                    { sync: 'upsert:projectTasks' }
+                  );
+                }
+                const res = store.claimProjectTask(activeProject.id, taskId);
+                refresh();
+                notify('Bạn đã tự nhận đầu việc này.');
+                return res;
+              }}
+              onDeleteTask={(taskId) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.deleteProjectTask(activeProject.id, taskId),
+                    'Đã xóa đầu việc khỏi dự án.'
+                  );
+                }
+                const res = store.removeProjectTask(activeProject.id, taskId);
+                refresh();
+                notify('Đã xóa đầu việc khỏi dự án.');
+                return res;
+              }}
+              onJumpToFulfillmentStep={(stepNum) => {
+                setFulfillmentJump({ step: stepNum, stamp: Date.now() });
+                setActiveTab('fulfillment');
+              }}
+            />
+          )}
+
           {effectiveTab === 'fulfillment' && activeProject && (
             <FulfillmentPage
-              project={activeProject}
+              project={{ ...activeProject, __jumpStep: fulfillmentJump.step, __jumpStamp: fulfillmentJump.stamp }}
               allocations={projectAllocations}
               products={state.products}
               partners={state.partners}
@@ -1011,34 +1059,57 @@ export default function App() {
                   'Đã hoàn tất Bàn giao Nghiệm thu dự án!'
                 )
               }
-            />
-          )}
-
-          {effectiveTab === 'allocations' && activeProject && (
-            <AllocationsPage
-              project={activeProject}
-              allocations={projectAllocations}
-              products={state.products}
-              deliveries={projectDeliveries}
-              locations={state.locations}
-              searchQuery={searchQuery}
               onImportBom={(rows, options) =>
                 runAction(
                   () => (backendMode === 'live'
                     ? backendAdapter.importProjectBom(activeProject.id, rows, options)
                     : store.importProjectBom(activeProject.id, rows, options)),
-                  `Đã nhập thành công ${rows.length} mặt hàng vào Bảng kê Dự án.`
+                  `Đã nạp định mức ${rows.length} mặt hàng trúng thầu vào Bước 1.`
                 )
               }
-              onUpdateClassification={(aid, patch) =>
-                runAction(
-                  () => (backendMode === 'live'
-                    ? backendAdapter.updateAllocationClassification(activeProject.id, aid, patch)
-                    : store.updateAllocationClassification(aid, patch)),
-                  'Đã cập nhật phân loại LĐ / Nguồn gốc.',
-                  { sync: 'upsert:allocations' }
-                )
-              }
+            />
+          )}
+
+          {effectiveTab === 'products' && leaderMode && (
+            <ProductsPage
+              products={state.products}
+              searchQuery={searchQuery}
+              onAddProduct={(input) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.createProduct(input),
+                    `Đã thêm sản phẩm "${input.name}" vào Danh mục chung.`,
+                    { sync: 'upsert:products' }
+                  );
+                }
+                store.addProduct(input);
+                refresh();
+                notify(`Đã thêm sản phẩm "${input.name}" vào Danh mục chung.`);
+              }}
+              onEditProduct={(id, patch) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.updateProduct(id, patch),
+                    'Đã cập nhật thông tin sản phẩm.',
+                    { sync: 'upsert:products' }
+                  );
+                }
+                store.editProduct(id, patch);
+                refresh();
+                notify('Đã cập nhật thông tin sản phẩm.');
+              }}
+              onBulkImportProducts={(rows) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.bulkCreateProducts(rows),
+                    `Đã import ${rows.length} sản phẩm vào Danh mục chung.`,
+                    { sync: 'upsert:products' }
+                  );
+                }
+                const res = store.bulkAddProducts(rows);
+                refresh();
+                notify(`Đã import ${res.added} sản phẩm${res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : ''}.`);
+              }}
             />
           )}
 
@@ -1125,11 +1196,11 @@ export default function App() {
             <UsersPage
               users={state.users}
               projects={state.projects}
-              steps={state.steps}
               procurements={state.procurements || []}
               deliveries={state.deliveries || []}
               constructions={state.constructions || []}
               acceptances={state.acceptances || []}
+              projectTasks={state.projectTasks || []}
               onAddUser={(input) => {
                 if (backendMode === 'live') {
                   return runAction(
@@ -1141,6 +1212,18 @@ export default function App() {
                 store.addUser(input);
                 refresh();
                 notify('Đã thêm nhân sự mới.');
+              }}
+              onUpdateUser={(userId, patch) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.updateUser(userId, patch),
+                    'Đã cập nhật thông tin & chức danh nhân sự.',
+                    { sync: 'upsert:users' }
+                  );
+                }
+                store.editUser(userId, patch);
+                refresh();
+                notify('Đã cập nhật thông tin & chức danh nhân sự.');
               }}
               onUpdateUserRole={(userId, systemRole) =>
                 runAction(

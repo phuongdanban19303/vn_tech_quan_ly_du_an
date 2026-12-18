@@ -11,6 +11,7 @@ import com.yb04.backend.entity.ProcurementBatchEntity;
 import com.yb04.backend.entity.ProductEntity;
 import com.yb04.backend.entity.ProjectAllocationEntity;
 import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.entity.ProjectTaskEntity;
 import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.projects.ProjectsService;
 import com.yb04.backend.repository.AcceptanceDossierRepository;
@@ -21,6 +22,7 @@ import com.yb04.backend.repository.ProcurementBatchRepository;
 import com.yb04.backend.repository.ProductRepository;
 import com.yb04.backend.repository.ProjectAllocationRepository;
 import com.yb04.backend.repository.ProjectRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
 import com.yb04.backend.repository.UserRepository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -51,6 +53,7 @@ public class ReportsService {
     private final DeliveryBatchRepository deliveryRepository;
     private final ConstructionTaskRepository constructionRepository;
     private final AcceptanceDossierRepository acceptanceRepository;
+    private final ProjectTaskRepository projectTaskRepository;
 
     public ReportsService(
             ProjectsService projectsService,
@@ -62,7 +65,8 @@ public class ReportsService {
             ProcurementBatchRepository procurementRepository,
             DeliveryBatchRepository deliveryRepository,
             ConstructionTaskRepository constructionRepository,
-            AcceptanceDossierRepository acceptanceRepository
+            AcceptanceDossierRepository acceptanceRepository,
+            ProjectTaskRepository projectTaskRepository
     ) {
         this.projectsService = projectsService;
         this.projectRepository = projectRepository;
@@ -74,6 +78,7 @@ public class ReportsService {
         this.deliveryRepository = deliveryRepository;
         this.constructionRepository = constructionRepository;
         this.acceptanceRepository = acceptanceRepository;
+        this.projectTaskRepository = projectTaskRepository;
     }
 
     public Map<String, Object> getProjectOverview(String projectId, String nowIso, boolean activeOnly) {
@@ -98,8 +103,9 @@ public class ReportsService {
         List<ConstructionTaskEntity> constructions = constructionRepository.findByProjectId(projectId);
         List<AcceptanceDossierEntity> acceptances = acceptanceRepository.findByProjectId(projectId)
                 .map(List::of).orElse(List.of());
+        List<ProjectTaskEntity> projectTasks = projectTaskRepository.findByProjectIdOrderBySortOrderAscCreatedAtAsc(projectId);
 
-        List<TaskRecord> executionTasks = extractExecutionTasks(List.of(project), procurements, deliveries, constructions, acceptances, now);
+        List<TaskRecord> executionTasks = extractExecutionTasks(List.of(project), procurements, deliveries, constructions, acceptances, projectTasks, now);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("projectId", project.getId());
@@ -155,10 +161,12 @@ public class ReportsService {
                 .filter(c -> projectIds.contains(c.getProjectId())).toList();
         List<AcceptanceDossierEntity> scopedAccs = acceptanceRepository.findAll().stream()
                 .filter(a -> projectIds.contains(a.getProjectId())).toList();
+        List<ProjectTaskEntity> scopedProjectTasks = projectTaskRepository.findAll().stream()
+                .filter(t -> projectIds.contains(t.getProjectId())).toList();
 
         List<TaskRecord> allTasks = new ArrayList<>();
         allTasks.addAll(extractPreProjectTasks(scopedBids, projectMap, now));
-        allTasks.addAll(extractExecutionTasks(scopedProjects, scopedProcs, scopedDels, scopedCons, scopedAccs, now));
+        allTasks.addAll(extractExecutionTasks(scopedProjects, scopedProcs, scopedDels, scopedCons, scopedAccs, scopedProjectTasks, now));
 
         Map<String, Object> externalCosts = buildExternalCosts(scopedProjects, scopedDels, scopedCons);
         List<Map<String, Object>> riskAlerts = buildRiskAlerts(scopedProjects, scopedProcs, scopedDels, scopedCons, scopedAccs, now);
@@ -351,6 +359,7 @@ public class ReportsService {
             List<DeliveryBatchEntity> deliveries,
             List<ConstructionTaskEntity> constructions,
             List<AcceptanceDossierEntity> acceptances,
+            List<ProjectTaskEntity> projectTasks,
             Instant now
     ) {
         Map<String, ProjectEntity> projMap = projects.stream().collect(Collectors.toMap(ProjectEntity::getId, p -> p, (a, b) -> a));
@@ -413,6 +422,18 @@ public class ReportsService {
                     "exec-acc-" + a.getId(), a.getAssigneeId(), proj.getId(), proj.getName(),
                     "EXECUTION", "Triển khai · B5 Nghiệm thu", "Bàn giao nghiệm thu " + proj.getCode(),
                     pct, a.getAcceptanceStatus(), proj.getDueDate(), done, !done && isDatePast(proj.getDueDate(), now)
+            ));
+        }
+
+        for (ProjectTaskEntity pt : projectTasks) {
+            ProjectEntity proj = projMap.get(pt.getProjectId());
+            if (proj == null || pt.getAssigneeId() == null || pt.getAssigneeId().isBlank()) continue;
+            boolean done = "completed".equals(pt.getStatus());
+            int pct = done ? 100 : ("in_progress".equals(pt.getStatus()) ? 50 : 0);
+            tasks.add(new TaskRecord(
+                    "exec-ptask-" + pt.getId(), pt.getAssigneeId(), proj.getId(), proj.getName(),
+                    "EXECUTION", "Kế hoạch · " + pt.getStepCode(), pt.getTitle(),
+                    pct, pt.getStatus(), pt.getDueDate(), done, !done && isDatePast(pt.getDueDate(), now)
             ));
         }
 

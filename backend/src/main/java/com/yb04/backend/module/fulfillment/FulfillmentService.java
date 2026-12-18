@@ -27,6 +27,7 @@ import com.yb04.backend.repository.DeliveryBatchRepository;
 import com.yb04.backend.repository.ProcurementBatchRepository;
 import com.yb04.backend.repository.ProductRepository;
 import com.yb04.backend.repository.ProjectAllocationRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -47,6 +48,8 @@ public class FulfillmentService {
     private static final Set<String> PROCUREMENT_STATUSES = Set.of("ordered", "in_transit", "received");
     private static final Set<String> PROCUREMENT_DOC_TYPES = Set.of("HD_VAO", "CO_CQ", "GTCNXX");
     private static final Set<String> ORIGIN_SCOPES = Set.of("IMPORTED", "DOMESTIC_VN", "MIXED");
+    private static final Set<String> DELIVERY_DESTINATION_TYPES = Set.of("DIRECT_TO_SITE", "COMPANY_WAREHOUSE", "OTHER_HUB");
+    private static final String DEFAULT_COMPANY_WAREHOUSE_LABEL = "Kho chính Công ty";
     private static final int PERCENT_MIN = 0;
     private static final int PERCENT_MAX = 100;
     private static final Set<String> DELIVERY_STATUSES = Set.of("scheduled", "in_delivery", "delivered");
@@ -67,6 +70,7 @@ public class FulfillmentService {
     private final DeliveryBatchRepository deliveryRepository;
     private final ConstructionTaskRepository constructionRepository;
     private final AcceptanceDossierRepository acceptanceRepository;
+    private final ProjectTaskRepository projectTaskRepository;
 
     public FulfillmentService(
             ProjectsService projectsService,
@@ -81,7 +85,8 @@ public class FulfillmentService {
             ProcurementBatchRepository procurementRepository,
             DeliveryBatchRepository deliveryRepository,
             ConstructionTaskRepository constructionRepository,
-            AcceptanceDossierRepository acceptanceRepository
+            AcceptanceDossierRepository acceptanceRepository,
+            ProjectTaskRepository projectTaskRepository
     ) {
         this.projectsService = projectsService;
         this.usersService = usersService;
@@ -96,6 +101,7 @@ public class FulfillmentService {
         this.deliveryRepository = deliveryRepository;
         this.constructionRepository = constructionRepository;
         this.acceptanceRepository = acceptanceRepository;
+        this.projectTaskRepository = projectTaskRepository;
     }
 
     // ==================== AGGREGATED WORKSPACE (1-CALL SCREEN LOAD) ====================
@@ -113,6 +119,7 @@ public class FulfillmentService {
         data.put("constructions", constructionRepository.findByProjectId(projectId));
         data.put("acceptance", acceptance);
         data.put("allocations", allocationRepository.findByProjectId(projectId));
+        data.put("projectTasks", projectTaskRepository.findByProjectIdOrderBySortOrderAscCreatedAtAsc(projectId));
         data.put("locations", locationsService.findAll(projectId));
         data.put("partners", partnersService.findAll(null));
         data.put("products", productRepository.findAll());
@@ -184,6 +191,7 @@ public class FulfillmentService {
         List<Map<String, Object>> hubInventory = new ArrayList<>();
         for (ProcurementBatchEntity p : procs) {
             if (!"received".equals(p.getStatus())) continue;
+            if ("DIRECT_TO_SITE".equals(p.getDeliveryDestinationType())) continue;
             Map<String, Integer> distMap = distributedByBatchAlloc.getOrDefault(p.getId(), Map.of());
             List<Map<String, Object>> remItems = new ArrayList<>();
             int totalReceived = 0;
@@ -272,6 +280,8 @@ public class FulfillmentService {
         ValidationUtils.validateDateRange(orderedAt, receivedAt, "Ngày đặt mua", "Ngày nhập hàng thực tế");
 
         List<Map<String, Object>> items = validateOptionalProcurementItems(body.get("items"), projectId);
+        double totalAmount = sumProcurementTotalAmount(items);
+        Map<String, String> dest = resolveProcurementDestination(body, projectId, null);
         String rawBatchName = ValidationUtils.optionalString(asString(body.get("batchName")));
         if (rawBatchName.isBlank() && items.isEmpty()) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Tên lô hàng nhập mua (batchName) không được để trống.");
@@ -316,15 +326,22 @@ public class FulfillmentService {
         entity.setSupplierContactName(firstNonBlank(asString(body.get("supplierContactName")), asString(primaryContact.get("contactName"))));
         entity.setSupplierContactPhone(firstNonBlank(asString(body.get("supplierContactPhone")), asString(primaryContact.get("phone"))));
         entity.setRouteNote(ValidationUtils.optionalString(asString(body.get("routeNote"))));
-        entity.setHubLocationNote(ValidationUtils.optionalString(asString(body.get("hubLocationNote"))));
+        entity.setDeliveryDestinationType(dest.get("deliveryDestinationType"));
+        entity.setDestinationLocationNodeId(dest.get("destinationLocationNodeId"));
+        entity.setHubLocationNote(dest.get("hubLocationNote"));
+        entity.setDestinationContactName(dest.get("destinationContactName"));
+        entity.setDestinationContactPhone(dest.get("destinationContactPhone"));
         entity.setOrderedAt(orderedAt);
         entity.setSupplierPromisedAt(promisedAt);
         entity.setReceivedAt(receivedAt);
         entity.setItems(items);
+        entity.setTotalAmount(totalAmount);
         entity.setDocuments(docs);
         entity.setStatus(status);
         entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
-        return procurementRepository.save(entity);
+        ProcurementBatchEntity saved = procurementRepository.save(entity);
+        projectsService.ensureProjectMember(projectId, assigneeId);
+        return saved;
     }
 
     @Transactional
@@ -401,13 +418,24 @@ public class FulfillmentService {
             batch.setItemListFile(copyOptionalMap(body.get("itemListFile")));
         }
         if (body.containsKey("items")) {
-            batch.setItems(validateOptionalProcurementItems(body.get("items"), projectId));
+            List<Map<String, Object>> nextItems = validateOptionalProcurementItems(body.get("items"), projectId);
+            batch.setItems(nextItems);
+            batch.setTotalAmount(sumProcurementTotalAmount(nextItems));
         }
         if (body.containsKey("routeNote")) {
             batch.setRouteNote(ValidationUtils.optionalString(asString(body.get("routeNote"))));
         }
-        if (body.containsKey("hubLocationNote")) {
-            batch.setHubLocationNote(ValidationUtils.optionalString(asString(body.get("hubLocationNote"))));
+        if (body.containsKey("deliveryDestinationType")
+                || body.containsKey("destinationLocationNodeId")
+                || body.containsKey("hubLocationNote")
+                || body.containsKey("destinationContactName")
+                || body.containsKey("destinationContactPhone")) {
+            Map<String, String> dest = resolveProcurementDestination(body, projectId, batch);
+            batch.setDeliveryDestinationType(dest.get("deliveryDestinationType"));
+            batch.setDestinationLocationNodeId(dest.get("destinationLocationNodeId"));
+            batch.setHubLocationNote(dest.get("hubLocationNote"));
+            batch.setDestinationContactName(dest.get("destinationContactName"));
+            batch.setDestinationContactPhone(dest.get("destinationContactPhone"));
         }
         if (body.containsKey("note")) {
             batch.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
@@ -420,7 +448,9 @@ public class FulfillmentService {
             }
             batch.setStatus(nextStatus);
         }
-        return procurementRepository.save(batch);
+        ProcurementBatchEntity saved = procurementRepository.save(batch);
+        projectsService.ensureProjectMember(projectId, batch.getAssigneeId());
+        return saved;
     }
 
     // ==================== STEP 2 & 3: DELIVERY & CLASSIFICATION ====================
@@ -494,7 +524,10 @@ public class FulfillmentService {
         List<Map<String, Object>> extraCosts = validateCostItems(body.get("extraCosts"), "chi phí phát sinh giao nhận");
         double totalDeliveryCost = shippingCost + sumCosts(extraCosts);
 
-        List<Map<String, Object>> receipts = copyList(body.get("handoverReceiptFiles"));
+        List<Map<String, Object>> receipts = new ArrayList<>();
+        for (Map<String, Object> rawReceipt : copyList(body.get("handoverReceiptFiles"))) {
+            receipts.add(buildAttachment(rawReceipt, receipts));
+        }
         String status = body.get("status") != null && !asString(body.get("status")).isBlank()
                 ? ValidationUtils.requireEnum(asString(body.get("status")), DELIVERY_STATUSES, "Trạng thái giao nhận")
                 : "scheduled";
@@ -534,6 +567,7 @@ public class FulfillmentService {
         entity.setStatus(status);
 
         DeliveryBatchEntity saved = deliveryRepository.save(entity);
+        projectsService.ensureProjectMember(projectId, assigneeId);
         syncAllocationsForProject(projectId);
         return saved;
     }
@@ -632,6 +666,7 @@ public class FulfillmentService {
         }
 
         DeliveryBatchEntity saved = deliveryRepository.save(batch);
+        projectsService.ensureProjectMember(projectId, batch.getAssigneeId());
         syncAllocationsForProject(projectId);
         return saved;
     }
@@ -795,6 +830,7 @@ public class FulfillmentService {
         entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
 
         ConstructionTaskEntity saved = constructionRepository.save(entity);
+        projectsService.ensureProjectMember(projectId, assigneeId);
         syncAllocationsForProject(projectId);
         return saved;
     }
@@ -886,6 +922,7 @@ public class FulfillmentService {
         }
 
         ConstructionTaskEntity saved = constructionRepository.save(task);
+        projectsService.ensureProjectMember(projectId, task.getAssigneeId());
         syncAllocationsForProject(projectId);
         return saved;
     }
@@ -924,7 +961,11 @@ public class FulfillmentService {
             authService.assertLeader();
             completeAcceptanceInternal(projectId, dossier);
         }
-        return acceptanceRepository.save(dossier);
+        AcceptanceDossierEntity saved = acceptanceRepository.save(dossier);
+        if (dossier.getAssigneeId() != null && !dossier.getAssigneeId().isBlank()) {
+            projectsService.ensureProjectMember(projectId, dossier.getAssigneeId());
+        }
+        return saved;
     }
 
     @Transactional
@@ -932,7 +973,11 @@ public class FulfillmentService {
         authService.assertLeader();
         AcceptanceDossierEntity dossier = getAcceptance(projectId);
         completeAcceptanceInternal(projectId, dossier);
-        return acceptanceRepository.save(dossier);
+        AcceptanceDossierEntity saved = acceptanceRepository.save(dossier);
+        if (dossier.getAssigneeId() != null && !dossier.getAssigneeId().isBlank()) {
+            projectsService.ensureProjectMember(projectId, dossier.getAssigneeId());
+        }
+        return saved;
     }
 
     @Transactional
@@ -957,7 +1002,11 @@ public class FulfillmentService {
         docs.add(item);
 
         dossier.setDocuments(docs);
-        return acceptanceRepository.save(dossier);
+        AcceptanceDossierEntity saved = acceptanceRepository.save(dossier);
+        if (dossier.getAssigneeId() != null && !dossier.getAssigneeId().isBlank()) {
+            projectsService.ensureProjectMember(projectId, dossier.getAssigneeId());
+        }
+        return saved;
     }
 
     @Transactional
@@ -989,7 +1038,11 @@ public class FulfillmentService {
             dossier.setAcceptanceStatus("in_progress");
         }
         dossier.setDocuments(docs);
-        return acceptanceRepository.save(dossier);
+        AcceptanceDossierEntity saved = acceptanceRepository.save(dossier);
+        if (dossier.getAssigneeId() != null && !dossier.getAssigneeId().isBlank()) {
+            projectsService.ensureProjectMember(projectId, dossier.getAssigneeId());
+        }
+        return saved;
     }
 
     @Transactional
@@ -1027,7 +1080,11 @@ public class FulfillmentService {
             dossier.setAcceptanceStatus("in_progress");
         }
         dossier.setDocuments(docs);
-        return acceptanceRepository.save(dossier);
+        AcceptanceDossierEntity saved = acceptanceRepository.save(dossier);
+        if (dossier.getAssigneeId() != null && !dossier.getAssigneeId().isBlank()) {
+            projectsService.ensureProjectMember(projectId, dossier.getAssigneeId());
+        }
+        return saved;
     }
 
     // ==================== PRIVATE HELPERS ====================
@@ -1235,6 +1292,16 @@ public class FulfillmentService {
         if (items == null || items.isEmpty()) {
             return true;
         }
+        boolean anyExplicit = false;
+        for (Map<String, Object> it : items) {
+            if (it.get("requiresInstallation") instanceof Boolean b) {
+                anyExplicit = true;
+                if (b) return true;
+            }
+        }
+        if (anyExplicit) {
+            return false;
+        }
         Set<String> itemAllocIds = new HashSet<>();
         for (Map<String, Object> it : items) {
             String aId = asString(it.get("allocationId"));
@@ -1350,23 +1417,135 @@ public class FulfillmentService {
             return new ArrayList<>();
         }
         List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        Map<String, ProjectAllocationEntity> allocById = new HashMap<>();
+        for (ProjectAllocationEntity a : allocs) {
+            allocById.put(a.getId(), a);
+        }
+        Map<String, ProductEntity> prodById = new HashMap<>();
+        for (ProductEntity p : productRepository.findAll()) {
+            prodById.put(p.getId(), p);
+        }
+
         List<Map<String, Object>> normalized = new ArrayList<>();
         for (Object entry : list) {
             if (!(entry instanceof Map<?, ?> map)) {
                 throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Hàng hóa nhập mua không hợp lệ.");
             }
-            String allocId = ValidationUtils.requireNonEmpty(asString(map.get("allocationId")), "Hạng mục phân bổ");
-            ProjectAllocationEntity alloc = allocs.stream()
-                    .filter(a -> a.getId().equals(allocId))
-                    .findFirst()
-                    .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy hạng mục phân bổ \"" + allocId + "\"."));
+            String rawAllocId = map.get("allocationId") != null ? asString(map.get("allocationId")).trim() : "";
+            String rawProdId = map.get("productId") != null ? asString(map.get("productId")).trim() : "";
+
+            ProjectAllocationEntity alloc = !rawAllocId.isEmpty() ? allocById.get(rawAllocId) : null;
+            if (!rawAllocId.isEmpty() && alloc == null && rawProdId.isEmpty()) {
+                throw DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy hạng mục phân bổ \"" + rawAllocId + "\".");
+            }
+            String resolvedProdId = !rawProdId.isEmpty() ? rawProdId : (alloc != null ? alloc.getProductId() : "");
+            if (alloc == null && resolvedProdId.isEmpty()) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Mỗi dòng hàng phải gắn với Sản phẩm hoặc Hạng mục phân bổ.");
+            }
+            ProductEntity prod = !resolvedProdId.isEmpty() ? prodById.get(resolvedProdId) : null;
+            if (!rawProdId.isEmpty() && prod == null) {
+                throw DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy sản phẩm \"" + rawProdId + "\" trong danh mục.");
+            }
+
             int qty = ValidationUtils.requirePositiveInt(asInt(map.get("qty")), "Số lượng đặt mua");
+            double defaultPrice = prod != null && prod.getUnitPriceVat() != null
+                    ? prod.getUnitPriceVat()
+                    : (alloc != null && alloc.getUnitPriceVat() != null ? alloc.getUnitPriceVat() : 0.0);
+            double unitPrice = map.get("unitPrice") != null && !asString(map.get("unitPrice")).isBlank()
+                    ? ValidationUtils.requireNonNegative(asDouble(map.get("unitPrice")), "Đơn giá nhập mua")
+                    : defaultPrice;
+            double lineTotal = Math.round(qty * unitPrice * 100.0) / 100.0;
+
             String originType = map.get("originType") != null && !asString(map.get("originType")).isBlank()
                     ? productsService.validateOriginType(asString(map.get("originType")))
-                    : alloc.getOriginType();
-            normalized.add(Map.of("allocationId", allocId, "qty", qty, "originType", originType));
+                    : (alloc != null ? alloc.getOriginType() : (prod != null ? prod.getOriginType() : "DOMESTIC_VN"));
+            boolean reqInstall = map.get("requiresInstallation") instanceof Boolean b
+                    ? b
+                    : (alloc != null ? Boolean.TRUE.equals(alloc.getRequiresInstallation())
+                            : (prod != null ? Boolean.TRUE.equals(prod.getDefaultRequiresInstallation()) : true));
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("allocationId", alloc != null ? alloc.getId() : null);
+            row.put("productId", !resolvedProdId.isEmpty() ? resolvedProdId : null);
+            row.put("sku", firstNonBlank(asString(map.get("sku")), prod != null ? prod.getSku() : ""));
+            row.put("productName", firstNonBlank(asString(map.get("productName")), prod != null ? prod.getName() : ""));
+            row.put("unit", firstNonBlank(asString(map.get("unit")), prod != null ? prod.getUnit() : "Chiếc"));
+            row.put("qty", qty);
+            row.put("unitPrice", unitPrice);
+            row.put("lineTotal", lineTotal);
+            row.put("originType", originType);
+            row.put("requiresInstallation", reqInstall);
+            normalized.add(row);
         }
         return normalized;
+    }
+
+    private double sumProcurementTotalAmount(List<Map<String, Object>> items) {
+        double sum = 0.0;
+        if (items == null) return sum;
+        for (Map<String, Object> it : items) {
+            Double lt = asDouble(it.get("lineTotal"));
+            if (lt != null) {
+                sum += lt;
+            }
+        }
+        return Math.round(sum * 100.0) / 100.0;
+    }
+
+    private Map<String, String> resolveProcurementDestination(
+            Map<String, Object> body,
+            String projectId,
+            ProcurementBatchEntity current
+    ) {
+        boolean hasExplicitType = body.containsKey("deliveryDestinationType")
+                && body.get("deliveryDestinationType") != null
+                && !asString(body.get("deliveryDestinationType")).isBlank();
+        String destType = hasExplicitType
+                ? ValidationUtils.requireEnum(asString(body.get("deliveryDestinationType")), DELIVERY_DESTINATION_TYPES, "Hình thức địa điểm NCC bàn giao")
+                : (current != null && current.getDeliveryDestinationType() != null ? current.getDeliveryDestinationType() : "OTHER_HUB");
+
+        String destNodeId = body.containsKey("destinationLocationNodeId")
+                ? (body.get("destinationLocationNodeId") != null && !asString(body.get("destinationLocationNodeId")).isBlank()
+                        ? asString(body.get("destinationLocationNodeId")).trim() : null)
+                : (current != null ? current.getDestinationLocationNodeId() : null);
+        String hubNote = body.containsKey("hubLocationNote")
+                ? ValidationUtils.optionalString(asString(body.get("hubLocationNote")))
+                : (current != null && current.getHubLocationNote() != null ? current.getHubLocationNote() : "");
+        String contactName = body.containsKey("destinationContactName")
+                ? ValidationUtils.optionalString(asString(body.get("destinationContactName")))
+                : (current != null && current.getDestinationContactName() != null ? current.getDestinationContactName() : "");
+        String contactPhone = body.containsKey("destinationContactPhone")
+                ? ValidationUtils.optionalString(asString(body.get("destinationContactPhone")))
+                : (current != null && current.getDestinationContactPhone() != null ? current.getDestinationContactPhone() : "");
+
+        if ("DIRECT_TO_SITE".equals(destType)) {
+            LocationNodeEntity loc = locationsService.assertValidLeafLocation(destNodeId, projectId, "Điểm lắp đặt nhận hàng (TH1)");
+            destNodeId = loc.getId();
+            if (hubNote.isBlank()) {
+                hubNote = loc.getName();
+            }
+            Map<String, Object> c = loc.getContacts() != null && !loc.getContacts().isEmpty() ? loc.getContacts().get(0) : Map.of();
+            if (contactName.isBlank()) contactName = ValidationUtils.optionalString(asString(c.get("contactName")));
+            if (contactPhone.isBlank()) contactPhone = ValidationUtils.optionalString(asString(c.get("phone")));
+        } else if ("COMPANY_WAREHOUSE".equals(destType)) {
+            destNodeId = null;
+            if (hubNote.isBlank()) {
+                hubNote = DEFAULT_COMPANY_WAREHOUSE_LABEL;
+            }
+        } else {
+            destNodeId = null;
+            if (hasExplicitType && hubNote.isBlank()) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Vui lòng nhập tên / địa chỉ điểm tập kết khác (TH3).");
+            }
+        }
+
+        Map<String, String> out = new HashMap<>();
+        out.put("deliveryDestinationType", destType);
+        out.put("destinationLocationNodeId", destNodeId);
+        out.put("hubLocationNote", hubNote);
+        out.put("destinationContactName", contactName);
+        out.put("destinationContactPhone", contactPhone);
+        return out;
     }
 
     private void assertProcurementDocsComplete(List<Map<String, Object>> items, String originScope, List<Map<String, Object>> docs) {

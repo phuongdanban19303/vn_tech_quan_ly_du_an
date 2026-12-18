@@ -139,6 +139,12 @@ CREATE TABLE IF NOT EXISTS procurement_batches (
     supplier_contact_phone VARCHAR(64) NOT NULL DEFAULT '',
     route_note TEXT NOT NULL DEFAULT '',
     hub_location_note TEXT NOT NULL DEFAULT '',
+    delivery_destination_type VARCHAR(32) NOT NULL DEFAULT 'OTHER_HUB'
+        CHECK (delivery_destination_type IN ('DIRECT_TO_SITE', 'COMPANY_WAREHOUSE', 'OTHER_HUB')),
+    destination_location_node_id VARCHAR(64) REFERENCES location_nodes (id) ON DELETE SET NULL,
+    destination_contact_name VARCHAR(255) NOT NULL DEFAULT '',
+    destination_contact_phone VARCHAR(64) NOT NULL DEFAULT '',
+    total_amount NUMERIC(18, 2) NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
     ordered_at VARCHAR(64) NOT NULL,
     supplier_promised_at VARCHAR(64),
     received_at VARCHAR(64),
@@ -232,3 +238,25 @@ CREATE TABLE IF NOT EXISTS stored_files (
     uploaded_at VARCHAR(64)
 );
 CREATE INDEX IF NOT EXISTS idx_stored_files_uploaded_by ON stored_files (uploaded_by);
+
+CREATE TABLE IF NOT EXISTS project_tasks (
+    id VARCHAR(64) PRIMARY KEY,
+    project_id VARCHAR(64) NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    step_code VARCHAR(32) NOT NULL DEFAULT 'CHUNG'
+        CHECK (step_code IN ('B1', 'B2', 'B3', 'B4', 'B5', 'CHUNG')),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    title VARCHAR(255) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    assignee_id VARCHAR(64) REFERENCES users (id) ON DELETE SET NULL,
+    claimed_at VARCHAR(64),
+    due_date VARCHAR(64),
+    completed_at VARCHAR(64),
+    status VARCHAR(32) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'in_progress', 'completed')),
+    result_note TEXT NOT NULL DEFAULT '',
+    attachments_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_by VARCHAR(64) REFERENCES users (id) ON DELETE SET NULL,
+    created_at VARCHAR(64) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_tasks_project_step ON project_tasks (project_id, step_code);
+CREATE INDEX IF NOT EXISTS idx_project_tasks_assignee ON project_tasks (assignee_id);
