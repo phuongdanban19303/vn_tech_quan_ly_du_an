@@ -3,14 +3,25 @@ package com.yb04.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.util.ArrayList;
 import java.util.List;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "projects")
+@Table(
+        name = "projects",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_projects_source_bid", columnNames = {"source_bid_package_id"})
+        },
+        indexes = {
+                @Index(name = "idx_projects_status", columnList = "status"),
+                @Index(name = "idx_projects_leader_id", columnList = "leader_id")
+        }
+)
 public class ProjectEntity {
     @Id
     @Column(length = 64)
@@ -28,6 +39,10 @@ public class ProjectEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "contractor_ids_json")
     private List<String> contractorIds = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "member_ids_json")
+    private List<String> memberIds = new ArrayList<>();
 
     @Column(name = "start_date", length = 64)
     private String startDate;
@@ -60,6 +75,8 @@ public class ProjectEntity {
     public void setLeaderId(String leaderId) { this.leaderId = leaderId; }
     public List<String> getContractorIds() { return contractorIds; }
     public void setContractorIds(List<String> contractorIds) { this.contractorIds = contractorIds != null ? contractorIds : new ArrayList<>(); }
+    public List<String> getMemberIds() { return memberIds; }
+    public void setMemberIds(List<String> memberIds) { this.memberIds = memberIds != null ? memberIds : new ArrayList<>(); }
     public String getStartDate() { return startDate; }
     public void setStartDate(String startDate) { this.startDate = startDate; }
     public String getDueDate() { return dueDate; }

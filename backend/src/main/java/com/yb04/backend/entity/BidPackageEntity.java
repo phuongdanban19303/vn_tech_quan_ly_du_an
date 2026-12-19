@@ -3,6 +3,7 @@ package com.yb04.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -10,7 +11,13 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "bid_packages")
+@Table(
+        name = "bid_packages",
+        indexes = {
+                @Index(name = "idx_bid_packages_period_status", columnList = "folder_period, overall_status"),
+                @Index(name = "idx_bid_packages_linked_project", columnList = "linked_project_id")
+        }
+)
 public class BidPackageEntity {
     @Id
     @Column(length = 64)

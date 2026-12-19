@@ -1,7 +1,9 @@
-import React, { useRef, useState } from 'react';
-import { Upload, FileSpreadsheet, CheckCircle2 } from 'lucide-react';
-import { buildFilePayloadFromInput, formatVnDateTime } from '../../utils/biddingFormatters.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { Upload, FileSpreadsheet, CheckCircle2, Eye } from 'lucide-react';
+import { formatVnDateTime } from '../../utils/biddingFormatters.js';
 import { formatVnd } from '../../utils/formatters.js';
+import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 
 export default function Step2EstimationPanel({
   pkg,
@@ -9,6 +11,7 @@ export default function Step2EstimationPanel({
   onUpdateStep2,
   onAddFile
 }) {
+  const { openFileViewer } = useFileViewer();
   const step2 = pkg.step2;
   const fileRef = useRef(null);
   const [form, setForm] = useState({
@@ -18,6 +21,16 @@ export default function Step2EstimationPanel({
     estimatedAmount: step2.estimatedAmount || 0,
     note: step2.note || ''
   });
+
+  useEffect(() => {
+    setForm({
+      assigneeId: step2.assigneeId || users.find((u) => u.active !== false)?.id || '',
+      startDate: step2.startDate || '',
+      dueDate: step2.dueDate || '',
+      estimatedAmount: step2.estimatedAmount || 0,
+      note: step2.note || ''
+    });
+  }, [pkg.id, step2.assigneeId, step2.startDate, step2.dueDate, step2.estimatedAmount, step2.note, users.length]);
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -42,10 +55,13 @@ export default function Step2EstimationPanel({
     });
   };
 
-  const handleFilePick = (e) => {
+  const handleFilePick = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    onAddFile(buildFilePayloadFromInput(file, form.assigneeId || pkg.createdBy));
+    const payload = await prepareUploadedFilePayload(file, {
+      uploadedBy: form.assigneeId || pkg.createdBy
+    });
+    onAddFile(payload);
     e.target.value = '';
   };
 
@@ -150,11 +166,17 @@ export default function Step2EstimationPanel({
         <div className="space-y-2">
           {step2.files.map((f) => (
             <div key={f.id} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs">
-              <div className="flex items-center gap-2">
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                <span className="font-medium text-slate-800">{f.fileName}</span>
+              <button
+                type="button"
+                onClick={() => openFileViewer(f)}
+                className="flex items-center gap-2 text-left hover:text-blue-700 cursor-pointer"
+                title="Bấm để xem file dự toán"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="font-medium text-slate-800 hover:underline">{f.fileName}</span>
                 <span className="text-[11px] text-slate-400">v{f.version}</span>
-              </div>
+                <Eye className="w-3.5 h-3.5 text-blue-600 opacity-70" />
+              </button>
               <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
             </div>
           ))}
@@ -171,7 +193,7 @@ export default function Step2EstimationPanel({
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
         >
           <CheckCircle2 className="w-4 h-4" />
-          Hoàn tất Dự toán → Sang Bước 3
+          Hoàn tất Dự toán
         </button>
       </div>
     </div>

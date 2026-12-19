@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Clock, AlertTriangle, CheckCircle2, XCircle, ShieldAlert } from 'lucide-react';
 import { evaluateStep3Bidding } from '../../domain/bidding-step3-sla.js';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../utils/biddingFormatters.js';
 import Step3DocumentChecklist from './Step3DocumentChecklist.jsx';
 import Step3TimeSummary from './Step3TimeSummary.jsx';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 
 export default function Step3BiddingPanel({
   pkg,
@@ -25,6 +26,7 @@ export default function Step3BiddingPanel({
   onUnlockDoc,
   onFinalizeStep3
 }) {
+  const { isLeader } = useAuth();
   const step3 = pkg.step3;
   const isInitialized = Boolean(step3?.biddingStartAt && step3?.submissionDeadline);
   const nowIso = evaluationNow || new Date().toISOString();
@@ -37,6 +39,16 @@ export default function Step3BiddingPanel({
     submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline || ''),
     resultNote: step3.resultNote || ''
   });
+
+  useEffect(() => {
+    setConfigForm({
+      assigneeId: step3.assigneeId || defaultUser?.id || '',
+      biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt || '2026-12-15T08:00:00+07:00'),
+      biddingDurationDays: step3.biddingDurationDays || 12,
+      submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline || ''),
+      resultNote: step3.resultNote || ''
+    });
+  }, [pkg.id, step3.assigneeId, step3.biddingStartAt, step3.biddingDurationDays, step3.submissionDeadline, step3.resultNote, users.length]);
 
   const evaluation = useMemo(() => evaluateStep3Bidding(step3, nowIso), [step3, nowIso]);
   const slaMeta = SLA_RATING_LABELS[evaluation.slaRating] || SLA_RATING_LABELS.CHUA_HOAN_THANH;
@@ -193,14 +205,16 @@ export default function Step3BiddingPanel({
           </div>
         </div>
 
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold cursor-pointer"
-          >
-            {isInitialized ? 'Cập nhật khung thời gian Bước 3' : 'Khởi tạo Checklist 6 hồ sơ Bước 3'}
-          </button>
-        </div>
+        {isLeader && (
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+            >
+              {isInitialized ? 'Cập nhật khung thời gian Bước 3' : 'Khởi tạo Checklist 6 hồ sơ Bước 3'}
+            </button>
+          </div>
+        )}
       </form>
 
       {isInitialized && (
@@ -219,36 +233,38 @@ export default function Step3BiddingPanel({
 
           <Step3TimeSummary step3={step3} evaluation={evaluation} />
 
-          {/* Gate 3 -> 4 */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex-1 min-w-[240px]">
-              <label className="block font-medium text-slate-700 mb-1">Kết luận / Ghi chú kết quả đấu thầu</label>
-              <input
-                value={configForm.resultNote}
-                onChange={(e) => setConfigForm({ ...configForm, resultNote: e.target.value })}
-                placeholder="Ghi chú kết quả chấm thầu từ Chủ đầu tư..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-1.5"
-              />
+          {/* Gate 3 -> 4 (Leader only) */}
+          {isLeader && (
+            <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex-1 min-w-[240px]">
+                <label className="block font-medium text-slate-700 mb-1">Kết luận / Ghi chú kết quả đấu thầu</label>
+                <input
+                  value={configForm.resultNote}
+                  onChange={(e) => setConfigForm({ ...configForm, resultNote: e.target.value })}
+                  placeholder="Ghi chú kết quả chấm thầu từ Chủ đầu tư..."
+                  className="w-full rounded-lg border border-slate-200 px-3 py-1.5"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-4 sm:pt-0">
+                <button
+                  type="button"
+                  onClick={() => onFinalizeStep3({ result: 'duyet', resultNote: configForm.resultNote })}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Chốt Duyệt (Ký HĐ)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onFinalizeStep3({ result: 'bi_tu_choi', resultNote: configForm.resultNote })}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold cursor-pointer"
+                >
+                  <XCircle className="w-4 h-4" />
+                  Bị từ chối
+                </button>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 pt-4 sm:pt-0">
-              <button
-                type="button"
-                onClick={() => onFinalizeStep3({ result: 'duyet', resultNote: configForm.resultNote })}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                Chốt Duyệt → Sang Bước 4 (Ký HĐ)
-              </button>
-              <button
-                type="button"
-                onClick={() => onFinalizeStep3({ result: 'bi_tu_choi', resultNote: configForm.resultNote })}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold cursor-pointer"
-              >
-                <XCircle className="w-4 h-4" />
-                Bị từ chối
-              </button>
-            </div>
-          </div>
+          )}
         </>
       )}
     </div>

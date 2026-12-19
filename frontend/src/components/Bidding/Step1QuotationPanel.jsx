@@ -1,6 +1,8 @@
-import React, { useRef, useState } from 'react';
-import { Upload, FileText, Send, CheckCircle2, XCircle } from 'lucide-react';
-import { buildFilePayloadFromInput, formatVnDateTime } from '../../utils/biddingFormatters.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { Upload, FileText, Send, CheckCircle2, XCircle, Eye } from 'lucide-react';
+import { formatVnDateTime } from '../../utils/biddingFormatters.js';
+import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 
 export default function Step1QuotationPanel({
   pkg,
@@ -8,6 +10,7 @@ export default function Step1QuotationPanel({
   onUpdateStep1,
   onAddFile
 }) {
+  const { openFileViewer } = useFileViewer();
   const step1 = pkg.step1;
   const fileRef = useRef(null);
   const [form, setForm] = useState({
@@ -16,6 +19,15 @@ export default function Step1QuotationPanel({
     dueDate: step1.dueDate || '',
     resultNote: step1.resultNote || ''
   });
+
+  useEffect(() => {
+    setForm({
+      assigneeId: step1.assigneeId || users.find((u) => u.active !== false)?.id || '',
+      startDate: step1.startDate || '',
+      dueDate: step1.dueDate || '',
+      resultNote: step1.resultNote || ''
+    });
+  }, [pkg.id, step1.assigneeId, step1.startDate, step1.dueDate, step1.resultNote, users.length]);
 
   const handleSaveInfo = (e) => {
     e.preventDefault();
@@ -27,10 +39,13 @@ export default function Step1QuotationPanel({
     });
   };
 
-  const handleFilePick = (e) => {
+  const handleFilePick = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    onAddFile(buildFilePayloadFromInput(file, form.assigneeId || pkg.createdBy));
+    const payload = await prepareUploadedFilePayload(file, {
+      uploadedBy: form.assigneeId || pkg.createdBy
+    });
+    onAddFile(payload);
     e.target.value = '';
   };
 
@@ -129,11 +144,17 @@ export default function Step1QuotationPanel({
         <div className="space-y-2">
           {step1.files.map((f) => (
             <div key={f.id} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-blue-600" />
-                <span className="font-medium text-slate-800">{f.fileName}</span>
+              <button
+                type="button"
+                onClick={() => openFileViewer(f)}
+                className="flex items-center gap-2 text-left hover:text-blue-700 cursor-pointer"
+                title="Bấm để xem file báo giá"
+              >
+                <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="font-medium text-slate-800 hover:underline">{f.fileName}</span>
                 <span className="text-[11px] text-slate-400">v{f.version}</span>
-              </div>
+                <Eye className="w-3.5 h-3.5 text-blue-600 opacity-70" />
+              </button>
               <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
             </div>
           ))}
@@ -145,32 +166,55 @@ export default function Step1QuotationPanel({
 
       {/* Actions Gate */}
       <div className="border-t border-slate-100 pt-4 flex flex-wrap items-center gap-2.5 text-xs">
-        <button
-          type="button"
-          onClick={() => onUpdateStep1({ sendStatus: 'da_gui', executedAt: new Date().toISOString() })}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
-        >
-          <Send className="w-3.5 h-3.5" />
-          Đánh dấu Đã gửi báo giá
-        </button>
+        {step1.sendStatus !== 'da_gui' ? (
+          <button
+            type="button"
+            onClick={() => onUpdateStep1({ sendStatus: 'da_gui', executedAt: new Date().toISOString() })}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            Đã gửi báo giá
+          </button>
+        ) : (
+          <>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold">
+              <Send className="w-3.5 h-3.5" />
+              Đã gửi báo giá
+            </span>
 
-        <button
-          type="button"
-          onClick={() => onUpdateStep1({ sendStatus: step1.sendStatus, result: 'thanh_cong', resultNote: form.resultNote })}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-        >
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          Chốt Thành công → Sang Bước 2
-        </button>
+            {step1.result === 'thanh_cong' ? (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-semibold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Đã chốt Thành công
+              </span>
+            ) : step1.result === 'bi_tu_choi' ? (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold">
+                <XCircle className="w-3.5 h-3.5" />
+                Đã bị từ chối
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onUpdateStep1({ sendStatus: 'da_gui', result: 'thanh_cong', resultNote: form.resultNote })}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Chốt Thành công
+                </button>
 
-        <button
-          type="button"
-          onClick={() => onUpdateStep1({ sendStatus: step1.sendStatus, result: 'bi_tu_choi', resultNote: form.resultNote })}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold cursor-pointer"
-        >
-          <XCircle className="w-3.5 h-3.5" />
-          Bị từ chối
-        </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateStep1({ sendStatus: 'da_gui', result: 'bi_tu_choi', resultNote: form.resultNote })}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold cursor-pointer"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  Bị từ chối
+                </button>
+              </>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

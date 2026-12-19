@@ -6,6 +6,8 @@ import com.yb04.backend.common.ValidationUtils;
 import com.yb04.backend.entity.ProductEntity;
 import com.yb04.backend.module.partners.PartnersService;
 import com.yb04.backend.repository.ProductRepository;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -16,7 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ProductsService {
-    public static final Set<String> VALID_CATEGORIES = Set.of("TV", "AT", "G-B", "ĐL", "BEP", "SAT", "MT", "YTE", "KHAC");
+    public static final Set<String> VALID_CATEGORIES = Set.of(
+            "TV", "AT", "G-B", "ĐL", "BEP", "SAT", "MT", "YTE",
+            "DIEN_TU_CNTT", "NOI_THAT", "DIEN_LANH", "BEP_INOX", "HOC_CU", "KHAC"
+    );
     public static final Set<String> VALID_ORIGIN_TYPES = Set.of("IMPORTED", "DOMESTIC_VN");
 
     private final ProductRepository productRepository;
@@ -87,6 +92,63 @@ public class ProductsService {
         entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         entity.setActive(body.get("active") == null ? true : Boolean.TRUE.equals(body.get("active")));
         return productRepository.save(entity);
+    }
+
+    @Transactional
+    public List<ProductEntity> bulkUpsert(List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách sản phẩm import không được rỗng.");
+        }
+        Map<String, ProductEntity> existingBySku = new HashMap<>();
+        for (ProductEntity existing : productRepository.findAll()) {
+            if (existing.getSku() != null) {
+                existingBySku.put(existing.getSku().trim().toUpperCase(Locale.ROOT), existing);
+            }
+        }
+        List<ProductEntity> results = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            if (row == null) continue;
+            String sku = ValidationUtils.requireNonEmpty(asString(row.get("sku")), "Ký mã hiệu (SKU)").toUpperCase(Locale.ROOT);
+            String name = ValidationUtils.requireNonEmpty(asString(row.get("name")), "Tên hàng hóa");
+            String rawCat = asString(row.get("category"));
+            String category = (rawCat != null && VALID_CATEGORIES.contains(rawCat.trim().toUpperCase(Locale.ROOT)))
+                    ? rawCat.trim().toUpperCase(Locale.ROOT)
+                    : "KHAC";
+            String unit = (row.get("unit") != null && !asString(row.get("unit")).isBlank())
+                    ? asString(row.get("unit")).trim()
+                    : "Chiếc";
+            Double rawPrice = asDouble(row.get("unitPriceVat"));
+            double unitPriceVat = rawPrice != null
+                    ? ValidationUtils.requireNonNegative(rawPrice, "Đơn giá có VAT")
+                    : 0.0;
+            String originType = row.get("originType") != null && !asString(row.get("originType")).isBlank()
+                    ? validateOriginType(asString(row.get("originType")))
+                    : "DOMESTIC_VN";
+            boolean defaultRequiresInstall = row.get("defaultRequiresInstallation") == null
+                    ? true
+                    : Boolean.TRUE.equals(row.get("defaultRequiresInstallation"));
+
+            ProductEntity target = existingBySku.get(sku);
+            if (target == null) {
+                target = new ProductEntity();
+                target.setId("prd-" + UUID.randomUUID().toString().substring(0, 8));
+                target.setSku(sku);
+                target.setActive(true);
+            }
+            target.setName(name);
+            target.setCategory(category);
+            target.setUnit(unit);
+            target.setUnitPriceVat(unitPriceVat);
+            target.setOriginType(originType);
+            target.setDefaultRequiresInstallation(defaultRequiresInstall);
+            if (row.containsKey("brand")) target.setBrand(ValidationUtils.optionalString(asString(row.get("brand"))));
+            if (row.containsKey("origin")) target.setOrigin(ValidationUtils.optionalString(asString(row.get("origin"))));
+            if (row.containsKey("note")) target.setNote(ValidationUtils.optionalString(asString(row.get("note"))));
+            ProductEntity saved = productRepository.save(target);
+            existingBySku.put(sku, saved);
+            results.add(saved);
+        }
+        return results;
     }
 
     @Transactional

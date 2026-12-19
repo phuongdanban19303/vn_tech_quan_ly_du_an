@@ -1,6 +1,6 @@
 ---
 project: "Quản lý dự án Yên Bài 04"
-last_updated: 2026-12-16
+last_updated: 2026-12-18
 ---
 
 # Bảng Điều Hướng Dự Án (`docs/INDEX.md`)
@@ -20,6 +20,19 @@ last_updated: 2026-12-16
 | SPEC-002 | Quy trình Đấu thầu & Nhận Dự án (4 Bước) | [SPEC-002](specs/SPEC-002-quy-trinh-dau-thau-nhan-du-an.md) | [PLAN-002](plans/PLAN-002-quy-trinh-dau-thau-nhan-du-an.md) | done | 2026-12-15 |
 | SPEC-003 | Tái cấu trúc Không gian Dự án (5 Bước Cấp hàng–Thi công), Tổng quan & Báo cáo Tổng | [SPEC-003](specs/SPEC-003-quy-trinh-hang-hoa-du-an-va-bao-cao-tong-quan.md) | [PLAN-003](plans/PLAN-003-quy-trinh-hang-hoa-du-an-va-bao-cao-tong-quan.md) | done | 2026-12-16 |
 | SPEC-004 | Chuyển đổi Backend sang Java 21 (Spring Boot 3 + Spring Data JPA + PostgreSQL) | [SPEC-004](specs/SPEC-004-chuyen-doi-backend-java-spring-boot-postgresql.md) | [PLAN-004](plans/PLAN-004-chuyen-doi-backend-java-spring-boot-postgresql.md) | done | 2026-12-16 |
+| SPEC-005 | Tinh gọn Quy trình 5 Bước theo Lô hàng (Bỏ chọn sản phẩm lẻ) | [SPEC-005](specs/SPEC-005-tinh-gon-5-buoc-quan-ly-theo-lo-hang.md) | [PLAN-005](plans/PLAN-005-tinh-gon-5-buoc-quan-ly-theo-lo-hang.md) | done | 2026-12-16 |
+| SPEC-006 | Bảng kê Hàng hóa Dự án (Import Excel) & Chi tiết SP theo Ngữ cảnh | [SPEC-006](specs/SPEC-006-bang-ke-hang-hoa-du-an-va-chi-tiet-theo-ngu-canh.md) | [PLAN-006](plans/PLAN-006-bang-ke-hang-hoa-du-an-va-chi-tiet-theo-ngu-canh.md) | done | 2026-12-16 |
+| SPEC-007 | Import Excel & File Mẫu Toàn Hệ Thống + Trình Xem File Đính Kèm | [SPEC-007](specs/SPEC-007-import-excel-toan-he-thong-va-xem-file-dinh-kem.md) | [PLAN-007](plans/PLAN-007-import-excel-toan-he-thong-va-xem-file-dinh-kem.md) | done | 2026-12-16 |
+| SPEC-008 | Đăng nhập & Phân quyền 2 Vai trò (Leader Dự án & Nhân viên) | [SPEC-008](specs/SPEC-008-dang-nhap-va-phan-quyen.md) | [PLAN-008](plans/PLAN-008-dang-nhap-va-phan-quyen.md) | done | 2026-12-16 |
+| SPEC-009 | Luồng Kế thừa Hàng hóa 1 Lần (Bảng kê → B1 Tập kết → B2 Phân phát) | [SPEC-009](specs/SPEC-009-luong-ke-thua-bang-ke-tap-ket-phan-phat.md) | [PLAN-009](plans/PLAN-009-luong-ke-thua-bang-ke-tap-ket-phan-phat.md) | done | 2026-12-16 |
+| SPEC-010 | Hoàn thiện Backend Java 21 (ApiResponse, JWT, RBAC, File thật) & Kết nối Frontend | [SPEC-010](specs/SPEC-010-hoan-thien-backend-jwt-api-response-va-ket-noi-frontend.md) | [PLAN-010](plans/PLAN-010-hoan-thien-backend-jwt-api-response-va-ket-noi-frontend.md) | done | 2026-12-16 |
+| SPEC-011 | Chuyển 100% Nghiệp vụ sang Backend Java 21, Bỏ Mock-up Frontend & Chuẩn hóa SQL PostgreSQL | [SPEC-011](specs/SPEC-011-backend-100-phan-tram-bo-mockup-va-chuan-hoa-sql.md) | [PLAN-011](plans/PLAN-011-backend-100-phan-tram-bo-mockup-va-chuan-hoa-sql.md) | done | 2026-12-17 |
+| SPEC-012 | URL Router Chuẩn SPA, Gọi REST API Theo Từng Màn Hình & Cấu hình Deploy | [SPEC-012](specs/SPEC-012-url-router-chuan-api-theo-tung-man-hinh-va-cau-hinh-deploy.md) | [PLAN-012](plans/PLAN-012-url-router-chuan-api-theo-tung-man-hinh-va-cau-hinh-deploy.md) | done | 2026-12-17 |
+| SPEC-013 | Bước 1 Đơn Nhập Mua Đa Mặt Hàng (159 SP), Đối Soát Định Mức & 3 TH Bàn Giao | [SPEC-013](specs/SPEC-013-buoc1-don-nhap-mua-159-sp-gia-va-3-th-ban-giao.md) | [PLAN-013](plans/PLAN-013-buoc1-don-nhap-mua-159-sp-gia-va-3-th-ban-giao.md) | done | 2026-12-18 |
+| SPEC-014 | Kế Hoạch Đầu Việc Dự Án (Khung Mẫu 5 Bước, Tự Nhận Việc) & Tài Khoản Gắn Quyền Trực Tiếp | [SPEC-014](specs/SPEC-014-ke-hoach-giao-viec-du-an-va-phan-quyen-tai-khoan.md) | [PLAN-014](plans/PLAN-014-ke-hoach-giao-viec-du-an-va-phan-quyen-tai-khoan.md) | done | 2026-12-18 |
+| SPEC-015 | Kế Hoạch Giao Việc Toàn Trình (Đấu Thầu → Triển Khai) & Báo Cáo Hợp Nhất 2 Giai Đoạn | [SPEC-015](specs/SPEC-015-ke-hoach-giao-viec-toan-trinh-va-bao-cao-2-giai-doan.md) | [PLAN-015](plans/PLAN-015-ke-hoach-giao-viec-toan-trinh-va-bao-cao-2-giai-doan.md) | done | 2026-12-18 |
+| SPEC-016 | Hợp Nhất Kế Hoạch Giao Việc Thành 1 Màn Duy Nhất & Tạo Việc Ngay Từ Đấu Thầu | [SPEC-016](specs/SPEC-016-hop-nhat-ke-hoach-giao-viec-vao-toan-trinh-dau-thau.md) | [PLAN-016](plans/PLAN-016-hop-nhat-ke-hoach-giao-viec-vao-toan-trinh-dau-thau.md) | done | 2026-12-18 |
+| SPEC-017 | Modal Khung Mẫu 2 Giai Đoạn, Nút Thực Hiện Việc Trỏ Đúng Bước & Bảng Kanban | [SPEC-017](specs/SPEC-017-khung-mau-modal-thuc-hien-viec-va-kanban-board.md) | [PLAN-017](plans/PLAN-017-khung-mau-modal-thuc-hien-viec-va-kanban-board.md) | done | 2026-12-19 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

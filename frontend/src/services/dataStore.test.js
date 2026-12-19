@@ -73,14 +73,46 @@ describe('T11: Local JSON DataStore', () => {
     const toggled = store.updateAllocationClassification('alloc-yb-03', { requiresInstallation: false });
     expect(toggled.requiresInstallation).toBe(false);
 
-    // Báo cáo 1 dự án & Báo cáo toàn công ty
+    // Báo cáo 1 dự án & Báo cáo toàn công ty (chế độ BATCH theo SPEC-005)
     const overview = store.getProjectOverviewReport('proj-yb04', { now: '2026-12-16T10:00:00+07:00' });
     expect(overview.twoPhaseProgress.preProject.hasLinkedBid).toBe(true);
     expect(overview.externalCosts.grandTotal).toBeGreaterThan(0);
+    expect(overview.goodsFunnel.unitMode).toBe('BATCH');
+    expect(overview.goodsFunnel.totalBatches).toBe(3);
+    expect(overview.goodsFunnel.offsiteStoredBatches).toBe(1);
     expect(overview.goodsFunnel.offsiteStoredQty).toBe(112);
 
     const portfolio = store.getPortfolioReport({ period: 'all', status: 'all', now: '2026-12-16T10:00:00+07:00' });
     expect(portfolio.projectHealthMatrix.length).toBeGreaterThanOrEqual(2);
     expect(portfolio.businessFunnel.totalBids).toBeGreaterThanOrEqual(4);
+  });
+
+  it('SPEC-017: applyBidTaskTemplate hỗ trợ danh sách chọn items + fill_missing không trùng lặp', () => {
+    const store = createDataStore();
+    const createdBid = store.addBidPackage({
+      code: 'BID-TPL-17',
+      baseName: 'Gói Mẫu S17',
+      createdBy: 'user-1',
+      autoApplyTaskTemplate: false,
+      initialTasks: []
+    });
+
+    const firstApply = store.applyBidTaskTemplate(createdBid.id, {
+      mode: 'fill_missing',
+      items: [
+        { stepCode: 'DT_B1', title: 'Thu thập bảng kê hàng hóa & gửi báo giá Chủ đầu tư', assigneeId: 'user-2', dueDate: '2026-12-25' }
+      ]
+    });
+    expect(firstApply).toHaveLength(1);
+    expect(firstApply[0].assigneeId).toBe('user-2');
+
+    const secondApply = store.applyBidTaskTemplate(createdBid.id, {
+      mode: 'fill_missing',
+      items: [
+        { stepCode: 'DT_B1', title: 'Thu thập bảng kê hàng hóa & gửi báo giá Chủ đầu tư' },
+        { stepCode: 'DT_B2', title: 'Lập bảng dự toán chi tiết & kiểm soát giá vốn' }
+      ]
+    });
+    expect(secondApply).toHaveLength(2);
   });
 });

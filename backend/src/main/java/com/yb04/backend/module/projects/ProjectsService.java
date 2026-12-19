@@ -3,10 +3,15 @@ package com.yb04.backend.module.projects;
 import com.yb04.backend.common.DomainException;
 import com.yb04.backend.common.ErrorCode;
 import com.yb04.backend.common.ValidationUtils;
+import com.yb04.backend.entity.BidPackageEntity;
 import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.entity.ProjectTaskEntity;
 import com.yb04.backend.module.partners.PartnersService;
+import com.yb04.backend.module.tasks.ProjectTasksService;
 import com.yb04.backend.module.users.UsersService;
+import com.yb04.backend.repository.BidPackageRepository;
 import com.yb04.backend.repository.ProjectRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -18,15 +23,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ProjectsService {
     private final ProjectRepository projectRepository;
+    private final BidPackageRepository bidPackageRepository;
+    private final ProjectTaskRepository projectTaskRepository;
     private final UsersService usersService;
     private final PartnersService partnersService;
 
     public ProjectsService(
             ProjectRepository projectRepository,
+            BidPackageRepository bidPackageRepository,
+            ProjectTaskRepository projectTaskRepository,
             UsersService usersService,
             PartnersService partnersService
     ) {
         this.projectRepository = projectRepository;
+        this.bidPackageRepository = bidPackageRepository;
+        this.projectTaskRepository = projectTaskRepository;
         this.usersService = usersService;
         this.partnersService = partnersService;
     }
@@ -80,6 +91,18 @@ public class ProjectsService {
                 ? asString(body.get("sourceBidPackageId")).trim()
                 : null;
 
+        List<String> memberIds = new ArrayList<>();
+        if (body.get("memberIds") instanceof List<?> rawMembers) {
+            for (Object item : rawMembers) {
+                if (item != null && !asString(item).isBlank()) {
+                    memberIds.add(usersService.assertActiveUser(asString(item), "Thành viên dự án").getId());
+                }
+            }
+        }
+        if (!memberIds.contains(leaderId)) {
+            memberIds.add(leaderId);
+        }
+
         ProjectEntity entity = new ProjectEntity();
         entity.setId(body.get("id") != null && !asString(body.get("id")).isBlank()
                 ? asString(body.get("id")).trim()
@@ -88,6 +111,7 @@ public class ProjectsService {
         entity.setName(name);
         entity.setLeaderId(leaderId);
         entity.setContractorIds(contractorIds);
+        entity.setMemberIds(memberIds);
         entity.setStartDate(startDate);
         entity.setDueDate(dueDate);
         entity.setTotalBudget(totalBudget);
@@ -97,7 +121,30 @@ public class ProjectsService {
                 ? asString(body.get("status")).trim()
                 : "active");
         entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
-        return projectRepository.save(entity);
+        ProjectEntity saved = projectRepository.save(entity);
+        if (sourceBidId != null) {
+            List<ProjectTaskEntity> bidTasks = projectTaskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(sourceBidId);
+            if (!bidTasks.isEmpty()) {
+                for (ProjectTaskEntity bt : bidTasks) {
+                    if (bt.getProjectId() == null || bt.getProjectId().isBlank()) {
+                        bt.setProjectId(saved.getId());
+                    }
+                }
+                projectTaskRepository.saveAll(bidTasks);
+            }
+            bidPackageRepository.findById(sourceBidId).ifPresent(pkg -> {
+                if (pkg.getLinkedProjectId() == null || pkg.getLinkedProjectId().isBlank()) {
+                    pkg.setLinkedProjectId(saved.getId());
+                    bidPackageRepository.save(pkg);
+                }
+            });
+        }
+        if (!Boolean.FALSE.equals(body.get("autoApplyTaskTemplate"))
+                && !projectTaskRepository.existsByProjectId(saved.getId())) {
+            List<ProjectTaskEntity> defaults = ProjectTasksService.buildDefaultTasks(saved.getId(), leaderId);
+            projectTaskRepository.saveAll(defaults);
+        }
+        return saved;
     }
 
     @Transactional
@@ -131,6 +178,18 @@ public class ProjectsService {
         if (body.containsKey("description")) {
             current.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
         }
+        if (body.containsKey("memberIds") && body.get("memberIds") instanceof List<?> rawMembers) {
+            List<String> nextMembers = new ArrayList<>();
+            for (Object item : rawMembers) {
+                if (item != null && !asString(item).isBlank()) {
+                    nextMembers.add(usersService.assertActiveUser(asString(item), "Thành viên dự án").getId());
+                }
+            }
+            if (current.getLeaderId() != null && !nextMembers.contains(current.getLeaderId())) {
+                nextMembers.add(current.getLeaderId());
+            }
+            current.setMemberIds(nextMembers);
+        }
         String nextStart = body.containsKey("startDate")
                 ? ValidationUtils.optionalIsoOrDate(asString(body.get("startDate")), "Ngày bắt đầu")
                 : current.getStartDate();
@@ -141,6 +200,46 @@ public class ProjectsService {
         current.setStartDate(nextStart);
         current.setDueDate(nextDue);
         return projectRepository.save(current);
+    }
+
+    @Transactional
+    public ProjectEntity updateMembers(String projectId, List<String> rawMemberIds) {
+        ProjectEntity current = getOrThrow(projectId);
+        List<String> nextMembers = new ArrayList<>();
+        if (rawMemberIds != null) {
+            for (String memberId : rawMemberIds) {
+                if (memberId != null && !memberId.isBlank()) {
+                    String validId = usersService.assertActiveUser(memberId, "Thành viên dự án").getId();
+                    if (!nextMembers.contains(validId)) {
+                        nextMembers.add(validId);
+                    }
+                }
+            }
+        }
+        if (current.getLeaderId() != null && !nextMembers.contains(current.getLeaderId())) {
+            nextMembers.add(current.getLeaderId());
+        }
+        current.setMemberIds(nextMembers);
+        return projectRepository.save(current);
+    }
+
+    @Transactional
+    public void ensureProjectMember(String projectId, String userId) {
+        if (projectId == null || projectId.isBlank() || userId == null || userId.isBlank()) {
+            return;
+        }
+        ProjectEntity project = projectRepository.findById(projectId).orElse(null);
+        if (project == null) {
+            return;
+        }
+        List<String> currentMembers = project.getMemberIds() != null
+                ? new ArrayList<>(project.getMemberIds())
+                : new ArrayList<>();
+        if (!currentMembers.contains(userId)) {
+            currentMembers.add(userId);
+            project.setMemberIds(currentMembers);
+            projectRepository.save(project);
+        }
     }
 
     private String asString(Object val) {

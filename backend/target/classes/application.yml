@@ -16,8 +16,23 @@ spring:
     properties:
       hibernate:
         format_sql: false
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
 
 app:
+  auth:
+    secret: ${JWT_SECRET:yb04-jwt-hmac-sha256-secret-key-2026-production-grade}
+    jwt-expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
+  upload:
+    dir: ${UPLOAD_DIR:uploads}
   seed:
-    enabled: ${SEED_ENABLED:true}
+    enabled: ${SEED_ENABLED:false}
     file-path: ${SEED_FILE_PATH:data/seed.json}
+  bootstrap-admin:
+    enabled: ${BOOTSTRAP_ADMIN_ENABLED:true}
+    email: ${ADMIN_EMAIL:admin@yb04.vn}
+    username: ${ADMIN_USERNAME:admin}
+    full-name: ${ADMIN_FULL_NAME:Leader Quản trị Hệ thống}
+    password: ${ADMIN_PASSWORD:123456}

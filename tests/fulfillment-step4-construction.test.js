@@ -134,3 +134,61 @@ test('T4: Khi dùng Nhân công thuê ngoài (NCTM) bắt buộc đủ Họ tên
   );
   assert.equal(done.constructionStatus, 'da_xong');
 });
+
+test('SPEC-005 F4: Tạo phiếu Thi công theo Lô Có LĐ (không cần chọn sản phẩm lẻ) và chặn Lô Không LĐ (409)', () => {
+  const deliveries = [
+    { id: 'del-cm', projectId: 'proj-1', code: 'GN-CM', batchName: 'Lô Chăn màn', requiresInstallation: false, status: 'delivered' },
+    { id: 'del-tv', projectId: 'proj-1', code: 'GN-TV', batchName: 'Lô Smart TV 65 inch', requiresInstallation: true, status: 'delivered' }
+  ];
+
+  // Cố tạo phiếu thi công cho lô Không LĐ -> 409 INSTALLATION_NOT_REQUIRED
+  assert.throws(
+    () =>
+      createConstructionTask(
+        {
+          projectId: 'proj-1',
+          code: 'TC-NO-INSTALL',
+          deliveryBatchId: 'del-cm',
+          assigneeId: 'user-4',
+          locationNodeId: 'loc-a'
+        },
+        { users: USERS, partners: PARTNERS, locations: LOCATIONS, deliveries }
+      ),
+    (err) => err.code === ERROR_CODES.INSTALLATION_NOT_REQUIRED && err.status === 409
+  );
+
+  // Thiếu workTitle và không link lô -> 400 INVALID_INPUT
+  assert.throws(
+    () =>
+      createConstructionTask(
+        {
+          projectId: 'proj-1',
+          code: 'TC-NO-TITLE',
+          assigneeId: 'user-4',
+          locationNodeId: 'loc-a'
+        },
+        { users: USERS, partners: PARTNERS, locations: LOCATIONS, deliveries }
+      ),
+    (err) => err.code === ERROR_CODES.INVALID_INPUT && err.status === 400
+  );
+
+  // Chọn lô Có LĐ -> tự kế thừa workTitle, không cần items[]
+  const task = createConstructionTask(
+    {
+      id: 'con-batch-tv',
+      projectId: 'proj-1',
+      code: 'TC-TV-01',
+      deliveryBatchId: 'del-tv',
+      assigneeId: 'user-4',
+      locationNodeId: 'loc-a',
+      installerId: 'ins-1',
+      laborCost: 8000000
+    },
+    { users: USERS, partners: PARTNERS, locations: LOCATIONS, deliveries }
+  );
+
+  assert.equal(task.workTitle, 'Lô Smart TV 65 inch');
+  assert.equal(task.deliveryBatchId, 'del-tv');
+  assert.deepEqual(task.items, []);
+  assert.equal(task.totalConstructionCost, 8000000);
+});

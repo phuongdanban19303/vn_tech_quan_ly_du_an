@@ -1,14 +1,16 @@
 import React, { useRef, useState } from 'react';
-import { Upload, CheckCircle2, AlertCircle, Trash2, Plus, History, Lock, Unlock } from 'lucide-react';
+import { Upload, CheckCircle2, AlertCircle, Trash2, Plus, History, Lock, Unlock, Eye } from 'lucide-react';
 import {
   DOC_DEADLINE_STATUS_LABELS,
   DOC_REVIEW_STATUS_LABELS,
-  buildFilePayloadFromInput,
   formatDurationDaysHours,
   formatVnDateTime,
   fromDatetimeLocalVn,
   toDatetimeLocalVn
 } from '../../utils/biddingFormatters.js';
+import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { useAuth } from '../../contexts/AuthContext.jsx';
+import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 
 export default function Step3DocumentChecklist({
   step3,
@@ -21,6 +23,8 @@ export default function Step3DocumentChecklist({
   onUnlockDoc,
   onAddCustomDoc
 }) {
+  const { openFileViewer } = useFileViewer();
+  const { isLeader, currentUser } = useAuth();
   const [uploadTargetId, setUploadTargetId] = useState(null);
   const [expandedDocId, setExpandedDocId] = useState(null);
   const [showAddCustom, setShowAddCustom] = useState(false);
@@ -35,13 +39,14 @@ export default function Step3DocumentChecklist({
     fileInputRef.current?.click();
   };
 
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !uploadTargetId) return;
     const doc = step3.requiredDocuments.find((d) => d.id === uploadTargetId);
     const uploaderId = doc?.ownerId || step3.assigneeId;
     const note = doc?.files?.length > 0 ? 'Bản chỉnh sửa cập nhật trong quá trình rà soát' : 'Bản nộp lần đầu';
-    onUploadDocFile(uploadTargetId, buildFilePayloadFromInput(file, uploaderId, note));
+    const payload = await prepareUploadedFilePayload(file, { uploadedBy: uploaderId, note });
+    onUploadDocFile(uploadTargetId, payload);
     e.target.value = '';
     setUploadTargetId(null);
   };
@@ -169,11 +174,12 @@ export default function Step3DocumentChecklist({
                     <td className="px-3 py-3">
                       <select
                         aria-label={`Người phụ trách ${doc.name}`}
-                        disabled={isApproved}
+                        disabled={isApproved || !isLeader}
                         value={doc.ownerId || ''}
                         onChange={(e) => onUpdateDocConfig(doc.id, { ownerId: e.target.value })}
                         className="w-full max-w-[180px] rounded border border-slate-200 px-2 py-1 bg-white text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                       >
+                        <option value="">-- Chưa phân công --</option>
                         {activeUsers.map((u) => (
                           <option key={u.id} value={u.id}>
                             {u.fullName}
@@ -186,7 +192,7 @@ export default function Step3DocumentChecklist({
                       <input
                         type="datetime-local"
                         aria-label={`Hạn nội bộ ${doc.name}`}
-                        disabled={isApproved}
+                        disabled={isApproved || !isLeader}
                         value={toDatetimeLocalVn(doc.targetDueAt)}
                         onChange={(e) => {
                           if (!e.target.value) return;
@@ -217,73 +223,94 @@ export default function Step3DocumentChecklist({
                         {reviewMeta.label}
                       </span>
                       <div className="text-[11px] text-slate-600">
-                        {doc.files.length > 0
-                          ? `${doc.files.length} phiên bản (mới nhất: v${doc.files[doc.files.length - 1].version})`
-                          : '0 file'}
+                        {doc.files.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => openFileViewer(doc.files[doc.files.length - 1])}
+                            className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 hover:underline font-medium cursor-pointer"
+                            title="Bấm để xem bản mới nhất"
+                          >
+                            <Eye className="w-3 h-3 shrink-0" />
+                            <span>
+                              {doc.files.length} phiên bản (xem v{doc.files[doc.files.length - 1].version})
+                            </span>
+                          </button>
+                        ) : (
+                          '0 file'
+                        )}
                       </div>
                     </td>
 
                     <td className="px-4 py-3 text-right space-y-1.5">
-                      <div className="flex justify-end flex-wrap gap-1.5">
-                        {!isApproved && (
-                          <button
-                            type="button"
-                            onClick={() => triggerUpload(doc.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium cursor-pointer"
-                          >
-                            <Upload className="w-3 h-3" />
-                            {doc.files.length > 0 ? 'Tải bản sửa' : 'Tải file'}
-                          </button>
-                        )}
+                      {(() => {
+                        const isOwner = isLeader || doc.ownerId === currentUser?.id;
+                        return (
+                          <div className="flex justify-end flex-wrap gap-1.5">
+                            {!isApproved && isOwner && (
+                              <button
+                                type="button"
+                                onClick={() => triggerUpload(doc.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium cursor-pointer"
+                              >
+                                <Upload className="w-3 h-3" />
+                                {doc.files.length > 0 ? 'Tải bản sửa' : 'Tải file'}
+                              </button>
+                            )}
 
-                        {!isApproved && doc.files.length > 0 && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onReviewDoc(doc.id, { status: 'approved', reviewNote: 'Đã kiểm tra đạt yêu cầu' })}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-medium cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3 h-3" />
-                              Duyệt
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onReviewDoc(doc.id, { status: 'revision_needed', reviewNote: 'Cần sửa sai sót' })}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-medium cursor-pointer"
-                            >
-                              <AlertCircle className="w-3 h-3" />
-                              Cần sửa
-                            </button>
-                          </>
-                        )}
+                            {!isApproved && !isOwner && (
+                              <span className="text-[11px] text-slate-400 px-2 py-1">Chỉ xem</span>
+                            )}
 
-                        {isApproved && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUnlockDoc(doc.id, {
-                                leaderId: activeUsers[0]?.id,
-                                reason: 'Leader mở khóa chỉnh sửa'
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium cursor-pointer"
-                          >
-                            <Unlock className="w-3 h-3" />
-                            Leader mở khóa
-                          </button>
-                        )}
+                            {isLeader && !isApproved && doc.files.length > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onReviewDoc(doc.id, { status: 'approved', reviewNote: 'Đã kiểm tra đạt yêu cầu' })}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-medium cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  Duyệt
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onReviewDoc(doc.id, { status: 'revision_needed', reviewNote: 'Cần sửa sai sót' })}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-medium cursor-pointer"
+                                >
+                                  <AlertCircle className="w-3 h-3" />
+                                  Cần sửa
+                                </button>
+                              </>
+                            )}
 
-                        {doc.files.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setExpandedDocId(isExpanded ? null : doc.id)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] cursor-pointer"
-                          >
-                            <History className="w-3 h-3" />
-                            {doc.files.length}
-                          </button>
-                        )}
-                      </div>
+                            {isLeader && isApproved && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUnlockDoc(doc.id, {
+                                    leaderId: currentUser?.id || activeUsers[0]?.id,
+                                    reason: 'Leader mở khóa chỉnh sửa'
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium cursor-pointer"
+                              >
+                                <Unlock className="w-3 h-3" />
+                                Leader mở khóa
+                              </button>
+                            )}
+
+                            {doc.files.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedDocId(isExpanded ? null : doc.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] cursor-pointer"
+                              >
+                                <History className="w-3 h-3" />
+                                {doc.files.length}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
 
@@ -296,11 +323,17 @@ export default function Step3DocumentChecklist({
                         <div className="space-y-1.5">
                           {doc.files.map((f) => (
                             <div key={f.id} className="flex items-center justify-between bg-white rounded border border-slate-200 px-3 py-1.5 text-xs">
-                              <div>
-                                <span className="font-semibold text-blue-700 mr-2">v{f.version}</span>
-                                <span className="font-medium text-slate-800">{f.fileName}</span>
-                                {f.note && <span className="text-slate-500 ml-2">— {f.note}</span>}
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openFileViewer(f)}
+                                className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
+                                title="Bấm để xem phiên bản này"
+                              >
+                                <span className="font-semibold text-blue-700">v{f.version}</span>
+                                <span className="font-medium text-slate-800 hover:underline">{f.fileName}</span>
+                                <Eye className="w-3 h-3 text-blue-600 opacity-70" />
+                                {f.note && <span className="text-slate-500">— {f.note}</span>}
+                              </button>
                               <div className="flex items-center gap-3">
                                 <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
                                 {!isApproved && (

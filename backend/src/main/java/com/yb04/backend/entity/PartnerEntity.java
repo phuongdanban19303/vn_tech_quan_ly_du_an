@@ -36,6 +36,12 @@ public class PartnerEntity {
     @Column(columnDefinition = "TEXT")
     private String address = "";
 
+    @Column(name = "payment_account")
+    private String paymentAccount = "";
+
+    @Column(columnDefinition = "TEXT")
+    private String note = "";
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "contacts_json")
     private List<Map<String, Object>> contacts = new ArrayList<>();
@@ -55,6 +61,10 @@ public class PartnerEntity {
     public void setTaxCode(String taxCode) { this.taxCode = taxCode; }
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+    public String getPaymentAccount() { return paymentAccount; }
+    public void setPaymentAccount(String paymentAccount) { this.paymentAccount = paymentAccount != null ? paymentAccount : ""; }
+    public String getNote() { return note; }
+    public void setNote(String note) { this.note = note != null ? note : ""; }
     public List<Map<String, Object>> getContacts() { return contacts; }
     public void setContacts(List<Map<String, Object>> contacts) { this.contacts = contacts != null ? contacts : new ArrayList<>(); }
     public Boolean getActive() { return active; }

@@ -5,6 +5,7 @@ import {
   addDeliveryReceiptFile,
   applyDeliveryAndClassifyAllocations,
   createDeliveryBatch,
+  evaluateBatchClassificationGate,
   updateDeliveryBatch
 } from '../src/domain/fulfillment-delivery.js';
 
@@ -99,4 +100,108 @@ test('T3: Bước 2 Giao nhận kiểm tra chia kho tạm (50%/50%), bắt ghi c
   assert.equal(cm.receivedQty, 100);
   assert.equal(tv.fulfillmentStatus, 'waiting_installation');
   assert.equal(tv.receivedQty, 10);
+});
+
+test('SPEC-005 F2 & F3: Giao nhận theo Lô, chia kho tạm theo % (50/50) và Cổng Bước 3 rẽ nhánh tự động theo Lô hàng', () => {
+  const procurements = [
+    {
+      id: 'proc-cm',
+      projectId: 'proj-1',
+      code: 'NM-CM',
+      batchName: 'Lô Chăn màn & Thảm nỉ',
+      originScope: 'DOMESTIC_VN',
+      requiresInstallation: false,
+      status: 'received'
+    },
+    {
+      id: 'proc-tv',
+      projectId: 'proj-1',
+      code: 'NM-TV',
+      batchName: 'Lô Smart TV 65 inch',
+      originScope: 'IMPORTED',
+      requiresInstallation: true,
+      status: 'received'
+    }
+  ];
+
+  // Tổng % != 100 -> 400 INVALID_SPLIT_QTY
+  assert.throws(
+    () =>
+      createDeliveryBatch(
+        {
+          projectId: 'proj-1',
+          code: 'GN-BAD-PCT',
+          procurementBatchId: 'proc-cm',
+          assigneeId: 'user-1',
+          locationNodeId: 'loc-a',
+          siteReceivedPercent: 60,
+          offsiteStoredPercent: 30
+        },
+        { users: USERS, locations: LOCATIONS, procurements }
+      ),
+    (err) => err.code === ERROR_CODES.INVALID_SPLIT_QTY && err.status === 400
+  );
+
+  // Gửi kho tạm > 0% nhưng thiếu ghi chú kho -> 400 INVALID_INPUT
+  assert.throws(
+    () =>
+      createDeliveryBatch(
+        {
+          projectId: 'proj-1',
+          code: 'GN-NO-NOTE',
+          procurementBatchId: 'proc-cm',
+          assigneeId: 'user-1',
+          locationNodeId: 'loc-a',
+          siteReceivedPercent: 50,
+          offsiteStoredPercent: 50
+        },
+        { users: USERS, locations: LOCATIONS, procurements }
+      ),
+    (err) => err.code === ERROR_CODES.INVALID_INPUT && err.status === 400
+  );
+
+  let delCm = createDeliveryBatch(
+    {
+      id: 'del-cm',
+      projectId: 'proj-1',
+      code: 'GN-CM',
+      procurementBatchId: 'proc-cm',
+      assigneeId: 'user-1',
+      locationNodeId: 'loc-a',
+      siteReceivedPercent: 50,
+      offsiteStoredPercent: 50,
+      offsiteWarehouseNote: '50% gửi tạm kho Ba Vì',
+      shippingCost: 2000000
+    },
+    { users: USERS, locations: LOCATIONS, procurements }
+  );
+
+  // Tự kế thừa tên lô và requiresInstallation từ Bước 1
+  assert.equal(delCm.batchName, 'Lô Chăn màn & Thảm nỉ');
+  assert.equal(delCm.requiresInstallation, false);
+  assert.equal(delCm.siteReceivedPercent, 50);
+  assert.equal(delCm.offsiteStoredPercent, 50);
+
+  delCm = addDeliveryReceiptFile(delCm, { fileName: 'BB-CM.pdf', sizeBytes: 1024, uploadedBy: 'user-1' }, { users: USERS });
+  delCm = updateDeliveryBatch(delCm, { status: 'delivered', deliveredAt: '2026-12-12' }, { users: USERS });
+
+  let delTv = createDeliveryBatch(
+    {
+      id: 'del-tv',
+      projectId: 'proj-1',
+      code: 'GN-TV',
+      procurementBatchId: 'proc-tv',
+      assigneeId: 'user-1',
+      locationNodeId: 'loc-a'
+    },
+    { users: USERS, locations: LOCATIONS, procurements }
+  );
+  delTv = addDeliveryReceiptFile(delTv, { fileName: 'BB-TV.pdf', sizeBytes: 1024, uploadedBy: 'user-1' }, { users: USERS });
+  delTv = updateDeliveryBatch(delTv, { status: 'delivered', deliveredAt: '2026-12-12' }, { users: USERS });
+
+  const gate = evaluateBatchClassificationGate(procurements, [delCm, delTv], []);
+  assert.equal(gate.nonInstallBatches.length, 1);
+  assert.equal(gate.nonInstallBatches[0].gateStatus, 'completed_no_install');
+  assert.equal(gate.installBatches.length, 1);
+  assert.equal(gate.installBatches[0].gateStatus, 'waiting_installation');
 });

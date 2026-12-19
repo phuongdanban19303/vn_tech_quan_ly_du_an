@@ -82,11 +82,16 @@ export function createProject(input, { users = [], partners = [], existingProjec
     ? requireNonEmptyString(data.id, 'ID dự án')
     : `proj-${Date.now()}-${existingProjects.length + 1}`;
 
+  const memberIds = Array.isArray(data.memberIds)
+    ? [...new Set(data.memberIds.filter((item) => typeof item === 'string' && item.trim().length > 0))]
+    : [];
+
   return {
     id,
     code,
     name,
     leaderId,
+    memberIds,
     contractorIds: [...contractorIds],
     startDate,
     dueDate,

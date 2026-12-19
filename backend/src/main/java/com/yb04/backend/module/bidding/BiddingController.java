@@ -3,6 +3,7 @@ package com.yb04.backend.module.bidding;
 import com.yb04.backend.entity.BidPackageEntity;
 import java.util.List;
 import java.util.Map;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -65,6 +66,14 @@ public class BiddingController {
         return biddingService.updateStep3(id, body);
     }
 
+    @PostMapping("/{id}/step3/finalize")
+    public BidPackageEntity finalizeStep3(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> body
+    ) {
+        return biddingService.finalizeStep3(id, body);
+    }
+
     @PostMapping("/{id}/step3/documents")
     public BidPackageEntity addStep3Document(@PathVariable String id, @RequestBody Map<String, Object> body) {
         return biddingService.addStep3Document(id, body);
@@ -86,6 +95,15 @@ public class BiddingController {
             @RequestBody Map<String, Object> body
     ) {
         return biddingService.addStep3DocumentFile(id, docId, body);
+    }
+
+    @DeleteMapping("/{id}/step3/documents/{docId}/files/{fileId}")
+    public BidPackageEntity deleteStep3DocumentFile(
+            @PathVariable String id,
+            @PathVariable String docId,
+            @PathVariable String fileId
+    ) {
+        return biddingService.deleteStep3DocumentFile(id, docId, fileId);
     }
 
     @PatchMapping("/{id}/step3/documents/{docId}/review")

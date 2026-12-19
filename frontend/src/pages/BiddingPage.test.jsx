@@ -99,6 +99,32 @@ function BiddingHarness() {
         return res;
       }}
       onOpenLinkedProject={() => {}}
+      bidTasks={state.projectTasks || []}
+      onCreateBidTask={(bidId, input) => {
+        const res = store.addBidTask(bidId, input);
+        setTick((t) => t + 1);
+        return res;
+      }}
+      onApplyBidTaskTemplate={(bidId, mode) => {
+        const res = store.applyBidTaskTemplate(bidId, mode);
+        setTick((t) => t + 1);
+        return res;
+      }}
+      onUpdateBidTask={(bidId, taskId, patch) => {
+        const res = store.editBidTask(bidId, taskId, patch);
+        setTick((t) => t + 1);
+        return res;
+      }}
+      onClaimBidTask={(bidId, taskId) => {
+        const res = store.claimBidTask(bidId, taskId);
+        setTick((t) => t + 1);
+        return res;
+      }}
+      onDeleteBidTask={(bidId, taskId) => {
+        const res = store.removeBidTask(bidId, taskId);
+        setTick((t) => t + 1);
+        return res;
+      }}
     />
   );
 }
@@ -144,5 +170,152 @@ describe('T8: BiddingPage Danh sách gói thầu, cột Trạng thái bấm xem 
 
     fireEvent.click(screen.getByRole('button', { name: /Chuyển sang Dự án triển khai/i }));
     expect(screen.getByRole('button', { name: /Mở Dự án triển khai/i })).toBeInTheDocument();
+  });
+
+  it('Bước 1 Báo giá chỉ hiện nút "Đã gửi báo giá" trước, sau khi nhấn mới hiện "Chốt Thành công" & "Bị từ chối"', () => {
+    render(<BiddingHarness />);
+
+    // Mở gói thầu Ba Vì (đang ở Bước 1, sendStatus = chua_gui)
+    fireEvent.click(screen.getByText('Gói thầu Thiết bị Giáo dục Ba Vì – 12/2026'));
+
+    // Chưa gửi báo giá -> chỉ hiện nút Đã gửi báo giá, ẩn 2 nút chốt
+    expect(screen.getByRole('button', { name: /^Đã gửi báo giá$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chốt Thành công/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Bị từ chối/i })).not.toBeInTheDocument();
+
+    // Tải file báo giá lên trước rồi bấm "Đã gửi báo giá"
+    const fileInput = document.querySelector('input[type="file"]');
+    fireEvent.change(fileInput, { target: { files: [new File(['bao gia'], 'baogia-bavi.pdf', { type: 'application/pdf' })] } });
+    return new Promise((resolve) => setTimeout(resolve, 30)).then(() => {
+      fireEvent.click(screen.getByRole('button', { name: /^Đã gửi báo giá$/i }));
+      expect(screen.getByRole('button', { name: /Chốt Thành công/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Bị từ chối/i })).toBeInTheDocument();
+
+      // Khi nhấn Chốt Thành công -> tự chuyển sang Bước 2; bấm lại Bước 1 thấy Đã chốt Thành công & ẩn nút còn lại
+      fireEvent.click(screen.getByRole('button', { name: /Chốt Thành công/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Bước 1: Báo giá/i }));
+      expect(screen.getByText(/Đã chốt Thành công/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Bị từ chối/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Chốt Thành công/i })).not.toBeInTheDocument();
+    });
+  });
+
+  it('SPEC-015 F3: tạo gói thầu tự sinh 13 đầu việc 2 giai đoạn trong tab Kế hoạch & Giao việc và điều hướng về Bước 1 ĐT', () => {
+    render(<BiddingHarness />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Tạo thư mục Gói thầu mới/i }));
+    fireEvent.change(screen.getByPlaceholderText(/VD: BID-202612-004/i), {
+      target: { value: 'BID-PLAN-15' }
+    });
+    fireEvent.change(screen.getByPlaceholderText(/VD: Gói thầu Phúc Lộc/i), {
+      target: { value: 'Gói thầu Toàn trình' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Tạo gói thầu$/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Kế hoạch & Giao việc \(Toàn trình\)/i }));
+    expect(screen.getByText(/Thu thập bảng kê hàng hóa & gửi báo giá Chủ đầu tư/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng/i)).toBeInTheDocument();
+    expect(screen.getByText(/13 đầu việc|Tất cả \(13\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở Bước ĐT B1/i }));
+    expect(screen.getByRole('button', { name: /^Đã gửi báo giá$/i })).toBeInTheDocument();
+  });
+
+  it('SPEC-016 F4: tạo gói thầu cho phép bỏ chọn/thêm việc ngay và bấm Tạo & Mở giao việc', () => {
+    render(<BiddingHarness />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Tạo thư mục Gói thầu mới/i }));
+    fireEvent.change(screen.getByPlaceholderText(/VD: BID-202612-004/i), {
+      target: { value: 'BID-CUSTOM-16' }
+    });
+    fireEvent.change(screen.getByPlaceholderText(/VD: Gói thầu Phúc Lộc/i), {
+      target: { value: 'Gói thầu Khởi tạo việc' }
+    });
+
+    // Mặc định có 13 việc -> bấm Bỏ chọn về 0 việc, sau đó bấm "+ Thêm việc ngay"
+    expect(screen.getByText(/Kế hoạch Đầu việc khởi tạo ngay \(13 việc\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Bỏ chọn$/i }));
+    expect(screen.getByText(/Kế hoạch Đầu việc khởi tạo ngay \(0 việc\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Thêm việc ngay/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Nhập tên công việc cần giao/i), {
+      target: { value: 'Khảo sát nhu cầu thiết bị ngay' }
+    });
+    fireEvent.change(screen.getByLabelText(/Giao phụ trách Khảo sát nhu cầu thiết bị ngay/i), {
+      target: { value: 'user-2' }
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Tạo & Mở giao việc/i }));
+
+    // Tự mở ngay tab Kế hoạch & Giao việc của gói thầu mới với đúng 1 công việc vừa tạo
+    expect(screen.getByText('Khảo sát nhu cầu thiết bị ngay')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Tất cả \(1\)$/i })).toBeInTheDocument();
+    expect(screen.getByText(/\(1 đầu việc\)/i)).toBeInTheDocument();
+  });
+
+  it('SPEC-017 F3: hỗ trợ initialStep & jumpStamp để mở thẳng đúng Bước Đấu thầu khi trỏ từ công việc', () => {
+    const store = createDataStore();
+    const state = store.getState();
+    const pkg = state.bidPackages[0];
+
+    const { rerender } = render(
+      <BiddingPage
+        bidPackages={state.bidPackages}
+        users={state.users}
+        initialSelectedBidId={pkg.id}
+        initialStep={2}
+        jumpStamp={1}
+        onCreatePackage={vi.fn()}
+        onUpdateStep1={vi.fn()}
+        onAddStep1File={vi.fn()}
+        onUpdateStep2={vi.fn()}
+        onAddStep2File={vi.fn()}
+        onInitStep3={vi.fn()}
+        onUpdateStep3={vi.fn()}
+        onAddStep3Doc={vi.fn()}
+        onUpdateStep3Doc={vi.fn()}
+        onUploadStep3DocFile={vi.fn()}
+        onRemoveStep3DocFile={vi.fn()}
+        onReviewStep3Doc={vi.fn()}
+        onUnlockStep3Doc={vi.fn()}
+        onFinalizeStep3={vi.fn()}
+        onUpdateStep4={vi.fn()}
+        onAddStep4File={vi.fn()}
+        onConvertToProject={vi.fn()}
+        onOpenLinkedProject={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: /Bước 2: Lập dự toán/i })).toBeInTheDocument();
+
+    rerender(
+      <BiddingPage
+        bidPackages={state.bidPackages}
+        users={state.users}
+        initialSelectedBidId={pkg.id}
+        initialStep={4}
+        jumpStamp={2}
+        onCreatePackage={vi.fn()}
+        onUpdateStep1={vi.fn()}
+        onAddStep1File={vi.fn()}
+        onUpdateStep2={vi.fn()}
+        onAddStep2File={vi.fn()}
+        onInitStep3={vi.fn()}
+        onUpdateStep3={vi.fn()}
+        onAddStep3Doc={vi.fn()}
+        onUpdateStep3Doc={vi.fn()}
+        onUploadStep3DocFile={vi.fn()}
+        onRemoveStep3DocFile={vi.fn()}
+        onReviewStep3Doc={vi.fn()}
+        onUnlockStep3Doc={vi.fn()}
+        onFinalizeStep3={vi.fn()}
+        onUpdateStep4={vi.fn()}
+        onAddStep4File={vi.fn()}
+        onConvertToProject={vi.fn()}
+        onOpenLinkedProject={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: /Bước 4: Ký hợp đồng/i })).toBeInTheDocument();
   });
 });

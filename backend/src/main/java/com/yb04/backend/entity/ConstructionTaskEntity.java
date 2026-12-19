@@ -3,7 +3,9 @@ package com.yb04.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +13,15 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "construction_tasks")
+@Table(
+        name = "construction_tasks",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_construction_tasks_project_code", columnNames = {"project_id", "code"})
+        },
+        indexes = {
+                @Index(name = "idx_construction_tasks_project_status", columnList = "project_id, construction_status")
+        }
+)
 public class ConstructionTaskEntity {
     @Id
     @Column(length = 64)
@@ -22,6 +32,15 @@ public class ConstructionTaskEntity {
 
     @Column(nullable = false, length = 64)
     private String code;
+
+    @Column(name = "delivery_batch_id", length = 64)
+    private String deliveryBatchId;
+
+    @Column(name = "procurement_batch_id", length = 64)
+    private String procurementBatchId;
+
+    @Column(name = "work_title", length = 255)
+    private String workTitle = "";
 
     @Column(name = "assignee_id", nullable = false, length = 64)
     private String assigneeId;
@@ -81,6 +100,12 @@ public class ConstructionTaskEntity {
     public void setProjectId(String projectId) { this.projectId = projectId; }
     public String getCode() { return code; }
     public void setCode(String code) { this.code = code; }
+    public String getDeliveryBatchId() { return deliveryBatchId; }
+    public void setDeliveryBatchId(String deliveryBatchId) { this.deliveryBatchId = deliveryBatchId; }
+    public String getProcurementBatchId() { return procurementBatchId; }
+    public void setProcurementBatchId(String procurementBatchId) { this.procurementBatchId = procurementBatchId; }
+    public String getWorkTitle() { return workTitle; }
+    public void setWorkTitle(String workTitle) { this.workTitle = workTitle != null ? workTitle : ""; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
     public String getLocationNodeId() { return locationNodeId; }

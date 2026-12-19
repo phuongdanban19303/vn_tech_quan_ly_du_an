@@ -5,6 +5,17 @@ import {
   requireNonEmptyString,
   requireObject
 } from './errors.js';
+import { SYSTEM_ROLES, validateSystemRole } from './auth-rbac.js';
+
+export const JOB_TITLE_SUGGESTIONS = Object.freeze([
+  'Quản lý dự án',
+  'Kế toán',
+  'Mua hàng',
+  'Kho vận & Giao nhận',
+  'Kỹ thuật Triển khai',
+  'Vận hành & Hồ sơ',
+  'Giám sát'
+]);
 
 export const DYNAMIC_ROLES = Object.freeze({
   LEADER: 'Leader dự án',
@@ -45,6 +56,15 @@ export function createUser(input, existingUsers = []) {
   const email = optionalString(data.email, 'Email');
   const department = optionalString(data.department, 'Phòng ban');
   const active = data.active === undefined ? true : Boolean(data.active);
+  const systemRole = data.systemRole !== undefined && data.systemRole !== null && data.systemRole !== ''
+    ? validateSystemRole(data.systemRole)
+    : SYSTEM_ROLES.STAFF;
+  const username = data.username !== undefined && data.username !== null && String(data.username).trim() !== ''
+    ? requireNonEmptyString(data.username, 'Tên đăng nhập')
+    : (email || fullName.toLowerCase().replace(/\s+/g, '.'));
+  const password = data.password !== undefined && data.password !== null && String(data.password).trim() !== ''
+    ? String(data.password).trim()
+    : '123456';
 
   const id = data.id
     ? requireNonEmptyString(data.id, 'Mã nhân sự')
@@ -54,7 +74,7 @@ export function createUser(input, existingUsers = []) {
     throw new DomainError(ERROR_CODES.DUPLICATE_CODE, 409, `Mã nhân sự "${id}" đã tồn tại.`);
   }
 
-  return { id, fullName, phone, email, department, active };
+  return { id, fullName, phone, email, department, active, systemRole, username, password };
 }
 
 /**
@@ -82,7 +102,16 @@ export function updateUser(userId, patch, existingUsers = []) {
     department: updates.department !== undefined
       ? optionalString(updates.department, 'Phòng ban')
       : current.department,
-    active: updates.active !== undefined ? Boolean(updates.active) : current.active
+    active: updates.active !== undefined ? Boolean(updates.active) : current.active,
+    systemRole: updates.systemRole !== undefined
+      ? validateSystemRole(updates.systemRole)
+      : (current.systemRole || SYSTEM_ROLES.STAFF),
+    username: updates.username !== undefined
+      ? requireNonEmptyString(updates.username, 'Tên đăng nhập')
+      : (current.username || current.email || current.id),
+    password: updates.password !== undefined && String(updates.password).trim() !== ''
+      ? String(updates.password).trim()
+      : (current.password || '123456')
   };
 }
 

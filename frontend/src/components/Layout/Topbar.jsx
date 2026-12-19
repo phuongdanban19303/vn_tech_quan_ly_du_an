@@ -1,16 +1,17 @@
-import React, { useRef } from 'react';
-import { Menu, Search, Download, Upload, RotateCcw } from 'lucide-react';
+import React from 'react';
+import { Menu, Search, LogOut, ShieldCheck, UserCheck, Database } from 'lucide-react';
+import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 
 const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
   bidding: 'Quy trình Đấu thầu & Nhận Dự án (4 Bước)',
   dashboard: 'Tổng quan Dự án',
+  tasks: 'Kế hoạch & Giao việc (Đấu thầu & Triển khai)',
   fulfillment: 'Quy trình Cấp hàng & Thi công (5 Bước)',
-  allocations: 'Hàng hóa & Phân bổ Dự án (Có LĐ / Không LĐ)',
   locations: 'Cây Địa điểm Triển khai',
-  products: 'Danh mục Sản phẩm / Thiết bị',
+  products: 'Danh mục Sản phẩm gốc (Kho SP chung)',
   partners: 'Danh mục Nhà thầu, NCC & Thợ thi công',
-  users: 'Danh mục Nhân sự & Vai trò động'
+  users: 'Nhân sự, Chức danh & Phân quyền Tài khoản'
 };
 
 export default function Topbar({
@@ -18,24 +19,12 @@ export default function Topbar({
   activeTab,
   searchQuery,
   onSearchChange,
-  onExportJson,
-  onImportJson,
-  onResetSeed,
-  onOpenMobileMenu
+  onOpenMobileMenu,
+  currentUser = null,
+  isLeader = true,
+  onLogout = null,
+  backendMode = 'offline'
 }) {
-  const fileInputRef = useRef(null);
-
-  const handleFileChange = (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      onImportJson(String(reader.result || ''));
-      event.target.value = '';
-    };
-    reader.readAsText(file, 'utf-8');
-  };
-
   return (
     <header className="no-print sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-3 min-w-0">
@@ -50,8 +39,10 @@ export default function Topbar({
 
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
-            {activeTab === 'portfolio' || activeTab === 'bidding' ? (
+            {activeTab === 'tasks' || activeTab === 'portfolio' || activeTab === 'bidding' ? (
               <span>Toàn Công ty &amp; Tiền Dự án</span>
+            ) : ['products', 'partners', 'users'].includes(activeTab) ? (
+              <span>Danh mục Nền</span>
             ) : (
               <>
                 <span>{activeProject?.code || 'DA'}</span>
@@ -67,6 +58,16 @@ export default function Topbar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        {backendMode === 'live' && (
+          <span
+            title="Đang kết nối 100% dữ liệu thực với Backend Java 21 + PostgreSQL (JWT)"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200"
+          >
+            <Database className="w-3 h-3" />
+            PostgreSQL Live
+          </span>
+        )}
+
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -78,39 +79,39 @@ export default function Topbar({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={onExportJson}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" />
-          Xuất JSON
-        </button>
-
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
-        >
-          <Upload className="w-3.5 h-3.5" />
-          Nhập JSON
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={handleFileChange}
-        />
-
-        <button
-          type="button"
-          onClick={onResetSeed}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-medium text-amber-800 cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Khôi phục mẫu YB04
-        </button>
+        {currentUser && (
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+            <div className="flex items-center gap-1.5">
+              {isLeader ? (
+                <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+              ) : (
+                <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              )}
+              <div className="text-left leading-tight">
+                <div className="text-xs font-semibold text-slate-800 max-w-[130px] truncate">
+                  {currentUser.fullName}
+                </div>
+                <span
+                  className={`inline-block text-[10px] font-semibold ${
+                    isLeader ? 'text-blue-600' : 'text-emerald-600'
+                  }`}
+                >
+                  {isLeader ? SYSTEM_ROLE_LABELS.LEADER : SYSTEM_ROLE_LABELS.STAFF}
+                </span>
+              </div>
+            </div>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-medium text-slate-700 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Đăng xuất
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

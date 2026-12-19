@@ -1,6 +1,8 @@
 package com.yb04.backend.module.allocations;
 
 import com.yb04.backend.entity.ProjectAllocationEntity;
+import com.yb04.backend.module.auth.AuthService;
+import com.yb04.backend.module.projects.ProjectsService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,13 +17,22 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/projects/{projectId}/allocations")
 public class AllocationsController {
     private final AllocationsService allocationsService;
+    private final ProjectsService projectsService;
+    private final AuthService authService;
 
-    public AllocationsController(AllocationsService allocationsService) {
+    public AllocationsController(
+            AllocationsService allocationsService,
+            ProjectsService projectsService,
+            AuthService authService
+    ) {
         this.allocationsService = allocationsService;
+        this.projectsService = projectsService;
+        this.authService = authService;
     }
 
     @GetMapping
     public List<ProjectAllocationEntity> findByProject(@PathVariable String projectId) {
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         return allocationsService.findByProject(projectId);
     }
 
@@ -30,7 +41,17 @@ public class AllocationsController {
             @PathVariable String projectId,
             @RequestBody Map<String, Object> body
     ) {
+        authService.assertLeader();
         return allocationsService.create(projectId, body);
+    }
+
+    @PostMapping("/import")
+    public Map<String, Object> importBom(
+            @PathVariable String projectId,
+            @RequestBody Map<String, Object> body
+    ) {
+        authService.assertLeader();
+        return allocationsService.importBom(projectId, body);
     }
 
     @PatchMapping("/{allocationId}")
@@ -39,6 +60,7 @@ public class AllocationsController {
             @PathVariable String allocationId,
             @RequestBody Map<String, Object> body
     ) {
+        authService.assertLeader();
         return allocationsService.update(projectId, allocationId, body);
     }
 }

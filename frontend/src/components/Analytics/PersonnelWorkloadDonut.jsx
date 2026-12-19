@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { PieChart, AlertTriangle } from 'lucide-react';
+import { PieChart } from 'lucide-react';
 
 const SLICE_COLORS = [
   '#2563eb',
@@ -123,12 +123,6 @@ export default function PersonnelWorkloadDonut({
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
                     <span className="font-medium text-slate-800 truncate">{slice.fullName}</span>
-                    {slice.overloaded && (
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold shrink-0">
-                        <AlertTriangle className="w-2.5 h-2.5" />
-                        Quá tải
-                      </span>
-                    )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0 tabular-nums">
                     <span className="text-slate-500">{slice.taskCount} việc</span>

@@ -5,9 +5,13 @@ import com.yb04.backend.common.ErrorCode;
 import com.yb04.backend.common.ValidationUtils;
 import com.yb04.backend.entity.BidPackageEntity;
 import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.entity.ProjectTaskEntity;
+import com.yb04.backend.module.auth.AuthService;
 import com.yb04.backend.module.projects.ProjectsService;
+import com.yb04.backend.module.tasks.ProjectTasksService;
 import com.yb04.backend.module.users.UsersService;
 import com.yb04.backend.repository.BidPackageRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -41,17 +45,23 @@ public class BiddingService {
     private final UsersService usersService;
     private final ProjectsService projectsService;
     private final BiddingSlaEvaluator slaEvaluator;
+    private final AuthService authService;
+    private final ProjectTaskRepository projectTaskRepository;
 
     public BiddingService(
             BidPackageRepository bidRepository,
             UsersService usersService,
             ProjectsService projectsService,
-            BiddingSlaEvaluator slaEvaluator
+            BiddingSlaEvaluator slaEvaluator,
+            AuthService authService,
+            ProjectTaskRepository projectTaskRepository
     ) {
         this.bidRepository = bidRepository;
         this.usersService = usersService;
         this.projectsService = projectsService;
         this.slaEvaluator = slaEvaluator;
+        this.authService = authService;
+        this.projectTaskRepository = projectTaskRepository;
     }
 
     public List<BidPackageEntity> findAll(String folderPeriod, String overallStatus, String query) {
@@ -59,7 +69,8 @@ public class BiddingService {
         String sFilter = ValidationUtils.optionalString(overallStatus);
         String qFilter = ValidationUtils.optionalString(query).toLowerCase(Locale.ROOT);
 
-        return bidRepository.findAll().stream()
+        List<BidPackageEntity> scoped = authService.filterAccessibleBidPackages(bidRepository.findAll());
+        return scoped.stream()
                 .filter(pkg -> pFilter.isEmpty() || pFilter.equals(pkg.getFolderPeriod()))
                 .filter(pkg -> sFilter.isEmpty() || sFilter.equals(pkg.getOverallStatus()))
                 .filter(pkg -> qFilter.isEmpty()
@@ -79,6 +90,7 @@ public class BiddingService {
 
     @Transactional
     public BidPackageEntity create(Map<String, Object> body) {
+        authService.assertLeader();
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu gói thầu không hợp lệ.");
         }
@@ -88,7 +100,11 @@ public class BiddingService {
             throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Mã gói thầu \"" + code + "\" đã tồn tại.");
         }
 
-        String createdBy = usersService.assertActiveUser(asString(body.get("createdBy")), "Người tạo gói thầu").getId();
+        String createdBy = body.get("createdBy") != null && !asString(body.get("createdBy")).isBlank()
+                ? usersService.assertActiveUser(asString(body.get("createdBy")), "Người tạo gói thầu").getId()
+                : (authService.getCurrentActor() != null
+                        ? authService.getCurrentActor().getId()
+                        : usersService.assertActiveUser(asString(body.get("createdBy")), "Người tạo gói thầu").getId());
         String createdAt = body.get("createdAt") != null && !asString(body.get("createdAt")).isBlank()
                 ? asString(body.get("createdAt")).trim()
                 : OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
@@ -164,11 +180,25 @@ public class BiddingService {
         step4.put("note", "");
         entity.setStep4(step4);
 
-        return bidRepository.save(entity);
+        BidPackageEntity saved = bidRepository.save(entity);
+        if (!projectTaskRepository.existsByBidPackageId(saved.getId())) {
+            List<ProjectTaskEntity> initialTasks = ProjectTasksService.buildInitialBidTasks(
+                    saved.getId(),
+                    createdBy,
+                    body.get("initialTasks"),
+                    !Boolean.FALSE.equals(body.get("autoApplyTaskTemplate")),
+                    rawId -> usersService.assertActiveUser(rawId, "Người phụ trách").getId()
+            );
+            if (!initialTasks.isEmpty()) {
+                projectTaskRepository.saveAll(initialTasks);
+            }
+        }
+        return saved;
     }
 
     @Transactional
     public BidPackageEntity update(String id, Map<String, Object> body) {
+        authService.assertLeader();
         BidPackageEntity pkg = getOrThrow(id);
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu cập nhật gói thầu không hợp lệ.");
@@ -195,6 +225,7 @@ public class BiddingService {
     public BidPackageEntity addStep1File(String id, Map<String, Object> fileInput) {
         BidPackageEntity pkg = getOrThrow(id);
         Map<String, Object> step1 = new LinkedHashMap<>(pkg.getStep1());
+        authService.assertTaskOwnerOrLeader(asString(step1.get("assigneeId")));
         List<Map<String, Object>> files = copyList(step1.get("files"));
         files.add(buildAttachment(fileInput, STEP1_EXT, "STEP1", files));
         step1.put("files", files);
@@ -206,9 +237,14 @@ public class BiddingService {
     public BidPackageEntity updateStep1(String id, Map<String, Object> body) {
         BidPackageEntity pkg = getOrThrow(id);
         Map<String, Object> step1 = new LinkedHashMap<>(pkg.getStep1());
+        authService.assertTaskOwnerOrLeader(asString(step1.get("assigneeId")));
 
         if (body.containsKey("assigneeId") && body.get("assigneeId") != null) {
-            step1.put("assigneeId", usersService.assertActiveUser(asString(body.get("assigneeId")), "Người báo giá").getId());
+            String nextAssignee = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người báo giá").getId();
+            if (!nextAssignee.equals(asString(step1.get("assigneeId")))) {
+                authService.assertLeader();
+            }
+            step1.put("assigneeId", nextAssignee);
         }
         if (body.containsKey("startDate")) {
             step1.put("startDate", ValidationUtils.optionalIsoOrDate(asString(body.get("startDate")), "Ngày bắt đầu B1"));
@@ -216,6 +252,7 @@ public class BiddingService {
         if (body.containsKey("dueDate")) {
             step1.put("dueDate", ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành B1"));
         }
+        ValidationUtils.validateDateRange(asString(step1.get("startDate")), asString(step1.get("dueDate")), "Ngày bắt đầu B1", "Hạn hoàn thành B1");
         if (body.containsKey("executedAt")) {
             step1.put("executedAt", ValidationUtils.optionalIsoOrDate(asString(body.get("executedAt")), "Thời gian thực hiện B1"));
         }
@@ -250,6 +287,7 @@ public class BiddingService {
         BidPackageEntity pkg = getOrThrow(id);
         assertStep1Approved(pkg);
         Map<String, Object> step2 = new LinkedHashMap<>(pkg.getStep2());
+        authService.assertTaskOwnerOrLeader(asString(step2.get("assigneeId")));
         List<Map<String, Object>> files = copyList(step2.get("files"));
         files.add(buildAttachment(fileInput, STEP2_EXT, "STEP2", files));
         step2.put("files", files);
@@ -262,10 +300,22 @@ public class BiddingService {
         BidPackageEntity pkg = getOrThrow(id);
         assertStep1Approved(pkg);
         Map<String, Object> step2 = new LinkedHashMap<>(pkg.getStep2());
+        authService.assertTaskOwnerOrLeader(asString(step2.get("assigneeId")));
 
         if (body.containsKey("assigneeId") && body.get("assigneeId") != null) {
-            step2.put("assigneeId", usersService.assertActiveUser(asString(body.get("assigneeId")), "Người lập dự toán").getId());
+            String nextAssignee = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người lập dự toán").getId();
+            if (!nextAssignee.equals(asString(step2.get("assigneeId")))) {
+                authService.assertLeader();
+            }
+            step2.put("assigneeId", nextAssignee);
         }
+        if (body.containsKey("startDate")) {
+            step2.put("startDate", ValidationUtils.optionalIsoOrDate(asString(body.get("startDate")), "Ngày bắt đầu B2"));
+        }
+        if (body.containsKey("dueDate")) {
+            step2.put("dueDate", ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành B2"));
+        }
+        ValidationUtils.validateDateRange(asString(step2.get("startDate")), asString(step2.get("dueDate")), "Ngày bắt đầu B2", "Hạn hoàn thành B2");
         if (body.containsKey("estimatedAmount")) {
             step2.put("estimatedAmount", ValidationUtils.requireNonNegative(asDouble(body.get("estimatedAmount")), "Giá trị dự toán"));
         }
@@ -289,6 +339,7 @@ public class BiddingService {
 
     @Transactional
     public BidPackageEntity updateStep3(String id, Map<String, Object> body) {
+        authService.assertLeader();
         BidPackageEntity pkg = getOrThrow(id);
         assertStep2Completed(pkg);
         Map<String, Object> step3 = new LinkedHashMap<>(pkg.getStep3());
@@ -339,9 +390,19 @@ public class BiddingService {
             step3.put("submissionDeadline", newDeadline);
         }
 
-        // Compute default targetDueAt (< submissionDeadline) for docs without targetDueAt, and validate existing targetDueAt
+        // Auto-compute submissionDeadline (17:00+07:00) if biddingStartAt + biddingDurationDays provided without explicit deadline
         String deadlineIso = asString(step3.get("submissionDeadline"));
         String startIso = asString(step3.get("biddingStartAt"));
+        Integer durationDays = asInt(step3.get("biddingDurationDays"));
+        if ((deadlineIso == null || deadlineIso.isBlank()) && startIso != null && !startIso.isBlank() && durationDays != null && durationDays >= 1) {
+            Instant startInst = ValidationUtils.parseIsoOrDate(startIso, "Thời điểm bắt đầu đấu thầu");
+            OffsetDateTime vnTarget = startInst.atOffset(ValidationUtils.VN_ZONE_OFFSET).plusDays(durationDays);
+            deadlineIso = String.format("%04d-%02d-%02dT17:00:00+07:00",
+                    vnTarget.getYear(), vnTarget.getMonthValue(), vnTarget.getDayOfMonth());
+            step3.put("submissionDeadline", deadlineIso);
+        }
+
+        // Compute default targetDueAt (< submissionDeadline) for docs without targetDueAt, and validate existing targetDueAt
         if (deadlineIso != null && !deadlineIso.isBlank()) {
             Instant deadline = ValidationUtils.parseIsoOrDate(deadlineIso, "Hạn nộp thầu");
             Instant defaultDue = deadline.minus(48, ChronoUnit.HOURS);
@@ -377,7 +438,21 @@ public class BiddingService {
     }
 
     @Transactional
+    public BidPackageEntity finalizeStep3(String id, Map<String, Object> body) {
+        authService.assertLeader();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (body != null) {
+            payload.putAll(body);
+        }
+        if (!payload.containsKey("result")) {
+            payload.put("result", "duyet");
+        }
+        return updateStep3(id, payload);
+    }
+
+    @Transactional
     public BidPackageEntity addStep3Document(String id, Map<String, Object> body) {
+        authService.assertLeader();
         BidPackageEntity pkg = getOrThrow(id);
         assertStep2Completed(pkg);
         Map<String, Object> step3 = new LinkedHashMap<>(pkg.getStep3());
@@ -413,6 +488,7 @@ public class BiddingService {
 
     @Transactional
     public BidPackageEntity updateStep3Document(String id, String docId, Map<String, Object> body) {
+        authService.assertLeader();
         BidPackageEntity pkg = getOrThrow(id);
         assertStep2Completed(pkg);
         Map<String, Object> step3 = new LinkedHashMap<>(pkg.getStep3());
@@ -426,7 +502,17 @@ public class BiddingService {
                     ? null
                     : usersService.assertActiveUser(rawOwner, "Người phụ trách hồ sơ").getId());
         }
-        if (body.containsKey("targetDueAt")) {
+        if (body.containsKey("targetDurationDays") && body.get("targetDurationDays") != null) {
+            Integer docDays = asInt(body.get("targetDurationDays"));
+            String resolvedDue = computeDocTargetDueFromDays(
+                    docDays,
+                    asString(step3.get("biddingStartAt")),
+                    asString(step3.get("submissionDeadline")),
+                    asInt(step3.get("biddingDurationDays"))
+            );
+            doc.put("targetDurationDays", docDays);
+            doc.put("targetDueAt", resolvedDue);
+        } else if (body.containsKey("targetDueAt")) {
             String nextDue = ValidationUtils.optionalIsoOrDate(asString(body.get("targetDueAt")), "Hạn nội bộ hồ sơ");
             validateDocDeadlineBeforeSubmission(nextDue, asString(step3.get("submissionDeadline")));
             doc.put("targetDueAt", nextDue);
@@ -444,6 +530,7 @@ public class BiddingService {
         Map<String, Object> step3 = new LinkedHashMap<>(pkg.getStep3());
         List<Map<String, Object>> docs = copyList(step3.get("requiredDocuments"));
         Map<String, Object> doc = findDocOrThrow(docs, docId);
+        authService.assertTaskOwnerOrLeader(asString(doc.get("ownerId")));
         assertDocNotApproved(doc);
 
         List<Map<String, Object>> files = copyList(doc.get("files"));
@@ -469,7 +556,32 @@ public class BiddingService {
     }
 
     @Transactional
+    public BidPackageEntity deleteStep3DocumentFile(String id, String docId, String fileId) {
+        BidPackageEntity pkg = getOrThrow(id);
+        assertStep2Completed(pkg);
+        Map<String, Object> step3 = new LinkedHashMap<>(pkg.getStep3());
+        List<Map<String, Object>> docs = copyList(step3.get("requiredDocuments"));
+        Map<String, Object> doc = findDocOrThrow(docs, docId);
+        authService.assertTaskOwnerOrLeader(asString(doc.get("ownerId")));
+        assertDocNotApproved(doc);
+
+        List<Map<String, Object>> files = copyList(doc.get("files"));
+        boolean removed = files.removeIf(f -> fileId.equals(f.get("id")) || fileId.equals(f.get("fileId")));
+        if (!removed) {
+            throw DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy file \"" + fileId + "\".");
+        }
+        doc.put("files", files);
+        if (files.isEmpty()) {
+            doc.put("status", "missing");
+        }
+        step3.put("requiredDocuments", docs);
+        pkg.setStep3(step3);
+        return bidRepository.save(pkg);
+    }
+
+    @Transactional
     public BidPackageEntity reviewStep3Document(String id, String docId, Map<String, Object> body) {
+        authService.assertLeader();
         BidPackageEntity pkg = getOrThrow(id);
         assertStep2Completed(pkg);
         Map<String, Object> step3 = new LinkedHashMap<>(pkg.getStep3());
@@ -513,6 +625,7 @@ public class BiddingService {
 
     @Transactional
     public BidPackageEntity unlockApprovedStep3Document(String id, String docId, Map<String, Object> body) {
+        authService.assertLeader();
         BidPackageEntity pkg = getOrThrow(id);
         Map<String, Object> step3 = new LinkedHashMap<>(pkg.getStep3());
         List<Map<String, Object>> docs = copyList(step3.get("requiredDocuments"));
@@ -546,6 +659,7 @@ public class BiddingService {
         BidPackageEntity pkg = getOrThrow(id);
         assertStep3Approved(pkg);
         Map<String, Object> step4 = new LinkedHashMap<>(pkg.getStep4());
+        authService.assertTaskOwnerOrLeader(asString(step4.get("signerId")));
         List<Map<String, Object>> files = copyList(step4.get("files"));
         files.add(buildAttachment(fileInput, STEP4_EXT, "STEP4", files));
         step4.put("files", files);
@@ -558,12 +672,17 @@ public class BiddingService {
         BidPackageEntity pkg = getOrThrow(id);
         assertStep3Approved(pkg);
         Map<String, Object> step4 = new LinkedHashMap<>(pkg.getStep4());
+        authService.assertTaskOwnerOrLeader(asString(step4.get("signerId")));
 
         if (body.containsKey("signerId")) {
             String rawSigner = asString(body.get("signerId"));
-            step4.put("signerId", rawSigner == null || rawSigner.isBlank()
+            String nextSigner = rawSigner == null || rawSigner.isBlank()
                     ? null
-                    : usersService.assertActiveUser(rawSigner, "Người ký hợp đồng").getId());
+                    : usersService.assertActiveUser(rawSigner, "Người ký hợp đồng").getId();
+            if (nextSigner != null && !nextSigner.equals(asString(step4.get("signerId")))) {
+                authService.assertLeader();
+            }
+            step4.put("signerId", nextSigner);
         }
         if (body.containsKey("counterpartyName")) {
             step4.put("counterpartyName", ValidationUtils.optionalString(asString(body.get("counterpartyName"))));
@@ -600,6 +719,7 @@ public class BiddingService {
 
     @Transactional
     public Map<String, Object> convertToProject(String id, Map<String, Object> body) {
+        authService.assertLeader();
         BidPackageEntity pkg = getOrThrow(id);
         if (pkg.getLinkedProjectId() != null && !pkg.getLinkedProjectId().isBlank()) {
             throw DomainException.conflict(
@@ -669,6 +789,37 @@ public class BiddingService {
         }
     }
 
+    private String computeDocTargetDueFromDays(
+            Integer targetDurationDays,
+            String biddingStartAt,
+            String submissionDeadline,
+            Integer biddingDurationDays
+    ) {
+        if (targetDurationDays == null || targetDurationDays < 1) {
+            throw DomainException.badRequest(ErrorCode.INVALID_DOC_DEADLINE, "Số ngày hoàn thành nội bộ phải là số nguyên >= 1.");
+        }
+        if (biddingDurationDays != null && biddingDurationDays >= 2 && targetDurationDays >= biddingDurationDays) {
+            throw DomainException.badRequest(
+                    ErrorCode.INVALID_DOC_DEADLINE,
+                    "Số ngày hoàn thành nội bộ (" + targetDurationDays + ") phải ngắn hơn hạn gói thầu (" + biddingDurationDays + " ngày)."
+            );
+        }
+        if (biddingStartAt == null || biddingStartAt.isBlank() || submissionDeadline == null || submissionDeadline.isBlank()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_DOC_DEADLINE, "Cần thiết lập thời điểm bắt đầu và hạn nộp thầu trước khi gán số ngày nội bộ.");
+        }
+        Instant start = ValidationUtils.parseIsoOrDate(biddingStartAt, "Thời điểm bắt đầu đấu thầu");
+        Instant deadline = ValidationUtils.parseIsoOrDate(submissionDeadline, "Hạn nộp thầu");
+        Instant candidate = start.plus(targetDurationDays, ChronoUnit.DAYS);
+        Instant latestAllowed = deadline.minus(1, ChronoUnit.HOURS);
+        if (candidate.isAfter(latestAllowed)) {
+            candidate = latestAllowed;
+        }
+        if (!candidate.isAfter(start) || !candidate.isBefore(deadline)) {
+            throw DomainException.badRequest(ErrorCode.INVALID_DOC_DEADLINE, "Thời hạn nội bộ phải nằm giữa thời điểm bắt đầu và ngắn hơn hạn nộp thầu.");
+        }
+        return candidate.atOffset(ValidationUtils.VN_ZONE_OFFSET).toString();
+    }
+
     private void validateDocDeadlineBeforeSubmission(String docDueIso, String submissionDeadlineIso) {
         if (docDueIso == null || submissionDeadlineIso == null || submissionDeadlineIso.isBlank()) {
             return;
@@ -731,6 +882,8 @@ public class BiddingService {
         String uploadedBy = null;
         if (input.get("uploadedBy") != null && !asString(input.get("uploadedBy")).isBlank()) {
             uploadedBy = usersService.assertActiveUser(asString(input.get("uploadedBy")), "Người tải file").getId();
+        } else if (authService.getCurrentActor() != null) {
+            uploadedBy = authService.getCurrentActor().getId();
         }
         String uploadedAt = input.get("uploadedAt") != null && !asString(input.get("uploadedAt")).isBlank()
                 ? ValidationUtils.optionalIsoOrDate(asString(input.get("uploadedAt")), "Thời điểm tải file")
@@ -743,7 +896,10 @@ public class BiddingService {
                 .orElse(0);
 
         Map<String, Object> file = new LinkedHashMap<>();
-        file.put("id", "file-" + UUID.randomUUID().toString().substring(0, 8));
+        String providedId = input.get("id") != null && !asString(input.get("id")).isBlank()
+                ? asString(input.get("id")).trim()
+                : "file-" + UUID.randomUUID().toString().substring(0, 8);
+        file.put("id", providedId);
         file.put("fileName", fileName);
         file.put("extension", ext);
         file.put("mimeType", input.get("mimeType") != null ? asString(input.get("mimeType")) : "application/octet-stream");
@@ -751,6 +907,15 @@ public class BiddingService {
         file.put("version", maxVersion + 1);
         file.put("uploadedAt", uploadedAt);
         file.put("uploadedBy", uploadedBy);
+        if (input.get("fileId") != null && !asString(input.get("fileId")).isBlank()) {
+            file.put("fileId", asString(input.get("fileId")).trim());
+        }
+        if (input.get("fileUrl") != null && !asString(input.get("fileUrl")).isBlank()) {
+            file.put("fileUrl", asString(input.get("fileUrl")).trim());
+        }
+        file.put("approvalStatus", input.get("approvalStatus") != null ? asString(input.get("approvalStatus")) : "pending");
+        file.put("approvedBy", input.get("approvedBy"));
+        file.put("approvedAt", input.get("approvedAt"));
         file.put("note", ValidationUtils.optionalString(asString(input.get("note"))));
         return file;
     }

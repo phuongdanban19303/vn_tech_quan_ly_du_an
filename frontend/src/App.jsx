@@ -1,30 +1,138 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ServerCrash, RefreshCw } from 'lucide-react';
 import { createDataStore } from './services/dataStore.js';
+import {
+  clearJwtToken,
+  getJwtToken,
+  setBackendLiveMode,
+  setUnauthorizedHandler
+} from './services/apiClient.js';
+import { backendAdapter } from './services/backendAdapter.js';
+import {
+  buildRoutePath,
+  navigateTo,
+  parseRoute,
+  resolveAuthorizedRoute
+} from './utils/router.js';
+import {
+  getAccessibleBidPackages,
+  getAccessibleProjects,
+  isLeader as checkIsLeader
+} from './domain/auth-rbac.js';
 import Sidebar from './components/Layout/Sidebar.jsx';
 import Topbar from './components/Layout/Topbar.jsx';
+import FileViewerModal from './components/Common/FileViewerModal.jsx';
+import { FileViewerProvider } from './contexts/FileViewerContext.jsx';
+import { AuthProvider } from './contexts/AuthContext.jsx';
+import LoginPage from './pages/LoginPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import PortfolioReportPage from './pages/PortfolioReportPage.jsx';
 import FulfillmentPage from './pages/FulfillmentPage.jsx';
-import LocationsPage from './pages/LocationsPage.jsx';
-import AllocationsPage from './pages/AllocationsPage.jsx';
 import ProductsPage from './pages/ProductsPage.jsx';
+import LocationsPage from './pages/LocationsPage.jsx';
 import PartnersPage from './pages/PartnersPage.jsx';
 import UsersPage from './pages/UsersPage.jsx';
 import BiddingPage from './pages/BiddingPage.jsx';
+import ProjectTasksPage from './pages/ProjectTasksPage.jsx';
+
+const ACTIVE_TAB_STORAGE_KEY = 'yb04_active_tab_v1';
+const ACTIVE_PROJECT_STORAGE_KEY = 'yb04_active_project_v1';
+const VALID_TABS = new Set(['portfolio', 'bidding', 'dashboard', 'tasks', 'fulfillment', 'locations', 'products', 'partners', 'users']);
+
+function normalizeRouteTab(tab) {
+  return tab === 'my_tasks' ? 'tasks' : tab;
+}
+
+function resolveTaskScopeFilterKey(projectId, bidPackages = [], projects = []) {
+  if (!projectId) return 'ALL';
+  const linkedBid = bidPackages.find((b) => b && b.linkedProjectId === projectId);
+  if (linkedBid) return `bid:${linkedBid.id}`;
+  const proj = projects.find((p) => p && p.id === projectId);
+  if (proj?.sourceBidPackageId) return `bid:${proj.sourceBidPackageId}`;
+  return `proj:${projectId}`;
+}
+
+function readStoredValue(key, fallback = '') {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    return window.localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredValue(key, value) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (value) {
+      window.localStorage.setItem(key, value);
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export default function App() {
-  const store = useMemo(() => createDataStore(), []);
-  const [, setVersion] = useState(0);
+  const isTestEnv = Boolean(import.meta.env?.MODE === 'test' || import.meta.env?.VITEST);
+  const store = useMemo(() => createDataStore({ empty: !isTestEnv }), [isTestEnv]);
+  const [dataVersion, setVersion] = useState(0);
   const refresh = () => setVersion((v) => v + 1);
 
   const state = store.getState();
-  const [activeProjectId, setActiveProjectId] = useState(() => state.projects[0]?.id || '');
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const currentUser = store.getCurrentUser();
+  const leaderMode = checkIsLeader(currentUser);
+  const [backendMode, setBackendMode] = useState(isTestEnv ? 'offline' : 'checking');
+  const accessibleProjects = currentUser
+    ? (backendMode === 'live' ? (state.projects || []) : getAccessibleProjects(currentUser, state))
+    : [];
+  const accessibleBidPackages = currentUser
+    ? (backendMode === 'live' ? (state.bidPackages || []) : getAccessibleBidPackages(currentUser, state))
+    : [];
+
+  const initialRoute = useMemo(() => {
+    if (isTestEnv || typeof window === 'undefined') {
+      return { tab: 'dashboard', projectId: '' };
+    }
+    return parseRoute(window.location.pathname);
+  }, [isTestEnv]);
+
+  const [activeProjectId, setActiveProjectId] = useState(() => {
+    if (initialRoute.projectId) return initialRoute.projectId;
+    const saved = readStoredValue(ACTIVE_PROJECT_STORAGE_KEY, '');
+    if (saved && accessibleProjects.some((p) => p.id === saved)) {
+      return saved;
+    }
+    return accessibleProjects[0]?.id || state.projects[0]?.id || '';
+  });
+  const [activeTab, setActiveTab] = useState(() => {
+    if (!isTestEnv && initialRoute.tab && initialRoute.tab !== 'login') {
+      const normalized = normalizeRouteTab(initialRoute.tab);
+      return VALID_TABS.has(normalized) ? normalized : 'dashboard';
+    }
+    const saved = normalizeRouteTab(readStoredValue(ACTIVE_TAB_STORAGE_KEY, 'dashboard'));
+    return VALID_TABS.has(saved) ? saved : 'dashboard';
+  });
+  const [tasksInitialEntityFilter, setTasksInitialEntityFilter] = useState(() => (
+    !isTestEnv && normalizeRouteTab(initialRoute.tab) === 'tasks' && initialRoute.projectId
+      ? `proj:${initialRoute.projectId}`
+      : 'ALL'
+  ));
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [viewingFile, setViewingFile] = useState(null);
   const [showNewProject, setShowNewProject] = useState(false);
+  const [allowManualProject, setAllowManualProject] = useState(false);
+  const [serverOverviewReport, setServerOverviewReport] = useState(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [workspaceTasksData, setWorkspaceTasksData] = useState(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [biddingJump, setBiddingJump] = useState({ bidId: null, step: null, stamp: 0 });
+  const [fulfillmentJump, setFulfillmentJump] = useState({ step: 1, stamp: 0 });
   const [newProjectForm, setNewProjectForm] = useState({
+    sourceBidPackageId: '',
     code: '',
     name: '',
     leaderId: state.users[0]?.id || '',
@@ -33,24 +141,453 @@ export default function App() {
     description: ''
   });
 
-  const activeProject = state.projects.find((p) => p.id === activeProjectId) || state.projects[0];
+  const loadCoreShell = useCallback(async (authenticatedUser = null) => {
+    if (authenticatedUser) {
+      store.setAuthenticatedUser(authenticatedUser);
+    }
+    const [projects, users] = await Promise.all([
+      backendAdapter.fetchProjects(),
+      backendAdapter.fetchUsers()
+    ]);
+    const nextState = store.mergeSlice({ projects, users });
+    refresh();
+    return nextState;
+  }, [store]);
+
+  const inFlightRouteRef = useRef(new Map());
+
+  const loadRouteData = useCallback(async (tab, projectId) => {
+    const routeKey = `${tab}:${projectId || ''}`;
+    if (inFlightRouteRef.current.has(routeKey)) {
+      return inFlightRouteRef.current.get(routeKey);
+    }
+
+    const task = (async () => {
+      if (tab === 'bidding') {
+        const bidPackages = await backendAdapter.fetchBidPackages();
+        store.mergeSlice({ bidPackages });
+        refresh();
+        return;
+      }
+      if (tab === 'partners') {
+        const partners = await backendAdapter.fetchPartners();
+        store.mergeSlice({ partners });
+        refresh();
+        return;
+      }
+      if (tab === 'products') {
+        const products = await backendAdapter.fetchProducts();
+        store.mergeSlice({ products });
+        refresh();
+        return;
+      }
+      if (tab === 'users') {
+        const workspace = await backendAdapter.fetchUsersWorkspace();
+        store.mergeSlice({
+          users: workspace.users,
+          projects: workspace.projects,
+          procurements: workspace.procurements,
+          deliveries: workspace.deliveries,
+          constructions: workspace.constructions,
+          acceptances: workspace.acceptances,
+          projectTasks: workspace.projectTasks
+        });
+        refresh();
+        return;
+      }
+      if (tab === 'tasks') {
+        setWorkspaceLoading(true);
+        try {
+          const [ws, bids] = await Promise.all([
+            backendAdapter.fetchWorkspaceTasks(),
+            backendAdapter.fetchBidPackages()
+          ]);
+          setWorkspaceTasksData(ws);
+          store.mergeSlice({ bidPackages: bids });
+          refresh();
+        } finally {
+          setWorkspaceLoading(false);
+        }
+        return;
+      }
+      if (tab === 'portfolio') {
+        return;
+      }
+      if (!projectId) {
+        return;
+      }
+      if (tab === 'dashboard') {
+        const [locations, allocations, procurements] = await Promise.all([
+          backendAdapter.fetchLocations(projectId),
+          backendAdapter.fetchAllocations(projectId),
+          backendAdapter.fetchProcurements(projectId)
+        ]);
+        store.mergeSlice({ projectId, locations, allocations, procurements });
+        refresh();
+        return;
+      }
+      if (tab === 'fulfillment') {
+        const workspace = await backendAdapter.fetchFulfillmentWorkspace(projectId);
+        store.mergeSlice({
+          projectId,
+          procurements: workspace.procurements,
+          deliveries: workspace.deliveries,
+          constructions: workspace.constructions,
+          acceptance: workspace.acceptance,
+          allocations: workspace.allocations,
+          projectTasks: workspace.projectTasks,
+          locations: workspace.locations,
+          partners: workspace.partners,
+          products: workspace.products
+        });
+        refresh();
+        return;
+      }
+      if (tab === 'locations') {
+        const [locations, allocations, products, deliveries, constructions] = await Promise.all([
+          backendAdapter.fetchLocations(projectId),
+          backendAdapter.fetchAllocations(projectId),
+          backendAdapter.fetchProducts(),
+          backendAdapter.fetchDeliveries(projectId),
+          backendAdapter.fetchConstructions(projectId)
+        ]);
+        store.mergeSlice({ projectId, locations, allocations, products, deliveries, constructions });
+        refresh();
+      }
+    })();
+
+    inFlightRouteRef.current.set(routeKey, task);
+    try {
+      return await task;
+    } finally {
+      inFlightRouteRef.current.delete(routeKey);
+    }
+  }, [store]);
+
+  const syncFromBackend = useCallback(async (authenticatedUser = null) => {
+    const nextState = await loadCoreShell(authenticatedUser);
+    return nextState;
+  }, [loadCoreShell]);
+
+  useEffect(() => {
+    writeStoredValue(ACTIVE_TAB_STORAGE_KEY, activeTab);
+  }, [activeTab]);
+
+  useEffect(() => {
+    writeStoredValue(ACTIVE_PROJECT_STORAGE_KEY, activeProjectId);
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    if (isTestEnv || typeof window === 'undefined') return undefined;
+    const handlePopState = () => {
+      const parsed = parseRoute(window.location.pathname);
+      if (parsed.tab === 'login') return;
+      const normalizedTab = normalizeRouteTab(parsed.tab);
+      if (VALID_TABS.has(normalizedTab)) {
+        setActiveTab(normalizedTab);
+      }
+      if (parsed.projectId) {
+        setActiveProjectId(parsed.projectId);
+        if (normalizedTab === 'tasks') {
+          setTasksInitialEntityFilter(
+            resolveTaskScopeFilterKey(parsed.projectId, state.bidPackages, state.projects)
+          );
+        }
+      } else if (normalizedTab === 'tasks') {
+        setTasksInitialEntityFilter('ALL');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isTestEnv]);
+
+  const connectToBackend = useCallback(async () => {
+    if (isTestEnv) {
+      setBackendLiveMode(false);
+      setBackendMode('offline');
+      return;
+    }
+    setBackendMode('checking');
+    const alive = await backendAdapter.checkHealth();
+    if (!alive) {
+      setBackendLiveMode(false);
+      setBackendMode('unavailable');
+      return;
+    }
+
+    setBackendLiveMode(true);
+    setBackendMode('live');
+
+    const savedToken = getJwtToken();
+    if (!savedToken) {
+      store.logout();
+      navigateTo('/login', { replace: true });
+      refresh();
+      return;
+    }
+
+    try {
+      const me = await backendAdapter.fetchMe();
+      const nextState = await loadCoreShell(me);
+      const nextProjects = nextState.projects || [];
+      setActiveProjectId((prev) => (
+        nextProjects.some((p) => p.id === prev) ? prev : (nextProjects[0]?.id || '')
+      ));
+    } catch {
+      clearJwtToken();
+      store.logout();
+      navigateTo('/login', { replace: true });
+      refresh();
+    }
+  }, [isTestEnv, store, loadCoreShell]);
+
+  useEffect(() => {
+    connectToBackend();
+  }, [connectToBackend]);
+
+  useEffect(() => {
+    setUnauthorizedHandler((msg) => {
+      store.logout();
+      setShowNewProject(false);
+      setViewingFile(null);
+      refresh();
+      if (msg) {
+        setToast({ message: msg, type: 'error' });
+        setTimeout(() => setToast(null), 4000);
+      }
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  const signedAvailableBids = (state.bidPackages || []).filter(
+    (pkg) =>
+      (pkg.overallStatus === 'won_contract_signed' || pkg.step4?.signStatus === 'da_ky') &&
+      !pkg.linkedProjectId
+  );
+
+  const countBidFiles = (pkg) => {
+    if (!pkg) return 0;
+    const s1 = pkg.step1?.files?.length || 0;
+    const s2 = pkg.step2?.files?.length || 0;
+    const s3 = (pkg.step3?.documents || []).reduce((sum, d) => sum + (d.files?.length || 0), 0);
+    const s4 = pkg.step4?.files?.length || 0;
+    return s1 + s2 + s3 + s4;
+  };
+
+  const applyBidPackageToProjectForm = (bidId) => {
+    const pkg = signedAvailableBids.find((b) => b.id === bidId);
+    if (!pkg) {
+      setNewProjectForm((prev) => ({
+        ...prev,
+        sourceBidPackageId: '',
+        code: '',
+        name: '',
+        totalBudget: 0,
+        description: ''
+      }));
+      return;
+    }
+    const contractInfo = [
+      pkg.step4?.contractNumber ? `Số HĐ: ${pkg.step4.contractNumber}` : '',
+      pkg.step4?.counterpartyName ? `Chủ đầu tư: ${pkg.step4.counterpartyName}` : '',
+      pkg.step4?.note || ''
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    setNewProjectForm((prev) => ({
+      ...prev,
+      sourceBidPackageId: pkg.id,
+      code: pkg.code,
+      name: pkg.displayName || pkg.baseName || '',
+      totalBudget: Number(pkg.step4?.contractValue || 0),
+      description: contractInfo
+    }));
+  };
+
+  const handleOpenNewProjectModal = async () => {
+    let availableBids = signedAvailableBids;
+    if (backendMode === 'live') {
+      try {
+        const latestBids = await backendAdapter.fetchBidPackages();
+        const nextState = store.mergeSlice({ bidPackages: latestBids });
+        refresh();
+        availableBids = (nextState.bidPackages || []).filter(
+          (pkg) =>
+            (pkg.overallStatus === 'won_contract_signed' || pkg.step4?.signStatus === 'da_ky') &&
+            !pkg.linkedProjectId
+        );
+      } catch {
+        // Keep current list on transient error
+      }
+    }
+    const firstBid = availableBids[0] || null;
+    setAllowManualProject(!firstBid);
+    if (firstBid) {
+      const contractInfo = [
+        firstBid.step4?.contractNumber ? `Số HĐ: ${firstBid.step4.contractNumber}` : '',
+        firstBid.step4?.counterpartyName ? `Chủ đầu tư: ${firstBid.step4.counterpartyName}` : '',
+        firstBid.step4?.note || ''
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      setNewProjectForm({
+        sourceBidPackageId: firstBid.id,
+        code: firstBid.code,
+        name: firstBid.displayName || firstBid.baseName || '',
+        leaderId: currentUser?.id || state.users[0]?.id || '',
+        totalBudget: Number(firstBid.step4?.contractValue || 0),
+        externalCostBudget: 0,
+        description: contractInfo
+      });
+    } else {
+      setNewProjectForm({
+        sourceBidPackageId: '',
+        code: '',
+        name: '',
+        leaderId: currentUser?.id || state.users[0]?.id || '',
+        totalBudget: 0,
+        externalCostBudget: 0,
+        description: ''
+      });
+    }
+    setShowNewProject(true);
+  };
+
+  const activeProject = accessibleProjects.find((p) => p.id === activeProjectId) || accessibleProjects[0] || null;
+  const effectiveTab = !leaderMode && ['portfolio', 'products', 'partners', 'users'].includes(activeTab)
+    ? 'dashboard'
+    : (activeTab === 'allocations' ? 'fulfillment' : activeTab);
   const projectAllocations = state.allocations.filter((a) => a.projectId === activeProject?.id);
   const projectProcurements = (state.procurements || []).filter((p) => p.projectId === activeProject?.id);
   const projectDeliveries = (state.deliveries || []).filter((d) => d.projectId === activeProject?.id);
   const projectConstructions = (state.constructions || []).filter((c) => c.projectId === activeProject?.id);
-  const projectAcceptance = activeProject ? store.getOrInitAcceptance(activeProject.id) : null;
-  const projectOverviewReport = activeProject
-    ? store.getProjectOverviewReport(activeProject.id, { now: '2026-12-16T10:00:00+07:00' })
+  const projectTasksList = (state.projectTasks || []).filter(
+    (t) =>
+      t &&
+      (t.projectId === activeProject?.id ||
+        (activeProject?.sourceBidPackageId && t.bidPackageId === activeProject.sourceBidPackageId))
+  );
+  const projectAcceptance = activeProject
+    ? (backendMode === 'live'
+      ? (state.acceptances || []).find((a) => a.projectId === activeProject.id) || null
+      : store.getOrInitAcceptance(activeProject.id))
     : null;
+
+  const currentUserId = currentUser?.id || '';
+
+  // Sync URL with current authenticated route (HTML5 History API)
+  useEffect(() => {
+    if (isTestEnv || backendMode !== 'live') return;
+    if (!currentUserId) {
+      navigateTo('/login', { replace: true });
+      return;
+    }
+    const resolved = resolveAuthorizedRoute(
+      { tab: activeTab, projectId: activeProject?.id || '' },
+      leaderMode,
+      accessibleProjects[0]?.id || ''
+    );
+    const targetPath = buildRoutePath(resolved);
+    navigateTo(targetPath, { replace: false });
+  }, [isTestEnv, backendMode, currentUserId, activeTab, activeProject?.id, leaderMode, accessibleProjects.length]);
+
+  // Fetch per-route REST APIs whenever user navigates to a tab or switches project
+  useEffect(() => {
+    if (backendMode !== 'live' || !currentUserId) return;
+    loadRouteData(effectiveTab, activeProject?.id || '').catch(() => {});
+  }, [backendMode, currentUserId, effectiveTab, activeProject?.id, loadRouteData]);
+
+  useEffect(() => {
+    if (backendMode !== 'live' || !currentUserId || !activeProject?.id) {
+      setServerOverviewReport(null);
+      return;
+    }
+    if (effectiveTab !== 'dashboard') {
+      return;
+    }
+    let active = true;
+    const loadOverview = () => {
+      setOverviewLoading(true);
+      backendAdapter
+        .fetchProjectOverviewReport(activeProject.id)
+        .then((data) => {
+          if (active) {
+            setServerOverviewReport(data);
+            setOverviewLoading(false);
+          }
+        })
+        .catch(() => {
+          if (active) setOverviewLoading(false);
+        });
+    };
+
+    loadOverview();
+    const timer = setInterval(loadOverview, 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [backendMode, currentUserId, activeProject?.id, effectiveTab, dataVersion]);
+
+  const handleGetPortfolioReport = useCallback(
+    (filters) => (
+      backendMode === 'live'
+        ? backendAdapter.fetchPortfolioReport(filters)
+        : store.getPortfolioReport(filters)
+    ),
+    [backendMode, store]
+  );
+
+  const projectOverviewReport = backendMode === 'live'
+    ? serverOverviewReport
+    : (activeProject ? store.getProjectOverviewReport(activeProject.id, { now: '2026-12-16T10:00:00+07:00' }) : null);
 
   const notify = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
   };
 
-  const runAction = (fn, successMsg, fallbackErr = 'Thao tác không hợp lệ.') => {
+  const applyResolvedSync = async (resolved, syncMode = 'route') => {
+    if (backendMode !== 'live') {
+      refresh();
+      return;
+    }
+    if (typeof syncMode === 'string' && syncMode.startsWith('upsert:')) {
+      const collection = syncMode.slice('upsert:'.length);
+      if (Array.isArray(resolved)) {
+        for (const item of resolved) {
+          store.upsertEntity(collection, item);
+        }
+        refresh();
+        return;
+      }
+      if (resolved && typeof resolved === 'object' && resolved.id) {
+        store.upsertEntity(collection, resolved);
+        refresh();
+        return;
+      }
+    }
+    await loadRouteData(effectiveTab, activeProject?.id || '');
+  };
+
+  const runAction = (fn, successMsg, options = {}) => {
+    const fallbackErr = typeof options === 'string' ? options : (options.fallbackErr || 'Thao tác không hợp lệ.');
+    const syncMode = typeof options === 'object' && options?.sync ? options.sync : 'route';
     try {
       const result = fn();
+      if (result && typeof result.then === 'function') {
+        return result
+          .then(async (resolved) => {
+            await applyResolvedSync(resolved, syncMode);
+            if (successMsg) notify(successMsg);
+            return resolved;
+          })
+          .catch((err) => {
+            notify(err?.message || fallbackErr, 'error');
+            throw err;
+          });
+      }
       refresh();
       if (successMsg) notify(successMsg);
       return result;
@@ -63,6 +600,44 @@ export default function App() {
   const runBidAction = (fn, successMsg) => {
     try {
       const result = fn();
+      if (result && typeof result.then === 'function') {
+        return result
+          .then(async (resolved) => {
+            if (backendMode === 'live') {
+              if (resolved?.bidPackage && resolved?.project) {
+                store.upsertEntity('bidPackages', resolved.bidPackage);
+                store.upsertEntity('projects', resolved.project);
+                const freshTasks = await backendAdapter.fetchProjectTasks(resolved.project.id).catch(() => null);
+                if (Array.isArray(freshTasks)) {
+                  store.mergeSlice({ projectId: resolved.project.id, projectTasks: freshTasks });
+                }
+                refresh();
+              } else if (resolved?.id) {
+                store.upsertEntity('bidPackages', resolved);
+                const hasCachedBidTasks = (store.getState().projectTasks || []).some(
+                  (t) => t && t.bidPackageId === resolved.id
+                );
+                if (!hasCachedBidTasks) {
+                  const bidTasks = await backendAdapter.fetchBidTasks(resolved.id).catch(() => null);
+                  if (Array.isArray(bidTasks)) {
+                    store.mergeSlice({ bidPackageId: resolved.id, projectTasks: bidTasks });
+                  }
+                }
+                refresh();
+              } else {
+                await loadRouteData('bidding', '');
+              }
+            } else {
+              refresh();
+            }
+            if (successMsg) notify(successMsg);
+            return resolved;
+          })
+          .catch((err) => {
+            notify(err?.message || 'Thao tác gói thầu không hợp lệ.', 'error');
+            return null;
+          });
+      }
       refresh();
       if (successMsg) notify(successMsg);
       return result;
@@ -72,46 +647,89 @@ export default function App() {
     }
   };
 
-  const handleExportJson = () => {
-    const blob = new Blob([store.exportJson()], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `du-an-yen-bai-04-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    notify('Đã xuất dữ liệu JSON.');
-  };
-
-  const handleImportJson = (text) => {
+  const runBidTaskMutation = async (bidId, fn, successMsg) => {
     try {
-      const next = store.importJson(text);
-      setActiveProjectId(next.projects[0]?.id || '');
+      const resolved = await fn();
+      if (backendMode === 'live') {
+        const freshTasks = await backendAdapter.fetchBidTasks(bidId);
+        store.mergeSlice({ bidPackageId: bidId, projectTasks: freshTasks });
+      }
       refresh();
-      notify('Đã nhập dữ liệu JSON thành công.');
-    } catch {
-      notify('File JSON không hợp lệ.', 'error');
+      if (successMsg) notify(successMsg);
+      return resolved;
+    } catch (err) {
+      notify(err?.message || 'Thao tác đầu việc gói thầu không thành công.', 'error');
+      throw err;
     }
   };
 
-  const handleResetSeed = () => {
-    const next = store.resetToSeed();
-    setActiveProjectId(next.projects[0]?.id || '');
-    refresh();
-    notify('Đã khôi phục dữ liệu mẫu Gói thầu 04 Yên Bài.');
+  const reloadWorkspaceTasks = async () => {
+    if (backendMode !== 'live') {
+      refresh();
+      return;
+    }
+    setWorkspaceLoading(true);
+    try {
+      const ws = await backendAdapter.fetchWorkspaceTasks();
+      setWorkspaceTasksData(ws);
+      refresh();
+    } finally {
+      setWorkspaceLoading(false);
+    }
   };
 
-  const handleCreateProject = (e) => {
+  const runUnifiedTaskAction = async (target, actions, successMsg) => {
+    try {
+      if (!target?.projectId && !target?.bidPackageId) {
+        throw new Error('Chưa xác định được Gói thầu hoặc Dự án đích.');
+      }
+      const result = target?.projectId
+        ? await actions.onProject(target.projectId)
+        : await actions.onBid(target?.bidPackageId);
+      if (backendMode === 'live') {
+        await reloadWorkspaceTasks();
+      } else {
+        refresh();
+      }
+      if (successMsg) notify(successMsg);
+      return result;
+    } catch (err) {
+      notify(err?.message || 'Thao tác đầu việc không thành công.', 'error');
+      throw err;
+    }
+  };
+
+  const workspaceProjectsRaw = workspaceTasksData?.scopes?.projects || workspaceTasksData?.projects;
+  const workspaceBidsRaw = workspaceTasksData?.scopes?.bidPackages || workspaceTasksData?.bidPackages;
+  const unifiedWorkspaceTasks = backendMode === 'live'
+    ? (workspaceTasksData?.tasks || [])
+    : (state.projectTasks || []);
+  const unifiedWorkspaceProjects = (backendMode === 'live' && Array.isArray(workspaceProjectsRaw))
+    ? workspaceProjectsRaw
+    : accessibleProjects;
+  const unifiedWorkspaceBids = (backendMode === 'live' && Array.isArray(workspaceBidsRaw))
+    ? workspaceBidsRaw
+    : accessibleBidPackages;
+
+  const handleCreateProject = async (e) => {
     e.preventDefault();
     try {
-      const created = store.addProject({
+      const payload = {
         ...newProjectForm,
+        sourceBidPackageId: allowManualProject ? null : (newProjectForm.sourceBidPackageId || null),
         totalBudget: Number(newProjectForm.totalBudget || 0),
         externalCostBudget: Number(newProjectForm.externalCostBudget || 0)
-      });
+      };
+      const created = backendMode === 'live'
+        ? await backendAdapter.createProject(payload)
+        : store.addProject(payload);
+      if (backendMode === 'live') {
+        await syncFromBackend();
+      }
       setActiveProjectId(created.id);
       setShowNewProject(false);
       setNewProjectForm({
+        sourceBidPackageId: '',
         code: '',
         name: '',
         leaderId: state.users[0]?.id || '',
@@ -120,35 +738,151 @@ export default function App() {
         description: ''
       });
       refresh();
-      notify(`Đã tạo dự án "${created.name}".`);
+      notify(
+        created.sourceBidPackageId
+          ? `Đã tạo dự án "${created.name}" và tự động kế thừa toàn bộ tài liệu & hợp đồng Đấu thầu sang Bước 5.`
+          : `Đã tạo dự án "${created.name}".`
+      );
     } catch (err) {
       notify(err.message || 'Không thể tạo dự án.', 'error');
     }
   };
 
+  const handleLogin = async (identifier, password) => {
+    if (backendMode === 'live') {
+      const res = await backendAdapter.login(identifier, password);
+      const nextState = await syncFromBackend(res.user);
+      const nextProjects = nextState.projects || [];
+      setActiveProjectId(nextProjects[0]?.id || '');
+      setActiveTab('dashboard');
+      notify(`Xin chào ${res.user.fullName}! (JWT đã xác thực)`);
+      return;
+    }
+    const loggedIn = store.login(identifier, password);
+    const nextProjects = getAccessibleProjects(loggedIn, store.getState());
+    setActiveProjectId(nextProjects[0]?.id || '');
+    setActiveTab('dashboard');
+    refresh();
+    notify(`Xin chào ${loggedIn.fullName}!`);
+  };
+
+  const handleQuickLogin = async (userId) => {
+    const loggedIn = store.loginAsUserId(userId);
+    const nextProjects = getAccessibleProjects(loggedIn, store.getState());
+    setActiveProjectId(nextProjects[0]?.id || '');
+    setActiveTab('dashboard');
+    refresh();
+    notify(`Đã đăng nhập với tài khoản ${loggedIn.fullName}.`);
+  };
+
+  const handleLogout = async () => {
+    if (backendMode === 'live') {
+      await backendAdapter.logout();
+    }
+    store.logout();
+    setShowNewProject(false);
+    setViewingFile(null);
+    refresh();
+  };
+
+  if (!isTestEnv && backendMode === 'checking') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="flex items-center gap-3 rounded-2xl bg-white border border-slate-200 px-6 py-4 shadow-sm text-sm text-slate-700 font-medium">
+          <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
+          Đang kết nối Backend Java 21 &amp; PostgreSQL...
+        </div>
+      </div>
+    );
+  }
+
+  if (!isTestEnv && backendMode === 'unavailable') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md w-full rounded-2xl bg-white border border-rose-200 p-6 shadow-md space-y-4 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center mx-auto text-rose-600">
+            <ServerCrash className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-base font-bold text-slate-900">Không thể kết nối Backend Java 21</h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Hệ thống đang chạy ở chế độ <strong>100% dữ liệu thật từ PostgreSQL</strong> (không dùng dữ liệu mô phỏng). Vui lòng bật Docker PostgreSQL và khởi chạy <code>Yb04BackendApplication</code> (cổng <code>3001</code>) trong IntelliJ IDEA.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={connectToBackend}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Thử kết nối lại
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginPage
+        users={backendMode === 'live' ? [] : state.users}
+        onLogin={handleLogin}
+        onQuickLogin={backendMode === 'live' ? null : handleQuickLogin}
+        backendMode={backendMode}
+      />
+    );
+  }
+
   return (
+    <AuthProvider
+      currentUser={currentUser}
+      onToggleAttachmentApproval={(scope, entityId, fileId, shouldApprove) =>
+        runAction(
+          () => (backendMode === 'live'
+            ? backendAdapter.setAttachmentApproval(scope, entityId, fileId, shouldApprove)
+            : store.toggleAttachmentApproval(scope, entityId, fileId, shouldApprove)),
+          shouldApprove ? 'Leader đã duyệt và khóa file tài liệu.' : 'Leader đã mở khóa file tài liệu.'
+        )
+      }
+      onRemoveAttachment={(scope, entityId, fileId) =>
+        runAction(
+          () => (backendMode === 'live'
+            ? backendAdapter.deleteAttachment(scope, entityId, fileId)
+            : store.removeAttachment(scope, entityId, fileId)),
+          'Đã xóa file tài liệu.'
+        )
+      }
+    >
+    <FileViewerProvider onOpenFile={(fileMeta) => setViewingFile(fileMeta)}>
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
-        projects={state.projects}
+        projects={accessibleProjects}
         activeProjectId={activeProject?.id || ''}
         onSelectProject={(id) => setActiveProjectId(id)}
-        onOpenNewProject={() => setShowNewProject(true)}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onOpenNewProject={handleOpenNewProjectModal}
+        activeTab={effectiveTab}
+        onSelectTab={(nextTab) => {
+          if (nextTab === 'tasks') {
+            setTasksInitialEntityFilter('ALL');
+          }
+          setActiveTab(nextTab);
+        }}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        isLeader={leaderMode}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
         <Topbar
           activeProject={activeProject}
-          activeTab={activeTab}
+          activeTab={effectiveTab}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onExportJson={handleExportJson}
-          onImportJson={handleImportJson}
-          onResetSeed={handleResetSeed}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          currentUser={currentUser}
+          isLeader={leaderMode}
+          onLogout={handleLogout}
+          backendMode={backendMode}
         />
 
         {toast && (
@@ -166,9 +900,120 @@ export default function App() {
         )}
 
         <main className="flex-1 p-4 sm:p-6">
-          {activeTab === 'portfolio' && (
+          {!activeProject && ['dashboard', 'fulfillment', 'locations'].includes(effectiveTab) && (
+            <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-2 shadow-sm">
+              <h2 className="text-base font-bold text-slate-900">Chưa có dự án được phân công</h2>
+              <p className="text-xs text-slate-600">
+                Bạn chưa được phân công vào dự án nào. Vui lòng liên hệ Leader dự án để được gán quyền truy cập dự án hoặc kiểm tra mục Đấu thầu &amp; Nhận dự án.
+              </p>
+            </div>
+          )}
+
+          {effectiveTab === 'tasks' && (
+            <ProjectTasksPage
+              projects={unifiedWorkspaceProjects}
+              bidPackages={unifiedWorkspaceBids}
+              initialEntityFilter={tasksInitialEntityFilter}
+              loading={workspaceLoading}
+              tasks={unifiedWorkspaceTasks}
+              users={state.users}
+              searchQuery={searchQuery}
+              onRefreshTasks={reloadWorkspaceTasks}
+              onCreateTask={(input, target) =>
+                runUnifiedTaskAction(
+                  target,
+                  {
+                    onProject: (pid) => (backendMode === 'live'
+                      ? backendAdapter.createProjectTask(pid, input)
+                      : store.addProjectTask(pid, input)),
+                    onBid: (bid) => (backendMode === 'live'
+                      ? backendAdapter.createBidTask(bid, input)
+                      : store.addBidTask(bid, input))
+                  },
+                  'Đã thêm đầu việc mới.'
+                )
+              }
+              onApplyTemplate={(mode, target) =>
+                runUnifiedTaskAction(
+                  target,
+                  {
+                    onProject: (pid) => (backendMode === 'live'
+                      ? backendAdapter.applyProjectTaskTemplate(pid, mode)
+                      : store.applyProjectTaskTemplate(pid, mode)),
+                    onBid: (bid) => (backendMode === 'live'
+                      ? backendAdapter.applyBidTaskTemplate(bid, mode)
+                      : store.applyBidTaskTemplate(bid, mode))
+                  },
+                  'Đã nạp bộ khung mẫu đầu việc 2 Giai đoạn.'
+                )
+              }
+              onUpdateTask={(taskId, patch, taskObj) =>
+                runUnifiedTaskAction(
+                  taskObj,
+                  {
+                    onProject: (pid) => (backendMode === 'live'
+                      ? backendAdapter.updateProjectTask(pid, taskId, patch)
+                      : store.editProjectTask(pid, taskId, patch)),
+                    onBid: (bid) => (backendMode === 'live'
+                      ? backendAdapter.updateBidTask(bid, taskId, patch)
+                      : store.editBidTask(bid, taskId, patch))
+                  },
+                  'Đã cập nhật đầu việc.'
+                )
+              }
+              onClaimTask={(taskId, taskObj) =>
+                runUnifiedTaskAction(
+                  taskObj,
+                  {
+                    onProject: (pid) => (backendMode === 'live'
+                      ? backendAdapter.claimProjectTask(pid, taskId)
+                      : store.claimProjectTask(pid, taskId)),
+                    onBid: (bid) => (backendMode === 'live'
+                      ? backendAdapter.claimBidTask(bid, taskId)
+                      : store.claimBidTask(bid, taskId))
+                  },
+                  'Bạn đã tự nhận đầu việc này.'
+                )
+              }
+              onDeleteTask={(taskId, taskObj) =>
+                runUnifiedTaskAction(
+                  taskObj,
+                  {
+                    onProject: (pid) => (backendMode === 'live'
+                      ? backendAdapter.deleteProjectTask(pid, taskId)
+                      : store.removeProjectTask(pid, taskId)),
+                    onBid: (bid) => (backendMode === 'live'
+                      ? backendAdapter.deleteBidTask(bid, taskId)
+                      : store.removeBidTask(bid, taskId))
+                  },
+                  'Đã xóa đầu việc.'
+                )
+              }
+              onOpenBidPackage={(bidId) => {
+                setBiddingJump({ bidId, step: null, stamp: Date.now() });
+                setActiveTab('bidding');
+              }}
+              onOpenProject={(projectId) => {
+                setActiveProjectId(projectId);
+                setActiveTab('dashboard');
+              }}
+              onJumpToBiddingStep={(stepNum, bidId) => {
+                if (!bidId) return;
+                setBiddingJump({ bidId, step: stepNum || null, stamp: Date.now() });
+                setActiveTab('bidding');
+              }}
+              onJumpToFulfillmentStep={(stepNum, projectId) => {
+                if (!projectId) return;
+                setActiveProjectId(projectId);
+                setFulfillmentJump({ step: stepNum, stamp: Date.now() });
+                setActiveTab('fulfillment');
+              }}
+            />
+          )}
+
+          {effectiveTab === 'portfolio' && leaderMode && (
             <PortfolioReportPage
-              getPortfolioReport={(filters) => store.getPortfolioReport(filters)}
+              getPortfolioReport={handleGetPortfolioReport}
               onOpenProject={(projectId) => {
                 setActiveProjectId(projectId);
                 setActiveTab('dashboard');
@@ -176,18 +1021,32 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'dashboard' && activeProject && (
-            <DashboardPage
-              project={activeProject}
-              overviewReport={projectOverviewReport}
-              users={state.users}
-              onNavigateTab={setActiveTab}
-            />
+          {effectiveTab === 'dashboard' && activeProject && (
+            projectOverviewReport ? (
+              <DashboardPage
+                project={activeProject}
+                overviewReport={projectOverviewReport}
+                users={state.users}
+                setupStats={{
+                  locationCount: state.locations.filter((l) => l.projectId === activeProject.id && l.active !== false).length,
+                  allocationCount: projectAllocations.length,
+                  procurementCount: projectProcurements.length
+                }}
+                onNavigateTab={setActiveTab}
+              />
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
+                <div className="inline-flex items-center gap-2 text-xs text-slate-600">
+                  <RefreshCw className={`w-4 h-4 text-blue-600 ${overviewLoading ? 'animate-spin' : ''}`} />
+                  Đang tải Tổng quan Dự án từ PostgreSQL...
+                </div>
+              </div>
+            )
           )}
 
-          {activeTab === 'fulfillment' && activeProject && (
+          {effectiveTab === 'fulfillment' && activeProject && (
             <FulfillmentPage
-              project={activeProject}
+              project={{ ...activeProject, __jumpStep: fulfillmentJump.step, __jumpStamp: fulfillmentJump.stamp }}
               allocations={projectAllocations}
               products={state.products}
               partners={state.partners}
@@ -198,54 +1057,215 @@ export default function App() {
               constructions={projectConstructions}
               acceptance={projectAcceptance}
               onCreateProcurement={(input) =>
-                runAction(() => store.addProcurement(activeProject.id, input), 'Đã tạo đợt nhập mua (Bước 1).')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.createProcurement(activeProject.id, input)
+                    : store.addProcurement(activeProject.id, input)),
+                  'Đã tạo Lô nhập mua (Bước 1).',
+                  { sync: 'upsert:procurements' }
+                )
               }
+              onBulkImportProcurements={(rows) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.bulkCreateProcurements(activeProject.id, rows),
+                    `Đã import ${rows.length} lô nhập mua vào PostgreSQL.`,
+                    { sync: 'upsert:procurements' }
+                  );
+                }
+                const res = store.bulkAddProcurements(activeProject.id, rows);
+                refresh();
+                notify(`Đã import ${res.added} lô nhập mua${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
+              }}
               onUpdateProcurement={(batchId, patch) =>
-                runAction(() => store.editProcurement(batchId, patch), 'Đã cập nhật đợt nhập mua.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateProcurement(activeProject.id, batchId, patch)
+                    : store.editProcurement(batchId, patch)),
+                  'Đã cập nhật Lô nhập mua.',
+                  { sync: 'upsert:procurements' }
+                )
               }
               onAddProcurementFile={(batchId, docInput) =>
-                runAction(() => store.addProcurementFile(batchId, docInput), 'Đã tải chứng từ nhập mua.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.addProcurementFile(activeProject.id, batchId, docInput)
+                    : store.addProcurementFile(batchId, docInput)),
+                  'Đã tải chứng từ nhập mua.',
+                  { sync: 'upsert:procurements' }
+                )
               }
               onCreateDelivery={(input) =>
-                runAction(() => store.addDelivery(activeProject.id, input), 'Đã tạo đợt giao nhận (Bước 2).')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.createDelivery(activeProject.id, input)
+                    : store.addDelivery(activeProject.id, input)),
+                  'Đã tạo đợt giao nhận (Bước 2).'
+                )
               }
+              onBulkImportDeliveries={(rows) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.bulkCreateDeliveries(activeProject.id, rows),
+                    `Đã import ${rows.length} đợt giao nhận vào PostgreSQL.`
+                  );
+                }
+                const res = store.bulkAddDeliveries(activeProject.id, rows);
+                refresh();
+                notify(`Đã import ${res.added} đợt giao nhận${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
+              }}
               onUpdateDelivery={(batchId, patch) =>
-                runAction(() => store.editDelivery(batchId, patch), 'Đã cập nhật đợt giao nhận & đồng bộ Bước 3.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateDelivery(activeProject.id, batchId, patch)
+                    : store.editDelivery(batchId, patch)),
+                  'Đã cập nhật đợt giao nhận & đồng bộ Bước 3.'
+                )
               }
               onAddDeliveryFile={(batchId, fileInput) =>
-                runAction(() => store.addDeliveryFile(batchId, fileInput), 'Đã tải Biên bản giao nhận.')
-              }
-              onUpdateClassification={(allocId, patch) =>
-                runAction(() => store.updateAllocationClassification(allocId, patch), 'Đã cập nhật phân loại Lắp đặt / Nguồn gốc.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.addDeliveryFile(activeProject.id, batchId, fileInput)
+                    : store.addDeliveryFile(batchId, fileInput)),
+                  'Đã tải Biên bản giao nhận.',
+                  { sync: 'upsert:deliveries' }
+                )
               }
               onCreateConstruction={(input) =>
-                runAction(() => store.addConstruction(activeProject.id, input), 'Đã tạo phiếu thi công (Bước 4).')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.createConstruction(activeProject.id, input)
+                    : store.addConstruction(activeProject.id, input)),
+                  'Đã tạo phiếu thi công (Bước 4).'
+                )
               }
+              onBulkImportConstructions={(rows) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.bulkCreateConstructions(activeProject.id, rows),
+                    `Đã import ${rows.length} phiếu thi công vào PostgreSQL.`
+                  );
+                }
+                const res = store.bulkAddConstructions(activeProject.id, rows);
+                refresh();
+                notify(`Đã import ${res.added} phiếu thi công${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
+              }}
               onUpdateConstruction={(taskId, patch) =>
-                runAction(() => store.editConstruction(taskId, patch), 'Đã cập nhật phiếu thi công.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateConstruction(activeProject.id, taskId, patch)
+                    : store.editConstruction(taskId, patch)),
+                  'Đã cập nhật phiếu thi công.'
+                )
               }
               onAddCommitmentFile={(taskId, fileInput) =>
-                runAction(() => store.addConstructionCommitment(taskId, fileInput), 'Đã tải Văn bản cam kết thanh toán NCTM.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.addConstructionCommitment(activeProject.id, taskId, fileInput)
+                    : store.addConstructionCommitment(taskId, fileInput)),
+                  'Đã tải Văn bản cam kết thanh toán NCTM.',
+                  { sync: 'upsert:constructions' }
+                )
               }
               onUpdateAcceptanceMeta={(patch) =>
-                runAction(() => store.editAcceptanceMeta(activeProject.id, patch), 'Đã cập nhật thông tin BGNThu.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateAcceptanceMeta(activeProject.id, patch)
+                    : store.editAcceptanceMeta(activeProject.id, patch)),
+                  'Đã cập nhật thông tin BGNThu.',
+                  { sync: 'upsert:acceptances' }
+                )
               }
               onAddAcceptanceDoc={(input) =>
-                runAction(() => store.addAcceptanceDoc(activeProject.id, input), 'Đã thêm hạng mục hồ sơ nghiệm thu.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.addAcceptanceDoc(activeProject.id, input)
+                    : store.addAcceptanceDoc(activeProject.id, input)),
+                  'Đã thêm hạng mục hồ sơ nghiệm thu.',
+                  { sync: 'upsert:acceptances' }
+                )
               }
               onUploadAcceptanceFile={(docId, fileInput) =>
-                runAction(() => store.uploadAcceptanceDocFile(activeProject.id, docId, fileInput), 'Đã tải file hồ sơ nghiệm thu.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.uploadAcceptanceFile(activeProject.id, docId, fileInput)
+                    : store.uploadAcceptanceDocFile(activeProject.id, docId, fileInput)),
+                  'Đã tải file hồ sơ nghiệm thu.',
+                  { sync: 'upsert:acceptances' }
+                )
               }
               onUpdateAcceptanceDocStatus={(docId, patch) =>
-                runAction(() => store.updateAcceptanceDocStatus(activeProject.id, docId, patch), 'Đã cập nhật trạng thái duyệt hồ sơ.')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateAcceptanceDocStatus(activeProject.id, docId, patch)
+                    : store.updateAcceptanceDocStatus(activeProject.id, docId, patch)),
+                  'Đã cập nhật trạng thái duyệt hồ sơ.',
+                  { sync: 'upsert:acceptances' }
+                )
               }
               onCompleteAcceptance={() =>
-                runAction(() => store.completeAcceptance(activeProject.id), 'Đã hoàn tất Bàn giao Nghiệm thu dự án!')
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.completeAcceptance(activeProject.id)
+                    : store.completeAcceptance(activeProject.id)),
+                  'Đã hoàn tất Bàn giao Nghiệm thu dự án!'
+                )
+              }
+              onImportBom={(rows, options) =>
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.importProjectBom(activeProject.id, rows, options)
+                    : store.importProjectBom(activeProject.id, rows, options)),
+                  `Đã nạp định mức ${rows.length} mặt hàng trúng thầu vào Bước 1.`
+                )
               }
             />
           )}
 
-          {activeTab === 'locations' && activeProject && (
+          {effectiveTab === 'products' && leaderMode && (
+            <ProductsPage
+              products={state.products}
+              searchQuery={searchQuery}
+              onAddProduct={(input) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.createProduct(input),
+                    `Đã thêm sản phẩm "${input.name}" vào Danh mục chung.`,
+                    { sync: 'upsert:products' }
+                  );
+                }
+                store.addProduct(input);
+                refresh();
+                notify(`Đã thêm sản phẩm "${input.name}" vào Danh mục chung.`);
+              }}
+              onEditProduct={(id, patch) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.updateProduct(id, patch),
+                    'Đã cập nhật thông tin sản phẩm.',
+                    { sync: 'upsert:products' }
+                  );
+                }
+                store.editProduct(id, patch);
+                refresh();
+                notify('Đã cập nhật thông tin sản phẩm.');
+              }}
+              onBulkImportProducts={(rows) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.bulkCreateProducts(rows),
+                    `Đã import ${rows.length} sản phẩm vào Danh mục chung.`,
+                    { sync: 'upsert:products' }
+                  );
+                }
+                const res = store.bulkAddProducts(rows);
+                refresh();
+                notify(`Đã import ${res.added} sản phẩm${res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : ''}.`);
+              }}
+            />
+          )}
+
+          {effectiveTab === 'locations' && activeProject && (
             <LocationsPage
               project={activeProject}
               locations={state.locations}
@@ -254,65 +1274,69 @@ export default function App() {
               deliveries={projectDeliveries}
               constructions={projectConstructions}
               onAddLocation={(input) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.createLocation(input),
+                    `Đã thêm địa điểm "${input.name}".`,
+                    { sync: 'upsert:locations' }
+                  );
+                }
                 const res = store.addLocation(input);
                 refresh();
                 notify(`Đã thêm địa điểm "${res.name}".`);
                 return res;
               }}
-            />
-          )}
-
-          {activeTab === 'allocations' && activeProject && (
-            <AllocationsPage
-              project={activeProject}
-              allocations={projectAllocations}
-              products={state.products}
-              partners={state.partners}
-              locations={state.locations}
-              searchQuery={searchQuery}
-              onAddAllocation={(pid, input) => {
-                store.addAllocation(pid, input);
+              onBulkImportLocations={(rows) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.bulkCreateLocations(activeProject.id, rows),
+                    `Đã import ${rows.length} địa điểm vào cây.`,
+                    { sync: 'upsert:locations' }
+                  );
+                }
+                const res = store.bulkAddLocations(activeProject.id, rows);
                 refresh();
-                notify('Đã gán sản phẩm vào dự án.');
-              }}
-              onEditAllocation={(aid, patch) => {
-                store.editAllocation(aid, patch);
-                refresh();
-              }}
-              onUpdateClassification={(aid, patch) =>
-                runAction(() => store.updateAllocationClassification(aid, patch), 'Đã cập nhật phân loại LĐ / Nguồn gốc.')
-              }
-            />
-          )}
-
-          {activeTab === 'products' && (
-            <ProductsPage
-              products={state.products}
-              partners={state.partners}
-              searchQuery={searchQuery}
-              onAddProduct={(input) => {
-                store.addProduct(input);
-                refresh();
-                notify('Đã thêm sản phẩm vào danh mục.');
-              }}
-              onEditProduct={(id, patch) => {
-                store.editProduct(id, patch);
-                refresh();
-                notify('Đã cập nhật sản phẩm.');
+                notify(`Đã import ${res.added} địa điểm vào cây${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
               }}
             />
           )}
 
-          {activeTab === 'partners' && (
+          {effectiveTab === 'partners' && leaderMode && (
             <PartnersPage
               partners={state.partners}
               searchQuery={searchQuery}
               onAddPartner={(input) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.createPartner(input),
+                    'Đã thêm đối tác mới vào danh mục.',
+                    { sync: 'upsert:partners' }
+                  );
+                }
                 store.addPartner(input);
                 refresh();
                 notify('Đã thêm đối tác mới vào danh mục.');
               }}
+              onBulkImportPartners={(rows) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.bulkCreatePartners(rows),
+                    `Đã import ${rows.length} đối tác.`,
+                    { sync: 'upsert:partners' }
+                  );
+                }
+                const res = store.bulkAddPartners(rows);
+                refresh();
+                notify(`Đã import ${res.added} đối tác${res.skipped ? ` (bỏ qua ${res.skipped} dòng trùng/lỗi)` : ''}.`);
+              }}
               onEditPartner={(id, patch) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.updatePartner(id, patch),
+                    'Đã cập nhật thông tin đối tác.',
+                    { sync: 'upsert:partners' }
+                  );
+                }
                 store.editPartner(id, patch);
                 refresh();
                 notify('Đã cập nhật thông tin đối tác.');
@@ -320,78 +1344,256 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'users' && (
+          {effectiveTab === 'users' && leaderMode && (
             <UsersPage
               users={state.users}
               projects={state.projects}
-              steps={state.steps}
               procurements={state.procurements || []}
               deliveries={state.deliveries || []}
               constructions={state.constructions || []}
               acceptances={state.acceptances || []}
+              projectTasks={state.projectTasks || []}
               onAddUser={(input) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.createUser(input),
+                    'Đã thêm nhân sự mới.',
+                    { sync: 'upsert:users' }
+                  );
+                }
                 store.addUser(input);
                 refresh();
                 notify('Đã thêm nhân sự mới.');
               }}
+              onUpdateUser={(userId, patch) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.updateUser(userId, patch),
+                    'Đã cập nhật thông tin & chức danh nhân sự.',
+                    { sync: 'upsert:users' }
+                  );
+                }
+                store.editUser(userId, patch);
+                refresh();
+                notify('Đã cập nhật thông tin & chức danh nhân sự.');
+              }}
+              onUpdateUserRole={(userId, systemRole) =>
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateUserRole(userId, systemRole)
+                    : store.updateUserRole(userId, systemRole)),
+                  'Đã cập nhật vai trò hệ thống.',
+                  { sync: 'upsert:users' }
+                )
+              }
+              onUpdateProjectMembers={(projectId, memberIds) =>
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateProjectMembers(projectId, memberIds)
+                    : store.updateProjectMembers(projectId, memberIds)),
+                  'Đã cập nhật danh sách nhân sự được phân vào dự án.',
+                  { sync: 'upsert:projects' }
+                )
+              }
+              onBulkImportUsers={(rows) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.bulkCreateUsers(rows),
+                    `Đã import ${rows.length} nhân sự.`,
+                    { sync: 'upsert:users' }
+                  );
+                }
+                const res = store.bulkAddUsers(rows);
+                refresh();
+                notify(`Đã import ${res.added} nhân sự${res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : ''}.`);
+              }}
             />
           )}
 
-          {activeTab === 'bidding' && (
+          {effectiveTab === 'bidding' && (
             <BiddingPage
-              bidPackages={state.bidPackages || []}
+              bidPackages={accessibleBidPackages}
               users={state.users}
+              bidTasks={state.projectTasks || []}
+              initialSelectedBidId={biddingJump.bidId}
+              initialStep={biddingJump.step}
+              jumpStamp={biddingJump.stamp}
+              onLoadBidTasks={async (bidId) => {
+                if (backendMode !== 'live' || !bidId) return;
+                const tasks = await backendAdapter.fetchBidTasks(bidId).catch(() => null);
+                if (Array.isArray(tasks)) {
+                  store.mergeSlice({ bidPackageId: bidId, projectTasks: tasks });
+                  refresh();
+                }
+              }}
+              onCreateBidTask={(bidId, input) =>
+                runBidTaskMutation(
+                  bidId,
+                  () => (backendMode === 'live' ? backendAdapter.createBidTask(bidId, input) : store.addBidTask(bidId, input)),
+                  'Đã thêm đầu việc mới cho gói thầu.'
+                )
+              }
+              onApplyBidTaskTemplate={(bidId, mode) =>
+                runBidTaskMutation(
+                  bidId,
+                  () => (backendMode === 'live' ? backendAdapter.applyBidTaskTemplate(bidId, mode) : store.applyBidTaskTemplate(bidId, mode)),
+                  'Đã nạp bộ khung mẫu đầu việc 2 giai đoạn.'
+                )
+              }
+              onUpdateBidTask={(bidId, taskId, patch) =>
+                runBidTaskMutation(
+                  bidId,
+                  () => (backendMode === 'live' ? backendAdapter.updateBidTask(bidId, taskId, patch) : store.editBidTask(bidId, taskId, patch)),
+                  'Đã cập nhật đầu việc gói thầu.'
+                )
+              }
+              onClaimBidTask={(bidId, taskId) =>
+                runBidTaskMutation(
+                  bidId,
+                  () => (backendMode === 'live' ? backendAdapter.claimBidTask(bidId, taskId) : store.claimBidTask(bidId, taskId)),
+                  'Bạn đã tự nhận đầu việc gói thầu.'
+                )
+              }
+              onDeleteBidTask={(bidId, taskId) =>
+                runBidTaskMutation(
+                  bidId,
+                  () => (backendMode === 'live' ? backendAdapter.deleteBidTask(bidId, taskId) : store.removeBidTask(bidId, taskId)),
+                  'Đã xóa đầu việc gói thầu.'
+                )
+              }
               onCreatePackage={(input) =>
-                runBidAction(() => store.addBidPackage(input), 'Đã tạo thư mục gói thầu mới.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.createBidPackage({ ...input, createdBy: input.createdBy || currentUser?.id })
+                    : store.addBidPackage(input)),
+                  'Đã tạo thư mục gói thầu mới.'
+                )
               }
               onUpdateStep1={(bidId, patch) =>
-                runBidAction(() => store.updateBidStep1(bidId, patch), 'Đã cập nhật Bước 1 (Báo giá).')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateBidStep1(bidId, patch)
+                    : store.updateBidStep1(bidId, patch)),
+                  'Đã cập nhật Bước 1 (Báo giá).'
+                )
               }
               onAddStep1File={(bidId, fileInput) =>
-                runBidAction(() => store.addBidStep1File(bidId, fileInput), 'Đã tải file báo giá.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.addBidStep1File(bidId, fileInput)
+                    : store.addBidStep1File(bidId, fileInput)),
+                  'Đã tải file báo giá.'
+                )
               }
               onUpdateStep2={(bidId, patch) =>
-                runBidAction(() => store.updateBidStep2(bidId, patch), 'Đã cập nhật Bước 2 (Lập dự toán).')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateBidStep2(bidId, patch)
+                    : store.updateBidStep2(bidId, patch)),
+                  'Đã cập nhật Bước 2 (Lập dự toán).'
+                )
               }
               onAddStep2File={(bidId, fileInput) =>
-                runBidAction(() => store.addBidStep2File(bidId, fileInput), 'Đã tải file dự toán.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.addBidStep2File(bidId, fileInput)
+                    : store.addBidStep2File(bidId, fileInput)),
+                  'Đã tải file dự toán.'
+                )
               }
               onInitStep3={(bidId, input) =>
-                runBidAction(() => store.initBidStep3(bidId, input), 'Đã khởi tạo Bước 3 (Checklist 6 hồ sơ).')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateBidStep3(bidId, input)
+                    : store.initBidStep3(bidId, input)),
+                  'Đã khởi tạo Bước 3 (Checklist 6 hồ sơ).'
+                )
               }
               onUpdateStep3={(bidId, patch) =>
-                runBidAction(() => store.updateBidStep3(bidId, patch), 'Đã cập nhật khung thời gian Bước 3.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateBidStep3(bidId, patch)
+                    : store.updateBidStep3(bidId, patch)),
+                  'Đã cập nhật khung thời gian Bước 3.'
+                )
               }
               onAddStep3Doc={(bidId, input) =>
-                runBidAction(() => store.addBidStep3Doc(bidId, input), 'Đã thêm hồ sơ bổ sung.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.addBidStep3Doc(bidId, input)
+                    : store.addBidStep3Doc(bidId, input)),
+                  'Đã thêm hồ sơ bổ sung.'
+                )
               }
               onUpdateStep3Doc={(bidId, docId, patch) =>
-                runBidAction(() => store.updateBidStep3Doc(bidId, docId, patch), 'Đã cập nhật hạn nội bộ hồ sơ.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateBidStep3Doc(bidId, docId, patch)
+                    : store.updateBidStep3Doc(bidId, docId, patch)),
+                  'Đã cập nhật hạn nội bộ hồ sơ.'
+                )
               }
               onUploadStep3DocFile={(bidId, docId, fileInput) =>
-                runBidAction(() => store.uploadBidStep3DocFile(bidId, docId, fileInput), 'Đã tải lên hồ sơ Bước 3.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.uploadBidStep3DocFile(bidId, docId, fileInput)
+                    : store.uploadBidStep3DocFile(bidId, docId, fileInput)),
+                  'Đã tải lên hồ sơ Bước 3.'
+                )
               }
               onRemoveStep3DocFile={(bidId, docId, fileId) =>
-                runBidAction(() => store.removeBidStep3DocFile(bidId, docId, fileId), 'Đã xóa phiên bản file.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.removeBidStep3DocFile(bidId, docId, fileId)
+                    : store.removeBidStep3DocFile(bidId, docId, fileId)),
+                  'Đã xóa phiên bản file.'
+                )
               }
               onReviewStep3Doc={(bidId, docId, input) =>
-                runBidAction(() => store.reviewBidStep3Doc(bidId, docId, input), 'Đã cập nhật trạng thái rà soát hồ sơ.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.reviewBidStep3Doc(bidId, docId, input)
+                    : store.reviewBidStep3Doc(bidId, docId, input)),
+                  'Đã cập nhật trạng thái rà soát hồ sơ.'
+                )
               }
               onUnlockStep3Doc={(bidId, docId, input) =>
-                runBidAction(() => store.unlockBidStep3Doc(bidId, docId, input), 'Leader đã mở khóa hồ sơ để chỉnh sửa.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.unlockBidStep3Doc(bidId, docId, input)
+                    : store.unlockBidStep3Doc(bidId, docId, input)),
+                  'Leader đã mở khóa hồ sơ để chỉnh sửa.'
+                )
               }
               onFinalizeStep3={(bidId, input) =>
-                runBidAction(() => store.finalizeStep3(bidId, input), 'Đã chốt kết quả Bước 3.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.finalizeBidStep3(bidId, input)
+                    : store.finalizeBidStep3(bidId, input)),
+                  'Đã chốt kết quả Bước 3.'
+                )
               }
               onUpdateStep4={(bidId, patch) =>
-                runBidAction(() => store.updateBidStep4(bidId, patch), 'Đã cập nhật Bước 4 (Ký hợp đồng).')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateBidStep4(bidId, patch)
+                    : store.updateBidStep4(bidId, patch)),
+                  'Đã cập nhật Bước 4 (Ký hợp đồng).'
+                )
               }
               onAddStep4File={(bidId, fileInput) =>
-                runBidAction(() => store.addBidStep4File(bidId, fileInput), 'Đã tải file hợp đồng.')
+                runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.addBidStep4File(bidId, fileInput)
+                    : store.addBidStep4File(bidId, fileInput)),
+                  'Đã tải file hợp đồng.'
+                )
               }
-              onConvertToProject={(bidId) => {
-                const res = runBidAction(
-                  () => store.convertBidToProject(bidId),
+              onConvertToProject={async (bidId) => {
+                const res = await runBidAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.convertBidToProject(bidId)
+                    : store.convertBidToProject(bidId)),
                   'Đã chuyển giao gói thầu thành Dự án triển khai.'
                 );
                 if (res?.project?.id) {
@@ -409,8 +1611,64 @@ export default function App() {
 
       {showNewProject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={handleCreateProject} className="w-full max-w-md bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
-            <h3 className="text-base font-bold text-slate-900">Tạo dự án phân phối thiết bị mới</h3>
+          <form onSubmit={handleCreateProject} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
+            <h3 className="text-base font-bold text-slate-900">Tạo dự án triển khai mới</h3>
+
+            {/* Source Signed Bid Package Selector */}
+            <div className="rounded-xl bg-blue-50/70 border border-blue-200 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-blue-900">
+                  Chọn từ Gói thầu đã ký Hợp đồng ({signedAvailableBids.length})
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowManualProject}
+                    onChange={(e) => {
+                      const manual = e.target.checked;
+                      setAllowManualProject(manual);
+                      if (manual) {
+                        setNewProjectForm((prev) => ({ ...prev, sourceBidPackageId: '' }));
+                      } else if (signedAvailableBids[0]) {
+                        applyBidPackageToProjectForm(signedAvailableBids[0].id);
+                      }
+                    }}
+                  />
+                  Tạo dự án lẻ (không qua đấu thầu)
+                </label>
+              </div>
+
+              {!allowManualProject && (
+                signedAvailableBids.length > 0 ? (
+                  <>
+                    <select
+                      aria-label="Chọn gói thầu đã ký hợp đồng"
+                      required
+                      value={newProjectForm.sourceBidPackageId}
+                      onChange={(e) => applyBidPackageToProjectForm(e.target.value)}
+                      className="w-full rounded-lg border border-blue-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-800"
+                    >
+                      <option value="">-- Chọn gói thầu đã ký hợp đồng --</option>
+                      {signedAvailableBids.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>
+                          [{pkg.code}] {pkg.displayName} ({countBidFiles(pkg)} file hồ sơ &amp; HĐ)
+                        </option>
+                      ))}
+                    </select>
+                    {newProjectForm.sourceBidPackageId && (
+                      <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                        Tự động kế thừa toàn bộ <strong>{countBidFiles(signedAvailableBids.find((b) => b.id === newProjectForm.sourceBidPackageId))} file tài liệu &amp; Hợp đồng</strong> từ Bước 1–4 Đấu thầu vào <strong>Bước 5 (Bàn giao Nghiệm thu)</strong>.
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                    Hiện không còn gói thầu nào đã ký Hợp đồng chưa chuyển giao. Hãy hoàn tất ký Hợp đồng ở mục <strong>Đấu thầu &amp; Nhận dự án</strong> hoặc tích chọn <em>Tạo dự án lẻ</em>.
+                  </div>
+                )
+              )}
+            </div>
+
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Mã dự án *</label>
@@ -483,6 +1741,13 @@ export default function App() {
           </form>
         </div>
       )}
+      <FileViewerModal
+        file={viewingFile}
+        users={state.users}
+        onClose={() => setViewingFile(null)}
+      />
     </div>
+    </FileViewerProvider>
+    </AuthProvider>
   );
 }

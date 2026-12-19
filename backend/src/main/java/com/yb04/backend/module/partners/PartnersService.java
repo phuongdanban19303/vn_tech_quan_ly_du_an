@@ -84,9 +84,23 @@ public class PartnersService {
         entity.setName(name);
         entity.setTaxCode(ValidationUtils.optionalString(asString(body.get("taxCode"))));
         entity.setAddress(ValidationUtils.optionalString(asString(body.get("address"))));
+        entity.setPaymentAccount(ValidationUtils.optionalString(asString(body.get("paymentAccount"))));
+        entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         entity.setContacts(normalizeContacts(body.get("contacts")));
         entity.setActive(body.get("active") == null ? true : Boolean.TRUE.equals(body.get("active")));
         return partnerRepository.save(entity);
+    }
+
+    @Transactional
+    public List<PartnerEntity> bulkCreate(List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách đối tác import không được rỗng.");
+        }
+        List<PartnerEntity> created = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            created.add(create(row));
+        }
+        return created;
     }
 
     @Transactional
@@ -116,6 +130,12 @@ public class PartnersService {
         }
         if (body.containsKey("address")) {
             current.setAddress(ValidationUtils.optionalString(asString(body.get("address"))));
+        }
+        if (body.containsKey("paymentAccount")) {
+            current.setPaymentAccount(ValidationUtils.optionalString(asString(body.get("paymentAccount"))));
+        }
+        if (body.containsKey("note")) {
+            current.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         }
         if (body.containsKey("contacts")) {
             current.setContacts(normalizeContacts(body.get("contacts")));

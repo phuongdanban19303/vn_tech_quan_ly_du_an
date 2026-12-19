@@ -28,6 +28,9 @@
       "fullName": "Nguyễn Văn Minh",
       "phone": "0912345001",
       "email": "minh.nv@vntech.vn",
+      "username": "minh.nv",
+      "password": "123456",
+      "systemRole": "LEADER",
       "department": "Ban Điều hành Dự án",
       "active": true
     },
@@ -36,6 +39,9 @@
       "fullName": "Trần Thị Hương",
       "phone": "0912345002",
       "email": "huong.tt@vntech.vn",
+      "username": "huong.tt",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Phòng Kế toán",
       "active": true
     },
@@ -44,6 +50,9 @@
       "fullName": "Lê Hoàng Nam",
       "phone": "0912345003",
       "email": "nam.lh@haison.vn",
+      "username": "nam.lh",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Kho vận & Kiểm kê",
       "active": true
     },
@@ -52,6 +61,9 @@
       "fullName": "Phạm Quốc Tuấn",
       "phone": "0912345004",
       "email": "tuan.pq@vntech.vn",
+      "username": "tuan.pq",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Phòng Kỹ thuật Triển khai",
       "active": true
     },
@@ -60,6 +72,9 @@
       "fullName": "Hoàng Thị Lan",
       "phone": "0912345005",
       "email": "lan.ht@haison.vn",
+      "username": "lan.ht",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Vận hành & Hồ sơ",
       "active": true
     },
@@ -68,6 +83,9 @@
       "fullName": "Vũ Đức Hùng",
       "phone": "0912345006",
       "email": "hung.vd@vntech.vn",
+      "username": "hung.vd",
+      "password": "123456",
+      "systemRole": "STAFF",
       "department": "Giám sát Chất lượng",
       "active": true
     }
@@ -6343,7 +6361,17 @@
         }
       ],
       "status": "received",
-      "note": "Hàng nhập khẩu đã kiểm đủ CO-CQ và hóa đơn VAT."
+      "note": "Hàng nhập khẩu đã kiểm đủ CO-CQ và hóa đơn VAT.",
+      "batchName": "Lô Smart TV Samsung 65 inch & Giá treo chịu lực",
+      "originScope": "IMPORTED",
+      "requiresInstallation": true,
+      "quantitySummary": "77 bộ TV & giá treo",
+      "itemListFile": {
+        "fileName": "Bang-ke-Lo-TV-Samsung-YB04.xlsx",
+        "sizeBytes": 48200,
+        "uploadedAt": "2026-11-05T09:00:00+07:00",
+        "uploadedBy": "user-2"
+      }
     },
     {
       "id": "proc-yb-02",
@@ -6398,7 +6426,17 @@
         }
       ],
       "status": "received",
-      "note": "Hàng SX tại VN nhóm Không LĐ, đủ giấy chứng nhận xuất xưởng."
+      "note": "Hàng SX tại VN nhóm Không LĐ, đủ giấy chứng nhận xuất xưởng.",
+      "batchName": "Lô Chăn màn & Thảm nỉ bán trú (Không LĐ)",
+      "originScope": "DOMESTIC_VN",
+      "requiresInstallation": false,
+      "quantitySummary": "379 bộ chăn màn & thảm nỉ",
+      "itemListFile": {
+        "fileName": "Bang-ke-Chan-Man-Tham-Ni.xlsx",
+        "sizeBytes": 36400,
+        "uploadedAt": "2026-11-08T10:00:00+07:00",
+        "uploadedBy": "user-3"
+      }
     },
     {
       "id": "proc-yb-03",
@@ -6438,7 +6476,12 @@
         }
       ],
       "status": "in_transit",
-      "note": "NCC báo chậm 4 ngày do đợt cao điểm cuối năm, đang đốc thúc giao gấp."
+      "note": "NCC báo chậm 4 ngày do đợt cao điểm cuối năm, đang đốc thúc giao gấp.",
+      "batchName": "Lô Thiết bị Bếp Inox công nghiệp (Tủ cơm, Bàn sơ chế)",
+      "originScope": "DOMESTIC_VN",
+      "requiresInstallation": true,
+      "quantitySummary": "60 thiết bị bếp inox",
+      "itemListFile": null
     },
     {
       "id": "proc-bv-01",
@@ -6488,7 +6531,12 @@
         }
       ],
       "status": "received",
-      "note": "Đã nhập kho đầy đủ chứng từ."
+      "note": "Đã nhập kho đầy đủ chứng từ.",
+      "batchName": "Lô Smart TV & Bảng tương tác phòng bộ môn Ba Vì",
+      "originScope": "IMPORTED",
+      "requiresInstallation": true,
+      "quantitySummary": "6 bộ TV & màn hình tương tác",
+      "itemListFile": null
     }
   ],
   "deliveries": [
@@ -6555,7 +6603,12 @@
           "uploadedBy": "user-1"
         }
       ],
-      "status": "delivered"
+      "status": "delivered",
+      "batchName": "Lô Chăn màn & Thảm nỉ bán trú (Không LĐ)",
+      "requiresInstallation": false,
+      "siteReceivedPercent": 50,
+      "offsiteStoredPercent": 50,
+      "offsiteWarehouseNote": "Điểm trường Vân Hòa chỉ chứa được 50%, 50% còn lại gửi tạm kho Ba Vì"
     },
     {
       "id": "del-yb-02",
@@ -6607,7 +6660,12 @@
           "uploadedBy": "user-4"
         }
       ],
-      "status": "delivered"
+      "status": "delivered",
+      "batchName": "Lô Smart TV Samsung 65 inch & Giá treo chịu lực",
+      "requiresInstallation": true,
+      "siteReceivedPercent": 100,
+      "offsiteStoredPercent": 0,
+      "offsiteWarehouseNote": ""
     },
     {
       "id": "del-bv-01",
@@ -6659,7 +6717,12 @@
           "uploadedBy": "user-5"
         }
       ],
-      "status": "delivered"
+      "status": "delivered",
+      "batchName": "Lô Smart TV & Bảng tương tác phòng bộ môn Ba Vì",
+      "requiresInstallation": true,
+      "siteReceivedPercent": 100,
+      "offsiteStoredPercent": 0,
+      "offsiteWarehouseNote": ""
     }
   ],
   "constructions": [
@@ -6719,7 +6782,10 @@
         }
       ],
       "totalConstructionCost": 83700000,
-      "note": "Đã lắp đặt, chạy thử đủ 37 Smart TV 65 inch và nghiệm thu kỹ thuật."
+      "note": "Đã lắp đặt, chạy thử đủ 37 Smart TV 65 inch và nghiệm thu kỹ thuật.",
+      "deliveryBatchId": "del-yb-02",
+      "procurementBatchId": "proc-yb-01",
+      "workTitle": "Lắp đặt Smart TV 65 inch tại MN Yên Bài (Đợt 1)"
     },
     {
       "id": "con-yb-02",
@@ -6752,7 +6818,10 @@
         }
       ],
       "totalConstructionCost": 49500000,
-      "note": "Đã treo xong 24/40 tivi, dự kiến bàn giao trước 19/12."
+      "note": "Đã treo xong 24/40 tivi, dự kiến bàn giao trước 19/12.",
+      "deliveryBatchId": "del-yb-02",
+      "procurementBatchId": "proc-yb-01",
+      "workTitle": "Lắp đặt Smart TV 65 inch tại TH Vân Hòa - Điểm B (Đợt 2)"
     },
     {
       "id": "con-bv-01",
@@ -6794,7 +6863,10 @@
         }
       ],
       "totalConstructionCost": 14000000,
-      "note": "Đã báo Leader làm việc với BGH Trường THCS Ba Vì."
+      "note": "Đã báo Leader làm việc với BGH Trường THCS Ba Vì.",
+      "deliveryBatchId": "del-bv-01",
+      "procurementBatchId": "proc-bv-01",
+      "workTitle": "Lắp đặt TV & Bảng tương tác phòng bộ môn THCS Ba Vì"
     }
   ],
   "acceptances": [

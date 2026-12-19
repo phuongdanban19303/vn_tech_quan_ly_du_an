@@ -1,0 +1,861 @@
+package com.yb04.backend.module.tasks;
+
+import com.yb04.backend.common.DomainException;
+import com.yb04.backend.common.ErrorCode;
+import com.yb04.backend.common.ValidationUtils;
+import com.yb04.backend.entity.BidPackageEntity;
+import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.entity.ProjectTaskEntity;
+import com.yb04.backend.entity.UserEntity;
+import com.yb04.backend.module.auth.AuthService;
+import com.yb04.backend.module.projects.ProjectsService;
+import com.yb04.backend.module.users.UsersService;
+import com.yb04.backend.repository.BidPackageRepository;
+import com.yb04.backend.repository.ProjectRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ProjectTasksService {
+    public static final String PHASE_PRE_PROJECT = "PRE_PROJECT";
+    public static final String PHASE_EXECUTION = "EXECUTION";
+
+    public static final Set<String> VALID_PHASES = Set.of(PHASE_PRE_PROJECT, PHASE_EXECUTION);
+    public static final Set<String> VALID_STEPS = Set.of(
+            "DT_B1", "DT_B2", "DT_B3", "DT_B4",
+            "B1", "B2", "B3", "B4", "B5", "CHUNG"
+    );
+    public static final Set<String> VALID_STATUSES = Set.of("pending", "in_progress", "completed");
+
+    private record TemplateDef(String phase, String stepCode, int sortOrder, String title, String description) {}
+
+    private static final List<TemplateDef> DEFAULT_BIDDING_TEMPLATE = List.of(
+            new TemplateDef(PHASE_PRE_PROJECT, "DT_B1", 1, "Thu thập bảng kê hàng hóa & gửi báo giá Chủ đầu tư",
+                    "Kiểm tra khối lượng thiết bị theo yêu cầu, liên hệ NCC lấy giá đầu vào và gửi báo giá."),
+            new TemplateDef(PHASE_PRE_PROJECT, "DT_B2", 2, "Lập bảng dự toán chi tiết & kiểm soát giá vốn",
+                    "Hoàn thiện File dự toán gốc, tính chi phí triển khai và rà soát biên lợi nhuận."),
+            new TemplateDef(PHASE_PRE_PROJECT, "DT_B3", 3, "Chuẩn bị 6 bộ hồ sơ dự thầu & nộp thầu đúng hạn",
+                    "Hoàn thiện hồ sơ pháp lý, phân bổ chi phí, bảo lãnh, năng lực, kỹ thuật, cam kết và nộp thầu."),
+            new TemplateDef(PHASE_PRE_PROJECT, "DT_B4", 4, "Thương thảo ký kết Hợp đồng & chuyển giao Dự án",
+                    "Đàm phán điều khoản, trình ký hợp đồng và bàn giao sang giai đoạn Triển khai.")
+    );
+
+    private static final List<TemplateDef> DEFAULT_EXECUTION_TEMPLATE = List.of(
+            new TemplateDef(PHASE_EXECUTION, "B1", 1, "Rà soát danh mục & định mức hàng hóa hợp đồng",
+                    "Kiểm tra mã hàng, số lượng theo hợp đồng và chuẩn bị định mức đối soát."),
+            new TemplateDef(PHASE_EXECUTION, "B1", 2, "Lập Đơn nhập mua & đặt hàng Nhà cung cấp",
+                    "Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao và địa điểm nhận hàng (TH1/TH2/TH3)."),
+            new TemplateDef(PHASE_EXECUTION, "B1", 3, "Thu thập Hóa đơn đầu vào & CO-CQ / GTCNXX",
+                    "Kiểm tra và tải lên đầy đủ chứng từ đầu vào khi hàng về."),
+            new TemplateDef(PHASE_EXECUTION, "B2", 4, "Điều phối lịch giao nhận đến điểm trường / kho",
+                    "Liên hệ đầu mối nhận hàng tại trường hoặc kho tạm để chốt lịch bàn giao."),
+            new TemplateDef(PHASE_EXECUTION, "B2", 5, "Cập nhật chi phí vận chuyển & Biên bản giao nhận",
+                    "Ghi nhận chi phí phát sinh (nếu có) và tải biên bản giao nhận có xác nhận."),
+            new TemplateDef(PHASE_EXECUTION, "B3", 6, "Kiểm tra phân loại hàng Có lắp đặt / Không lắp đặt",
+                    "Đối chiếu các đơn/lô hàng đã giao xong để chuyển luồng thi công hoặc sang nghiệm thu."),
+            new TemplateDef(PHASE_EXECUTION, "B4", 7, "Phân công đội thợ / nhân công thi công lắp đặt",
+                    "Giao thợ lắp đặt tại các điểm trường, theo dõi tiến độ & ngày thợ cam kết."),
+            new TemplateDef(PHASE_EXECUTION, "B4", 8, "Nghiệm thu lắp đặt & chốt chi phí thi công",
+                    "Xác nhận hoàn thành tại điểm, cập nhật chi phí nhân công / phụ cấp & cam kết thanh toán."),
+            new TemplateDef(PHASE_EXECUTION, "B5", 9, "Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng",
+                    "Thu thập đủ hồ sơ ký kết từ các điểm trường và trình Leader duyệt đóng dự án.")
+    );
+
+    private final ProjectTaskRepository taskRepository;
+    private final ProjectsService projectsService;
+    private final ProjectRepository projectRepository;
+    private final BidPackageRepository bidPackageRepository;
+    private final UsersService usersService;
+    private final AuthService authService;
+
+    public ProjectTasksService(
+            ProjectTaskRepository taskRepository,
+            ProjectsService projectsService,
+            ProjectRepository projectRepository,
+            BidPackageRepository bidPackageRepository,
+            UsersService usersService,
+            AuthService authService
+    ) {
+        this.taskRepository = taskRepository;
+        this.projectsService = projectsService;
+        this.projectRepository = projectRepository;
+        this.bidPackageRepository = bidPackageRepository;
+        this.usersService = usersService;
+        this.authService = authService;
+    }
+
+    public static List<ProjectTaskEntity> buildDefaultTasks(String projectId, String createdBy) {
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        List<ProjectTaskEntity> list = new ArrayList<>();
+        for (TemplateDef def : DEFAULT_EXECUTION_TEMPLATE) {
+            list.add(instantiateTemplateTask(def, projectId, null, def.sortOrder(), createdBy, now, "ptask-" + projectId));
+        }
+        return list;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<ProjectTaskEntity> buildInitialBidTasks(
+            String bidPackageId,
+            String createdBy,
+            Object rawInitialTasks,
+            boolean autoApplyTemplate,
+            Function<String, String> assigneeResolver
+    ) {
+        if (rawInitialTasks == null) {
+            return autoApplyTemplate ? buildDefaultBidTasks(bidPackageId, null, createdBy) : List.of();
+        }
+        if (!(rawInitialTasks instanceof List<?> rawList)) {
+            throw DomainException.badRequest(
+                    ErrorCode.INVALID_INPUT,
+                    "Danh sách công việc khởi tạo (initialTasks) phải là một mảng."
+            );
+        }
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        List<ProjectTaskEntity> result = new ArrayList<>();
+        int index = 0;
+        for (Object itemObj : rawList) {
+            index++;
+            if (!(itemObj instanceof Map<?, ?> itemMapRaw)) {
+                throw DomainException.badRequest(
+                        ErrorCode.INVALID_INPUT,
+                        "Mỗi đầu việc khởi tạo (#" + index + ") phải là đối tượng JSON hợp lệ."
+                );
+            }
+            Map<String, Object> item = (Map<String, Object>) itemMapRaw;
+            String title = ValidationUtils.requireNonEmpty(
+                    item.get("title") != null ? String.valueOf(item.get("title")) : null,
+                    "Tên đầu việc khởi tạo #" + index
+            );
+            String defaultStep = (item.get("phase") != null && PHASE_EXECUTION.equalsIgnoreCase(String.valueOf(item.get("phase"))))
+                    ? "B1"
+                    : "DT_B1";
+            String stepCode = normalizeStepCodeStatic(
+                    item.get("stepCode") != null ? String.valueOf(item.get("stepCode")) : defaultStep
+            );
+            String phase = resolvePhaseStatic(
+                    stepCode,
+                    item.get("phase") != null ? String.valueOf(item.get("phase")) : null
+            );
+            String status = normalizeStatusStatic(item.get("status") != null ? String.valueOf(item.get("status")) : null);
+            String rawAssignee = item.get("assigneeId") != null ? String.valueOf(item.get("assigneeId")) : null;
+            String assigneeId = (rawAssignee == null || rawAssignee.isBlank())
+                    ? null
+                    : (assigneeResolver != null ? assigneeResolver.apply(rawAssignee.trim()) : rawAssignee.trim());
+            String dueDate = ValidationUtils.optionalIsoOrDate(
+                    item.get("dueDate") != null ? String.valueOf(item.get("dueDate")) : null,
+                    "Hạn hoàn thành"
+            );
+            int sortOrder = item.get("sortOrder") instanceof Number num ? num.intValue() : index;
+
+            ProjectTaskEntity e = new ProjectTaskEntity();
+            e.setId(item.get("id") != null && !String.valueOf(item.get("id")).isBlank()
+                    ? String.valueOf(item.get("id")).trim()
+                    : "ptask-bid-" + bidPackageId + "-" + index + "-" + UUID.randomUUID().toString().substring(0, 4));
+            e.setProjectId(null);
+            e.setBidPackageId(bidPackageId);
+            e.setPhase(phase);
+            e.setStepCode(stepCode);
+            e.setSortOrder(sortOrder);
+            e.setTitle(title);
+            e.setDescription(ValidationUtils.optionalString(item.get("description") != null ? String.valueOf(item.get("description")) : null));
+            e.setAssigneeId(assigneeId);
+            e.setClaimedAt(assigneeId != null ? now : null);
+            e.setDueDate(dueDate);
+            e.setStatus(status);
+            e.setCompletedAt("completed".equals(status) ? now : null);
+            e.setCreatedBy(createdBy);
+            e.setCreatedAt(now);
+            result.add(e);
+        }
+        return result;
+    }
+
+    private static String normalizeStepCodeStatic(String raw) {
+        String val = (raw == null || raw.isBlank()) ? "CHUNG" : raw.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_STEPS.contains(val)) {
+            throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Bước \"" + val + "\" không hợp lệ.");
+        }
+        return val;
+    }
+
+    private static String resolvePhaseStatic(String stepCode, String rawPhase) {
+        if (rawPhase != null && !rawPhase.isBlank()) {
+            String normalized = rawPhase.trim().toUpperCase(Locale.ROOT);
+            if (!VALID_PHASES.contains(normalized)) {
+                throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Giai đoạn \"" + normalized + "\" không hợp lệ.");
+            }
+            return normalized;
+        }
+        return (stepCode != null && stepCode.toUpperCase(Locale.ROOT).startsWith("DT_"))
+                ? PHASE_PRE_PROJECT
+                : PHASE_EXECUTION;
+    }
+
+    private static String normalizeStatusStatic(String raw) {
+        String val = (raw == null || raw.isBlank()) ? "pending" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_STATUSES.contains(val)) {
+            throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Trạng thái đầu việc \"" + val + "\" không hợp lệ.");
+        }
+        return val;
+    }
+
+    public static List<ProjectTaskEntity> buildDefaultBidTasks(String bidPackageId, String projectId, String createdBy) {
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        List<ProjectTaskEntity> list = new ArrayList<>();
+        int order = 1;
+        for (TemplateDef def : DEFAULT_BIDDING_TEMPLATE) {
+            list.add(instantiateTemplateTask(def, projectId, bidPackageId, order, createdBy, now, "ptask-bid-" + bidPackageId));
+            order++;
+        }
+        for (TemplateDef def : DEFAULT_EXECUTION_TEMPLATE) {
+            list.add(instantiateTemplateTask(def, projectId, bidPackageId, order, createdBy, now, "ptask-bid-" + bidPackageId));
+            order++;
+        }
+        return list;
+    }
+
+    private static ProjectTaskEntity instantiateTemplateTask(
+            TemplateDef def,
+            String projectId,
+            String bidPackageId,
+            int sortOrder,
+            String createdBy,
+            String now,
+            String idPrefix
+    ) {
+        ProjectTaskEntity e = new ProjectTaskEntity();
+        e.setId(idPrefix + "-" + sortOrder + "-" + UUID.randomUUID().toString().substring(0, 4));
+        e.setProjectId(projectId);
+        e.setBidPackageId(bidPackageId);
+        e.setPhase(def.phase());
+        e.setStepCode(def.stepCode());
+        e.setSortOrder(sortOrder);
+        e.setTitle(def.title());
+        e.setDescription(def.description());
+        e.setAssigneeId(null);
+        e.setStatus("pending");
+        e.setCreatedBy(createdBy);
+        e.setCreatedAt(now);
+        return e;
+    }
+
+    public List<ProjectTaskEntity> list(String projectId) {
+        ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
+        return taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId());
+    }
+
+    public List<ProjectTaskEntity> listForBid(String bidPackageId) {
+        BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        authService.assertBidPackageAccess(pkg);
+        return taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId());
+    }
+
+    @Transactional
+    public List<ProjectTaskEntity> applyTemplate(String projectId, String rawMode) {
+        return applyTemplate(projectId, rawMode != null ? Map.of("mode", rawMode) : Map.of());
+    }
+
+    @Transactional
+    public List<ProjectTaskEntity> applyTemplate(String projectId, Map<String, Object> body) {
+        authService.assertLeader();
+        ProjectEntity project = projectsService.getOrThrow(projectId);
+        List<ProjectTaskEntity> existing = taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId());
+        boolean hasLinkedBid = project.getSourceBidPackageId() != null && !project.getSourceBidPackageId().isBlank();
+        applyTemplateInternal(
+                project.getId(),
+                hasLinkedBid ? project.getSourceBidPackageId() : null,
+                existing,
+                project.getLeaderId(),
+                hasLinkedBid,
+                body
+        );
+        return taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId());
+    }
+
+    @Transactional
+    public List<ProjectTaskEntity> applyTemplateForBid(String bidPackageId, String rawMode) {
+        return applyTemplateForBid(bidPackageId, rawMode != null ? Map.of("mode", rawMode) : Map.of());
+    }
+
+    @Transactional
+    public List<ProjectTaskEntity> applyTemplateForBid(String bidPackageId, Map<String, Object> body) {
+        authService.assertLeader();
+        BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        List<ProjectTaskEntity> existing = (pkg.getLinkedProjectId() != null && !pkg.getLinkedProjectId().isBlank())
+                ? taskRepository.findAllForProjectOrBid(pkg.getLinkedProjectId(), pkg.getId())
+                : taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId());
+        applyTemplateInternal(
+                pkg.getLinkedProjectId(),
+                pkg.getId(),
+                existing,
+                pkg.getCreatedBy(),
+                true,
+                body
+        );
+        return taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void applyTemplateInternal(
+            String projectId,
+            String bidPackageId,
+            List<ProjectTaskEntity> existing,
+            String defaultCreatedBy,
+            boolean includeBiddingPhase,
+            Map<String, Object> body
+    ) {
+        String rawMode = body != null && body.get("mode") != null ? asString(body.get("mode")) : "skip_if_exists";
+        String mode = rawMode != null ? rawMode.trim().toLowerCase(Locale.ROOT) : "skip_if_exists";
+        if (!List.of("skip_if_exists", "append", "fill_missing").contains(mode)) {
+            mode = "skip_if_exists";
+        }
+        UserEntity actor = authService.getCurrentActor();
+        String createdBy = actor != null ? actor.getId() : defaultCreatedBy;
+        boolean hasItems = body != null && body.containsKey("items") && body.get("items") != null;
+
+        if (!hasItems && "skip_if_exists".equals(mode) && !existing.isEmpty()) {
+            return;
+        }
+
+        Set<String> existingTitles = new java.util.HashSet<>();
+        for (ProjectTaskEntity t : existing) {
+            if (t.getTitle() != null) {
+                existingTitles.add(t.getTitle().trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        boolean skipDuplicates = !"append".equals(mode);
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        List<ProjectTaskEntity> toSave = new ArrayList<>();
+
+        if (hasItems) {
+            if (!(body.get("items") instanceof List<?> rawList) || rawList.isEmpty()) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Vui lòng chọn ít nhất 1 đầu việc từ khung mẫu.");
+            }
+            int orderOffset = existing.size();
+            int index = 0;
+            for (Object itemObj : rawList) {
+                index++;
+                if (!(itemObj instanceof Map<?, ?> itemMapRaw)) {
+                    throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Mục khung mẫu #" + index + " không hợp lệ.");
+                }
+                Map<String, Object> item = (Map<String, Object>) itemMapRaw;
+                String title = ValidationUtils.requireNonEmpty(asString(item.get("title")), "Tên đầu việc mẫu #" + index);
+                if (skipDuplicates && existingTitles.contains(title.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                orderOffset++;
+                String stepCode = normalizeStepCode(item.get("stepCode") != null ? asString(item.get("stepCode")) : "CHUNG");
+                String phase = resolvePhase(stepCode, asString(item.get("phase")));
+                String assigneeId = resolveOptionalAssignee(asString(item.get("assigneeId")));
+                String dueDate = ValidationUtils.optionalIsoOrDate(asString(item.get("dueDate")), "Hạn hoàn thành");
+
+                ProjectTaskEntity e = new ProjectTaskEntity();
+                e.setId("ptask-tpl-" + orderOffset + "-" + UUID.randomUUID().toString().substring(0, 6));
+                e.setProjectId(projectId);
+                e.setBidPackageId(bidPackageId);
+                e.setPhase(phase);
+                e.setStepCode(stepCode);
+                e.setSortOrder(item.get("sortOrder") instanceof Number num ? num.intValue() : orderOffset);
+                e.setTitle(title);
+                e.setDescription(ValidationUtils.optionalString(asString(item.get("description"))));
+                e.setAssigneeId(assigneeId);
+                e.setClaimedAt(assigneeId != null ? now : null);
+                e.setDueDate(dueDate);
+                e.setStatus("pending");
+                e.setCreatedBy(createdBy);
+                e.setCreatedAt(now);
+                toSave.add(e);
+                existingTitles.add(title.toLowerCase(Locale.ROOT));
+                if (assigneeId != null && projectId != null) {
+                    projectsService.ensureProjectMember(projectId, assigneeId);
+                }
+            }
+        } else {
+            List<TemplateDef> templates = new ArrayList<>();
+            if (includeBiddingPhase) {
+                templates.addAll(DEFAULT_BIDDING_TEMPLATE);
+            }
+            templates.addAll(DEFAULT_EXECUTION_TEMPLATE);
+            String idPrefix = bidPackageId != null ? ("ptask-bid-" + bidPackageId) : ("ptask-" + projectId);
+            int orderOffset = existing.size();
+            for (TemplateDef def : templates) {
+                if (skipDuplicates && existingTitles.contains(def.title().trim().toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                orderOffset++;
+                toSave.add(instantiateTemplateTask(def, projectId, bidPackageId, orderOffset, createdBy, now, idPrefix));
+                existingTitles.add(def.title().trim().toLowerCase(Locale.ROOT));
+            }
+        }
+
+        if (!toSave.isEmpty()) {
+            taskRepository.saveAll(toSave);
+        }
+    }
+
+    @Transactional
+    public ProjectTaskEntity create(String projectId, Map<String, Object> body) {
+        authService.assertLeader();
+        ProjectEntity project = projectsService.getOrThrow(projectId);
+        int existingSize = taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId()).size();
+        UserEntity actor = authService.getCurrentActor();
+        return createTaskEntity(
+                project.getId(),
+                project.getSourceBidPackageId(),
+                actor != null ? actor.getId() : project.getLeaderId(),
+                existingSize,
+                body,
+                false
+        );
+    }
+
+    @Transactional
+    public ProjectTaskEntity createForBid(String bidPackageId, Map<String, Object> body) {
+        authService.assertLeader();
+        BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        int existingSize = taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId()).size();
+        UserEntity actor = authService.getCurrentActor();
+        return createTaskEntity(
+                pkg.getLinkedProjectId(),
+                pkg.getId(),
+                actor != null ? actor.getId() : pkg.getCreatedBy(),
+                existingSize,
+                body,
+                true
+        );
+    }
+
+    @Transactional
+    public ProjectTaskEntity update(String projectId, String taskId, Map<String, Object> body) {
+        ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
+        ProjectTaskEntity current = getProjectTaskOrThrow(project, taskId);
+        return updateTaskEntity(current, project.getId(), body);
+    }
+
+    @Transactional
+    public ProjectTaskEntity updateForBid(String bidPackageId, String taskId, Map<String, Object> body) {
+        BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        authService.assertBidPackageAccess(pkg);
+        ProjectTaskEntity current = getBidTaskOrThrow(pkg.getId(), taskId);
+        return updateTaskEntity(current, pkg.getLinkedProjectId(), body);
+    }
+
+    @Transactional
+    public ProjectTaskEntity claim(String projectId, String taskId) {
+        ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
+        ProjectTaskEntity current = getProjectTaskOrThrow(project, taskId);
+        return claimTaskEntity(current, project.getId());
+    }
+
+    @Transactional
+    public ProjectTaskEntity claimForBid(String bidPackageId, String taskId) {
+        BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        authService.assertBidPackageAccess(pkg);
+        ProjectTaskEntity current = getBidTaskOrThrow(pkg.getId(), taskId);
+        return claimTaskEntity(current, pkg.getLinkedProjectId());
+    }
+
+    @Transactional
+    public Map<String, Object> delete(String projectId, String taskId) {
+        authService.assertLeader();
+        ProjectEntity project = projectsService.getOrThrow(projectId);
+        ProjectTaskEntity current = getProjectTaskOrThrow(project, taskId);
+        taskRepository.delete(current);
+        return Map.of("deletedTaskId", taskId, "projectId", project.getId());
+    }
+
+    @Transactional
+    public Map<String, Object> deleteForBid(String bidPackageId, String taskId) {
+        authService.assertLeader();
+        BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        ProjectTaskEntity current = getBidTaskOrThrow(pkg.getId(), taskId);
+        taskRepository.delete(current);
+        return Map.of("deletedTaskId", taskId, "bidPackageId", pkg.getId());
+    }
+
+    public Map<String, Object> getWorkspaceTasks(String rawPhase, String rawStatus, String rawScope) {
+        return getWorkspaceTasks(rawPhase, rawStatus, rawScope, null, null);
+    }
+
+    public Map<String, Object> getWorkspaceTasks(
+            String rawPhase,
+            String rawStatus,
+            String rawScope,
+            String rawBidPackageId,
+            String rawProjectId
+    ) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        List<ProjectEntity> accessibleProjects = authService.filterAccessibleProjects(null, projectRepository.findAll());
+        List<BidPackageEntity> accessibleBids = authService.filterAccessibleBidPackages(bidPackageRepository.findAll());
+
+        Map<String, ProjectEntity> projectMap = accessibleProjects.stream()
+                .collect(Collectors.toMap(ProjectEntity::getId, p -> p, (a, b) -> a));
+        Map<String, BidPackageEntity> bidMap = accessibleBids.stream()
+                .collect(Collectors.toMap(BidPackageEntity::getId, b -> b, (a, b) -> a));
+        Map<String, UserEntity> userMap = usersService.findAll().stream()
+                .collect(Collectors.toMap(UserEntity::getId, u -> u, (a, b) -> a));
+
+        String phaseFilter = rawPhase != null && !rawPhase.isBlank() ? rawPhase.trim().toUpperCase(Locale.ROOT) : "ALL";
+        String statusFilter = rawStatus != null && !rawStatus.isBlank() ? rawStatus.trim().toLowerCase(Locale.ROOT) : "all";
+        String scopeFilter = rawScope != null && !rawScope.isBlank() ? rawScope.trim().toLowerCase(Locale.ROOT) : "all";
+        String bidIdFilter = rawBidPackageId != null && !rawBidPackageId.isBlank() ? rawBidPackageId.trim() : null;
+        String projectIdFilter = rawProjectId != null && !rawProjectId.isBlank() ? rawProjectId.trim() : null;
+
+        BidPackageEntity targetBid = bidIdFilter != null ? bidMap.get(bidIdFilter) : null;
+        ProjectEntity targetProj = projectIdFilter != null ? projectMap.get(projectIdFilter) : null;
+
+        List<ProjectTaskEntity> visibleTasks = taskRepository.findAll().stream()
+                .filter(t -> (t.getProjectId() != null && projectMap.containsKey(t.getProjectId()))
+                        || (t.getBidPackageId() != null && bidMap.containsKey(t.getBidPackageId())))
+                .filter(t -> {
+                    if (bidIdFilter != null) {
+                        boolean byBid = bidIdFilter.equals(t.getBidPackageId());
+                        boolean byLinkedProj = targetBid != null && targetBid.getLinkedProjectId() != null
+                                && targetBid.getLinkedProjectId().equals(t.getProjectId());
+                        if (!byBid && !byLinkedProj) return false;
+                    }
+                    if (projectIdFilter != null) {
+                        boolean byProj = projectIdFilter.equals(t.getProjectId());
+                        boolean bySourceBid = targetProj != null && targetProj.getSourceBidPackageId() != null
+                                && targetProj.getSourceBidPackageId().equals(t.getBidPackageId());
+                        if (!byProj && !bySourceBid) return false;
+                    }
+                    return true;
+                })
+                .sorted(Comparator
+                        .comparingInt((ProjectTaskEntity t) -> PHASE_PRE_PROJECT.equals(t.getPhase()) ? 0 : 1)
+                        .thenComparingInt(ProjectTaskEntity::getSortOrder)
+                        .thenComparing(ProjectTaskEntity::getCreatedAt))
+                .toList();
+
+        int total = visibleTasks.size();
+        int pending = 0;
+        int inProgress = 0;
+        int completed = 0;
+        int unclaimed = 0;
+        int mine = 0;
+
+        List<Map<String, Object>> filteredDtos = new ArrayList<>();
+        for (ProjectTaskEntity task : visibleTasks) {
+            if ("pending".equals(task.getStatus())) pending++;
+            else if ("in_progress".equals(task.getStatus())) inProgress++;
+            else if ("completed".equals(task.getStatus())) completed++;
+            boolean isUnclaimed = task.getAssigneeId() == null || task.getAssigneeId().isBlank();
+            boolean isMine = actor.getId().equals(task.getAssigneeId());
+            if (isUnclaimed) unclaimed++;
+            if (isMine) mine++;
+
+            if (!"ALL".equalsIgnoreCase(phaseFilter) && !phaseFilter.equalsIgnoreCase(task.getPhase())) continue;
+            if (!"all".equalsIgnoreCase(statusFilter) && !statusFilter.equalsIgnoreCase(task.getStatus())) continue;
+            if ("mine".equals(scopeFilter) && !isMine) continue;
+            if ("unclaimed".equals(scopeFilter) && !isUnclaimed) continue;
+
+            filteredDtos.add(toWorkspaceTaskDto(task, projectMap, bidMap, userMap));
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("total", total);
+        summary.put("pending", pending);
+        summary.put("inProgress", inProgress);
+        summary.put("completed", completed);
+        summary.put("unclaimed", unclaimed);
+        summary.put("mine", mine);
+
+        List<Map<String, Object>> scopeBids = accessibleBids.stream().map(b -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", b.getId());
+            m.put("code", b.getCode());
+            m.put("displayName", b.getDisplayName());
+            m.put("overallStatus", b.getOverallStatus());
+            m.put("linkedProjectId", b.getLinkedProjectId());
+            return m;
+        }).toList();
+
+        List<Map<String, Object>> scopeProjects = accessibleProjects.stream().map(p -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", p.getId());
+            m.put("code", p.getCode());
+            m.put("name", p.getName());
+            m.put("status", p.getStatus());
+            m.put("sourceBidPackageId", p.getSourceBidPackageId());
+            return m;
+        }).toList();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("tasks", filteredDtos);
+        result.put("summary", summary);
+        result.put("scopes", Map.of("bidPackages", scopeBids, "projects", scopeProjects));
+        return result;
+    }
+
+    private ProjectTaskEntity createTaskEntity(
+            String projectId,
+            String bidPackageId,
+            String createdBy,
+            int existingCount,
+            Map<String, Object> body,
+            boolean defaultBiddingPhase
+    ) {
+        if (body == null) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu đầu việc không hợp lệ.");
+        }
+        String title = ValidationUtils.requireNonEmpty(asString(body.get("title")), "Tên đầu việc");
+        String defaultStep = defaultBiddingPhase ? "DT_B1" : "CHUNG";
+        String stepCode = normalizeStepCode(body.get("stepCode") != null ? asString(body.get("stepCode")) : defaultStep);
+        String phase = resolvePhase(stepCode, asString(body.get("phase")));
+        String status = normalizeStatus(asString(body.get("status")));
+        String assigneeId = resolveOptionalAssignee(asString(body.get("assigneeId")));
+        String dueDate = ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành");
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+
+        ProjectTaskEntity entity = new ProjectTaskEntity();
+        entity.setId(body.get("id") != null && !asString(body.get("id")).isBlank()
+                ? asString(body.get("id")).trim()
+                : "ptask-" + UUID.randomUUID().toString().substring(0, 8));
+        entity.setProjectId(projectId);
+        entity.setBidPackageId(bidPackageId);
+        entity.setPhase(phase);
+        entity.setStepCode(stepCode);
+        int nextOrder = body.get("sortOrder") instanceof Number num ? num.intValue() : existingCount + 1;
+        entity.setSortOrder(nextOrder);
+        entity.setTitle(title);
+        entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
+        entity.setAssigneeId(assigneeId);
+        entity.setClaimedAt(assigneeId != null ? now : null);
+        entity.setDueDate(dueDate);
+        entity.setStatus(status);
+        entity.setCompletedAt("completed".equals(status) ? now : null);
+        entity.setResultNote(ValidationUtils.optionalString(asString(body.get("resultNote"))));
+        if (body.get("attachments") instanceof List<?> rawList) {
+            entity.setAttachments(castMapList(rawList));
+        }
+        entity.setCreatedBy(createdBy);
+        entity.setCreatedAt(now);
+
+        ProjectTaskEntity saved = taskRepository.save(entity);
+        if (assigneeId != null && projectId != null) {
+            projectsService.ensureProjectMember(projectId, assigneeId);
+        }
+        return saved;
+    }
+
+    private ProjectTaskEntity updateTaskEntity(ProjectTaskEntity current, String linkedProjectId, Map<String, Object> body) {
+        if (body == null) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu cập nhật đầu việc không hợp lệ.");
+        }
+        authService.assertTaskOwnerOrLeader(current.getAssigneeId());
+
+        UserEntity actor = authService.getCurrentActor();
+        boolean isLeader = actor == null || authService.isLeader(actor);
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+
+        if (isLeader) {
+            if (body.containsKey("stepCode")) {
+                String nextStep = normalizeStepCode(asString(body.get("stepCode")));
+                current.setStepCode(nextStep);
+                if (!body.containsKey("phase")) {
+                    current.setPhase(resolvePhase(nextStep, null));
+                }
+            }
+            if (body.containsKey("phase")) {
+                current.setPhase(resolvePhase(current.getStepCode(), asString(body.get("phase"))));
+            }
+            if (body.containsKey("sortOrder") && body.get("sortOrder") instanceof Number num) {
+                current.setSortOrder(num.intValue());
+            }
+            if (body.containsKey("title")) {
+                current.setTitle(ValidationUtils.requireNonEmpty(asString(body.get("title")), "Tên đầu việc"));
+            }
+            if (body.containsKey("description")) {
+                current.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
+            }
+            if (body.containsKey("dueDate")) {
+                current.setDueDate(ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành"));
+            }
+            if (body.containsKey("assigneeId")) {
+                String nextAssignee = resolveOptionalAssignee(asString(body.get("assigneeId")));
+                if (nextAssignee == null) {
+                    current.setAssigneeId(null);
+                    current.setClaimedAt(null);
+                } else {
+                    if (!nextAssignee.equals(current.getAssigneeId())) {
+                        current.setClaimedAt(now);
+                    }
+                    current.setAssigneeId(nextAssignee);
+                    if (linkedProjectId != null) {
+                        projectsService.ensureProjectMember(linkedProjectId, nextAssignee);
+                    }
+                }
+            }
+        }
+
+        if (body.containsKey("status")) {
+            String nextStatus = normalizeStatus(asString(body.get("status")));
+            current.setStatus(nextStatus);
+            current.setCompletedAt("completed".equals(nextStatus)
+                    ? (current.getCompletedAt() != null ? current.getCompletedAt() : now)
+                    : null);
+        }
+        if (body.containsKey("resultNote")) {
+            current.setResultNote(ValidationUtils.optionalString(asString(body.get("resultNote"))));
+        }
+        if (body.containsKey("attachments") && body.get("attachments") instanceof List<?> rawList) {
+            current.setAttachments(castMapList(rawList));
+        }
+        return taskRepository.save(current);
+    }
+
+    private ProjectTaskEntity claimTaskEntity(ProjectTaskEntity current, String linkedProjectId) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        if (current.getAssigneeId() != null && !current.getAssigneeId().isBlank()) {
+            throw DomainException.conflict(
+                    ErrorCode.TASK_ALREADY_CLAIMED,
+                    "Đầu việc này đã có nhân sự khác nhận trước đó."
+            );
+        }
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        current.setAssigneeId(actor.getId());
+        current.setClaimedAt(now);
+        if (!"completed".equals(current.getStatus())) {
+            current.setStatus("in_progress");
+        }
+        ProjectTaskEntity saved = taskRepository.save(current);
+        if (linkedProjectId != null) {
+            projectsService.ensureProjectMember(linkedProjectId, actor.getId());
+        }
+        return saved;
+    }
+
+    private Map<String, Object> toWorkspaceTaskDto(
+            ProjectTaskEntity task,
+            Map<String, ProjectEntity> projectMap,
+            Map<String, BidPackageEntity> bidMap,
+            Map<String, UserEntity> userMap
+    ) {
+        ProjectEntity project = task.getProjectId() != null ? projectMap.get(task.getProjectId()) : null;
+        BidPackageEntity bid = task.getBidPackageId() != null ? bidMap.get(task.getBidPackageId()) : null;
+        UserEntity assignee = task.getAssigneeId() != null ? userMap.get(task.getAssigneeId()) : null;
+
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("id", task.getId());
+        dto.put("projectId", task.getProjectId());
+        dto.put("projectCode", project != null ? project.getCode() : null);
+        dto.put("projectName", project != null ? project.getName() : null);
+        dto.put("bidPackageId", task.getBidPackageId());
+        dto.put("bidCode", bid != null ? bid.getCode() : null);
+        dto.put("bidDisplayName", bid != null ? bid.getDisplayName() : null);
+        dto.put("phase", task.getPhase());
+        dto.put("stepCode", task.getStepCode());
+        dto.put("sortOrder", task.getSortOrder());
+        dto.put("title", task.getTitle());
+        dto.put("description", task.getDescription());
+        dto.put("assigneeId", task.getAssigneeId());
+        dto.put("assigneeName", assignee != null ? assignee.getFullName() : null);
+        dto.put("claimedAt", task.getClaimedAt());
+        dto.put("dueDate", task.getDueDate());
+        dto.put("completedAt", task.getCompletedAt());
+        dto.put("status", task.getStatus());
+        dto.put("resultNote", task.getResultNote());
+        dto.put("attachments", task.getAttachments());
+        dto.put("createdBy", task.getCreatedBy());
+        dto.put("createdAt", task.getCreatedAt());
+        return dto;
+    }
+
+    private BidPackageEntity getBidOrThrow(String bidPackageId) {
+        String id = ValidationUtils.requireNonEmpty(bidPackageId, "Mã gói thầu");
+        return bidPackageRepository.findById(id)
+                .orElseThrow(() -> DomainException.notFound(
+                        ErrorCode.ENTITY_NOT_FOUND,
+                        "Không tìm thấy gói thầu \"" + id + "\"."
+                ));
+    }
+
+    private ProjectTaskEntity getProjectTaskOrThrow(ProjectEntity project, String taskId) {
+        String cleanId = ValidationUtils.requireNonEmpty(taskId, "Mã đầu việc");
+        return taskRepository.findByProjectIdAndId(project.getId(), cleanId)
+                .or(() -> project.getSourceBidPackageId() != null
+                        ? taskRepository.findByBidPackageIdAndId(project.getSourceBidPackageId(), cleanId)
+                        : java.util.Optional.empty())
+                .orElseThrow(() -> DomainException.notFound(
+                        ErrorCode.ENTITY_NOT_FOUND,
+                        "Không tìm thấy đầu việc \"" + cleanId + "\"."
+                ));
+    }
+
+    private ProjectTaskEntity getBidTaskOrThrow(String bidPackageId, String taskId) {
+        String cleanId = ValidationUtils.requireNonEmpty(taskId, "Mã đầu việc");
+        return taskRepository.findByBidPackageIdAndId(bidPackageId, cleanId)
+                .orElseThrow(() -> DomainException.notFound(
+                        ErrorCode.ENTITY_NOT_FOUND,
+                        "Không tìm thấy đầu việc \"" + cleanId + "\"."
+                ));
+    }
+
+    private String normalizeStepCode(String raw) {
+        String val = (raw == null || raw.isBlank()) ? "CHUNG" : raw.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_STEPS.contains(val)) {
+            throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Bước \"" + val + "\" không hợp lệ.");
+        }
+        return val;
+    }
+
+    private String resolvePhase(String stepCode, String rawPhase) {
+        if (rawPhase != null && !rawPhase.isBlank()) {
+            String normalized = rawPhase.trim().toUpperCase(Locale.ROOT);
+            if (!VALID_PHASES.contains(normalized)) {
+                throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Giai đoạn \"" + normalized + "\" không hợp lệ.");
+            }
+            return normalized;
+        }
+        return (stepCode != null && stepCode.toUpperCase(Locale.ROOT).startsWith("DT_"))
+                ? PHASE_PRE_PROJECT
+                : PHASE_EXECUTION;
+    }
+
+    private String normalizeStatus(String raw) {
+        String val = (raw == null || raw.isBlank()) ? "pending" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_STATUSES.contains(val)) {
+            throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Trạng thái đầu việc \"" + val + "\" không hợp lệ.");
+        }
+        return val;
+    }
+
+    private String resolveOptionalAssignee(String rawId) {
+        if (rawId == null || rawId.isBlank()) {
+            return null;
+        }
+        return usersService.assertActiveUser(rawId.trim(), "Người phụ trách").getId();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> castMapList(List<?> rawList) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object item : rawList) {
+            if (item instanceof Map<?, ?> map) {
+                result.add((Map<String, Object>) map);
+            }
+        }
+        return result;
+    }
+
+    private String asString(Object val) {
+        return val == null ? null : String.valueOf(val);
+    }
+}

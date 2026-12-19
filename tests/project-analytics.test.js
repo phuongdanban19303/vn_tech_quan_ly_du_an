@@ -183,25 +183,29 @@ function buildFixtureState() {
   };
 }
 
-test('T6: buildProjectOverviewReport tổng hợp chuẩn 4 biểu đồ, tách biệt 2 giai đoạn, tính drill-down, chi phí ngoài, phễu & cảnh báo', () => {
+test('T6: buildProjectOverviewReport tổng hợp chuẩn biểu đồ 2 giai đoạn (Đấu thầu + Triển khai), drill-down, chi phí ngoài, phễu & cảnh báo', () => {
   const report = buildProjectOverviewReport(buildFixtureState(), 'proj-1', { now: NOW });
 
-  // 1. Workload Pie: chỉ chứa nhân sự có taskCount > 0 (u4 có 0 việc bị loại), tổng sharePercent ~ 100
+  // 1. Workload Pie: bao gồm nhân sự từ cả Giai đoạn 1 (Đấu thầu: u1) và Giai đoạn 2 (Triển khai: u3) theo SPEC-015
+  assert.equal(report.workloadPie.some((s) => s.userId === 'u1'), true);
+  assert.equal(report.workloadPie.some((s) => s.userId === 'u3'), true);
   assert.equal(report.workloadPie.some((s) => s.userId === 'u4'), false);
   const totalShare = report.workloadPie.reduce((sum, s) => sum + s.sharePercent, 0);
   assert.ok(totalShare >= 99.5 && totalShare <= 100.5);
-  const u1Slice = report.workloadPie.find((s) => s.userId === 'u1');
-  assert.ok(u1Slice && u1Slice.overloaded === true); // u1 có 5/11 việc (> 40%)
 
-  // 2. Personnel Progress + Drill-down tasks
+  // 2. Personnel Progress + Drill-down tasks: bao gồm cả PRE_PROJECT (d2) lẫn EXECUTION (con-1, con-2)
   const u3Prog = report.personnelProgress.find((p) => p.userId === 'u3');
   assert.ok(u3Prog);
-  assert.equal(u3Prog.totalTasks, 3); // 1 B3 doc + 2 B4 constructions
-  assert.equal(u3Prog.completedTasks, 2);
+  assert.equal(u3Prog.totalTasks, 3); // 1 B3 bid doc (d2) + 2 B4 constructions
+  assert.equal(u3Prog.completedTasks, 2); // d2 approved + con-1 completed
   assert.equal(u3Prog.overdueCount, 1); // con-2 promised 12-15 < 12-16
   assert.equal(u3Prog.tasks.length, 3);
   assert.equal(u3Prog.tasks.some((t) => t.phase === 'PRE_PROJECT'), true);
   assert.equal(u3Prog.tasks.some((t) => t.phase === 'EXECUTION'), true);
+  const u1Prog = report.personnelProgress.find((p) => p.userId === 'u1');
+  assert.ok(u1Prog);
+  assert.equal(u1Prog.tasks.some((t) => t.phase === 'PRE_PROJECT'), true);
+  assert.equal(u1Prog.tasks.some((t) => t.phase === 'EXECUTION'), true);
 
   // 3. Two-Phase Progress tách riêng Pre-Project (SPEC-002) vs Execution (SPEC-003)
   assert.equal(report.twoPhaseProgress.preProject.hasLinkedBid, true);
@@ -267,4 +271,65 @@ test('T6: buildPortfolioReport tổng hợp toàn công ty, bảng Project Healt
   assert.equal(portfolio.externalCosts.byProject[0].projectId, 'proj-1');
   assert.equal(portfolio.twoPhaseProgress.preProject.hasLinkedBid, true);
   assert.ok(portfolio.twoPhaseProgress.preProject.pending > 0); // bid-2 chưa xong B3/B4
+});
+
+test('SPEC-005 F5: goodsFunnel chế độ BATCH đếm chuẩn số Lô hàng (Không LĐ xong ngay vs Có LĐ chờ lắp / thi công / lỗi) và cảnh báo kho tạm %', () => {
+  const batchOnlyState = {
+    users: [{ id: 'u1', fullName: 'Minh', active: true }],
+    projects: [{ id: 'p-batch', code: 'YB05', name: 'Dự án theo Lô', leaderId: 'u1', totalBudget: 1000000000, externalCostBudget: 50000000, status: 'active' }],
+    bidPackages: [],
+    allocations: [],
+    procurements: [
+      { id: 'pb-1', projectId: 'p-batch', code: 'NM-01', batchName: 'Lô Chăn màn', originScope: 'DOMESTIC_VN', requiresInstallation: false, assigneeId: 'u1', status: 'received' },
+      { id: 'pb-2', projectId: 'p-batch', code: 'NM-02', batchName: 'Lô TV 65 inch', originScope: 'IMPORTED', requiresInstallation: true, assigneeId: 'u1', status: 'received' },
+      { id: 'pb-3', projectId: 'p-batch', code: 'NM-03', batchName: 'Lô Điều hòa', originScope: 'IMPORTED', requiresInstallation: true, assigneeId: 'u1', status: 'ordered' }
+    ],
+    deliveries: [
+      { id: 'db-1', projectId: 'p-batch', code: 'GN-01', procurementBatchId: 'pb-1', batchName: 'Lô Chăn màn', requiresInstallation: false, siteReceivedPercent: 50, offsiteStoredPercent: 50, offsiteWarehouseNote: 'Kho Ba Vì', assigneeId: 'u1', shippingCost: 2000000, extraCosts: [], handoverReceiptFiles: [{ id: 'f1' }], status: 'delivered' },
+      { id: 'db-2', projectId: 'p-batch', code: 'GN-02', procurementBatchId: 'pb-2', batchName: 'Lô TV 65 inch', requiresInstallation: true, siteReceivedPercent: 100, offsiteStoredPercent: 0, assigneeId: 'u1', shippingCost: 1000000, extraCosts: [], handoverReceiptFiles: [{ id: 'f2' }], status: 'delivered' }
+    ],
+    constructions: [
+      { id: 'cb-1', projectId: 'p-batch', code: 'TC-01', deliveryBatchId: 'db-2', procurementBatchId: 'pb-2', workTitle: 'Lắp đặt Lô TV 65 inch', assigneeId: 'u1', constructionStatus: 'da_xong', handoverConfirmed: true, laborCost: 5000000, allowanceExtraCosts: [] }
+    ],
+    acceptances: []
+  };
+
+  const report = buildProjectOverviewReport(batchOnlyState, 'p-batch', { now: NOW });
+  assert.equal(report.goodsFunnel.unitMode, 'BATCH');
+  assert.equal(report.goodsFunnel.totalBatches, 3);
+  assert.equal(report.goodsFunnel.purchasedBatches, 2);
+  assert.equal(report.goodsFunnel.deliveredBatches, 2);
+  assert.equal(report.goodsFunnel.offsiteStoredBatches, 1);
+  assert.equal(report.goodsFunnel.nonInstallTotalBatches, 1);
+  assert.equal(report.goodsFunnel.nonInstallDoneBatches, 1);
+  assert.equal(report.goodsFunnel.installTotalBatches, 2);
+  assert.equal(report.goodsFunnel.installDoneBatches, 1);
+  assert.ok(report.riskAlerts.some((a) => a.id === 'risk-b2-offsite-db-1'));
+});
+
+test('SPEC-006 F4: buildProjectOverviewReport trả về exceptionItems chỉ gồm mặt hàng gửi kho tạm, chưa giao đủ hoặc lỗi lắp đặt', () => {
+  const base = buildFixtureState();
+  base.products = [
+    { id: 'p1', sku: 'CM-01', name: 'Chăn màn học sinh', unit: 'Bộ' },
+    { id: 'p2', sku: 'TV-65', name: 'Smart TV 65 inch', unit: 'Chiếc' },
+    { id: 'p3', sku: 'AC-18', name: 'Điều hòa 18000BTU', unit: 'Bộ' }
+  ];
+  // Thêm 1 mặt hàng đã giao đủ và không có bất thường -> phải bị lọc ra khỏi exceptionItems
+  base.allocations.push({
+    id: 'al-ok',
+    projectId: 'proj-1',
+    productId: 'p2',
+    totalQty: 5,
+    receivedQty: 5,
+    installedQty: 5,
+    requiresInstallation: true,
+    fulfillmentStatus: 'completed'
+  });
+
+  const report = buildProjectOverviewReport(base, 'proj-1', { now: NOW });
+  assert.ok(Array.isArray(report.exceptionItems));
+  // al-ac (installation_failed) + al-cm (offsiteStoredQty = 50) nằm trong exceptionItems; al-ok KHÔNG nằm trong exceptionItems
+  assert.equal(report.exceptionItems.some((item) => item.allocationId === 'al-ac' && item.issueType === 'INSTALL_FAILED'), true);
+  assert.equal(report.exceptionItems.some((item) => item.allocationId === 'al-cm' && item.issueType === 'OFFSITE_WAREHOUSE' && item.offsiteStoredQty === 50), true);
+  assert.equal(report.exceptionItems.some((item) => item.allocationId === 'al-ok'), false);
 });

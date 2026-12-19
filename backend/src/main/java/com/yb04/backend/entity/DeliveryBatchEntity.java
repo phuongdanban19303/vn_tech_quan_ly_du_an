@@ -3,7 +3,9 @@ package com.yb04.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +13,16 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "delivery_batches")
+@Table(
+        name = "delivery_batches",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_delivery_batches_project_code", columnNames = {"project_id", "code"})
+        },
+        indexes = {
+                @Index(name = "idx_delivery_batches_project_status", columnList = "project_id, status"),
+                @Index(name = "idx_delivery_batches_procurement_id", columnList = "procurement_batch_id")
+        }
+)
 public class DeliveryBatchEntity {
     @Id
     @Column(length = 64)
@@ -25,6 +36,21 @@ public class DeliveryBatchEntity {
 
     @Column(name = "procurement_batch_id", length = 64)
     private String procurementBatchId;
+
+    @Column(name = "batch_name", length = 255)
+    private String batchName = "";
+
+    @Column(name = "requires_installation", nullable = false)
+    private Boolean requiresInstallation = true;
+
+    @Column(name = "site_received_percent", nullable = false)
+    private Integer siteReceivedPercent = 100;
+
+    @Column(name = "offsite_stored_percent", nullable = false)
+    private Integer offsiteStoredPercent = 0;
+
+    @Column(name = "offsite_warehouse_note", columnDefinition = "TEXT")
+    private String offsiteWarehouseNote = "";
 
     @Column(name = "assignee_id", nullable = false, length = 64)
     private String assigneeId;
@@ -79,6 +105,16 @@ public class DeliveryBatchEntity {
     public void setCode(String code) { this.code = code; }
     public String getProcurementBatchId() { return procurementBatchId; }
     public void setProcurementBatchId(String procurementBatchId) { this.procurementBatchId = procurementBatchId; }
+    public String getBatchName() { return batchName; }
+    public void setBatchName(String batchName) { this.batchName = batchName != null ? batchName : ""; }
+    public Boolean getRequiresInstallation() { return requiresInstallation; }
+    public void setRequiresInstallation(Boolean requiresInstallation) { this.requiresInstallation = requiresInstallation != null ? requiresInstallation : true; }
+    public Integer getSiteReceivedPercent() { return siteReceivedPercent; }
+    public void setSiteReceivedPercent(Integer siteReceivedPercent) { this.siteReceivedPercent = siteReceivedPercent != null ? siteReceivedPercent : 100; }
+    public Integer getOffsiteStoredPercent() { return offsiteStoredPercent; }
+    public void setOffsiteStoredPercent(Integer offsiteStoredPercent) { this.offsiteStoredPercent = offsiteStoredPercent != null ? offsiteStoredPercent : 0; }
+    public String getOffsiteWarehouseNote() { return offsiteWarehouseNote; }
+    public void setOffsiteWarehouseNote(String offsiteWarehouseNote) { this.offsiteWarehouseNote = offsiteWarehouseNote != null ? offsiteWarehouseNote : ""; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
     public String getLocationNodeId() { return locationNodeId; }

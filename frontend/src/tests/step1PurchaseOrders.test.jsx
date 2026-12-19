@@ -1,0 +1,150 @@
+import React from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AuthProvider } from '../contexts/AuthContext.jsx';
+import { FileViewerProvider } from '../contexts/FileViewerContext.jsx';
+import Step1ProcurementPanel from '../components/Fulfillment/Step1ProcurementPanel.jsx';
+
+const LEADER = { id: 'u1', fullName: 'Nguyễn Văn Minh', systemRole: 'LEADER', active: true };
+const STAFF_A = { id: 'u2', fullName: 'Ông A', systemRole: 'STAFF', active: true };
+const USERS = [LEADER, STAFF_A];
+
+const PROJECT = { id: 'proj-1', code: 'YB04', name: 'Yên Bài 04' };
+const PARTNERS = [
+  { id: 'sup-1', code: 'SS', name: 'Samsung VN', type: 'SUPPLIER', active: true }
+];
+const LOCATIONS = [
+  { id: 'loc-a', projectId: 'proj-1', parentId: null, code: 'DA', name: 'Điểm trường A', levelType: 'FACILITY', active: true }
+];
+const PRODUCTS = [
+  { id: 'p-tv', sku: 'TV-65', name: 'Smart Tivi 65 inch', unit: 'Chiếc', unitPriceVat: 14500000, originType: 'IMPORTED', defaultRequiresInstallation: true, active: true },
+  { id: 'p-bg', sku: 'BG-01', name: 'Bàn ghế học sinh', unit: 'Bộ', unitPriceVat: 1200000, originType: 'DOMESTIC_VN', defaultRequiresInstallation: true, active: true }
+];
+const ALLOCATIONS = [
+  { id: 'a-tv', projectId: 'proj-1', productId: 'p-tv', totalQty: 100, unitPriceVat: 14500000, originType: 'IMPORTED', requiresInstallation: true }
+];
+
+function wrap(ui, actor = LEADER) {
+  return (
+    <AuthProvider currentUser={actor}>
+      <FileViewerProvider onOpenFile={() => {}}>
+        {ui}
+      </FileViewerProvider>
+    </AuthProvider>
+  );
+}
+
+describe('SPEC-013 F5: Step1ProcurementPanel Purchase Orders, Pricing, 2 Views & 3 Destination Cases', () => {
+  it('allows Leader to create a multi-item PO with TH1 Direct-to-Site, custom qty/unitPrice and computes totalAmount', async () => {
+    const onCreateProcurement = vi.fn().mockResolvedValue({});
+
+    render(
+      wrap(
+        <Step1ProcurementPanel
+          project={PROJECT}
+          procurements={[]}
+          allocations={ALLOCATIONS}
+          products={PRODUCTS}
+          partners={PARTNERS}
+          locations={LOCATIONS}
+          users={USERS}
+          onCreateProcurement={onCreateProcurement}
+          onUpdateProcurement={vi.fn()}
+          onAddProcurementFile={vi.fn()}
+        />
+      )
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Tạo đơn nhập mua/i }));
+
+    // Select TH1: Chở thẳng Điểm lắp đặt
+    fireEvent.click(screen.getByRole('button', { name: /TH1: Chở thẳng Điểm lắp đặt/i }));
+
+    // Pick TV-65 and set qty=80, unitPrice=14000000
+    fireEvent.click(screen.getByLabelText('Chọn TV-65'));
+    fireEvent.change(screen.getByLabelText('Số lượng TV-65'), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('Đơn giá TV-65'), { target: { value: '14000000' } });
+
+    // Submit form (modal submit button has exact text "Tạo Đơn nhập mua")
+    fireEvent.click(screen.getByRole('button', { name: /^Tạo Đơn nhập mua$/ }));
+
+    await waitFor(() => {
+      expect(onCreateProcurement).toHaveBeenCalledTimes(1);
+    });
+    const payload = onCreateProcurement.mock.calls[0][0];
+    expect(payload.deliveryDestinationType).toBe('DIRECT_TO_SITE');
+    expect(payload.destinationLocationNodeId).toBe('loc-a');
+    expect(payload.items).toHaveLength(1);
+    expect(payload.items[0].productId).toBe('p-tv');
+    expect(payload.items[0].qty).toBe(80);
+    expect(payload.items[0].unitPrice).toBe(14000000);
+    expect(payload.items[0].lineTotal).toBe(1120000000);
+  });
+
+  it('shows Product Summary view with shortage comparison and lets STAFF view unit prices of other assignees', () => {
+    const procurements = [
+      {
+        id: 'po-1',
+        projectId: 'proj-1',
+        code: 'NM-01',
+        batchName: 'Đơn Minh 80 TV',
+        assigneeId: 'u1',
+        assigneeRole: 'NGUOI_MUA_HANG',
+        supplierId: 'sup-1',
+        orderedAt: '2026-12-17',
+        status: 'ordered',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        destinationLocationNodeId: 'loc-a',
+        totalAmount: 1120000000,
+        items: [{ productId: 'p-tv', sku: 'TV-65', productName: 'Smart Tivi 65 inch', unit: 'Chiếc', qty: 80, unitPrice: 14000000, lineTotal: 1120000000 }],
+        documents: []
+      },
+      {
+        id: 'po-2',
+        projectId: 'proj-1',
+        code: 'NM-02',
+        batchName: 'Đơn Ông A 10 TV',
+        assigneeId: 'u2',
+        assigneeRole: 'NGUOI_MUA_HANG',
+        supplierId: 'sup-1',
+        orderedAt: '2026-12-17',
+        status: 'ordered',
+        deliveryDestinationType: 'COMPANY_WAREHOUSE',
+        hubLocationNote: 'Kho chính Công ty',
+        totalAmount: 145000000,
+        items: [{ productId: 'p-tv', sku: 'TV-65', productName: 'Smart Tivi 65 inch', unit: 'Chiếc', qty: 10, unitPrice: 14500000, lineTotal: 145000000 }],
+        documents: []
+      }
+    ];
+
+    // Render as STAFF_A (u2): can STILL see Leader's unit price & total amount (1.120.000.000 đ)
+    render(
+      wrap(
+        <Step1ProcurementPanel
+          project={PROJECT}
+          procurements={procurements}
+          allocations={ALLOCATIONS}
+          products={PRODUCTS}
+          partners={PARTNERS}
+          locations={LOCATIONS}
+          users={USERS}
+          onCreateProcurement={vi.fn()}
+          onUpdateProcurement={vi.fn()}
+          onAddProcurementFile={vi.fn()}
+        />,
+        STAFF_A
+      )
+    );
+
+    expect(screen.getAllByText(/1\.120\.000\.000 đ/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/TH1 · Giao thẳng điểm: Điểm trường A/i)).toBeInTheDocument();
+    expect(screen.getByText(/TH2 · Về Kho Công ty/i)).toBeInTheDocument();
+
+    // Switch to View 2: Tổng hợp theo Mặt hàng -> shows Định mức 100, Đã mua 90, Thiếu 10, Minh 80 + Ông A 10
+    fireEvent.click(screen.getByRole('button', { name: /Tổng hợp theo Mặt hàng/i }));
+    expect(screen.getByText(/Thiếu 10/i)).toBeInTheDocument();
+    expect(screen.getByText(/Nguyễn Văn Minh/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ông A/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/1\.265\.000\.000 đ/i).length).toBeGreaterThan(0);
+  });
+});
