@@ -30,6 +30,9 @@ last_updated: 2026-12-18
 | SPEC-012 | URL Router Chuẩn SPA, Gọi REST API Theo Từng Màn Hình & Cấu hình Deploy | [SPEC-012](specs/SPEC-012-url-router-chuan-api-theo-tung-man-hinh-va-cau-hinh-deploy.md) | [PLAN-012](plans/PLAN-012-url-router-chuan-api-theo-tung-man-hinh-va-cau-hinh-deploy.md) | done | 2026-12-17 |
 | SPEC-013 | Bước 1 Đơn Nhập Mua Đa Mặt Hàng (159 SP), Đối Soát Định Mức & 3 TH Bàn Giao | [SPEC-013](specs/SPEC-013-buoc1-don-nhap-mua-159-sp-gia-va-3-th-ban-giao.md) | [PLAN-013](plans/PLAN-013-buoc1-don-nhap-mua-159-sp-gia-va-3-th-ban-giao.md) | done | 2026-12-18 |
 | SPEC-014 | Kế Hoạch Đầu Việc Dự Án (Khung Mẫu 5 Bước, Tự Nhận Việc) & Tài Khoản Gắn Quyền Trực Tiếp | [SPEC-014](specs/SPEC-014-ke-hoach-giao-viec-du-an-va-phan-quyen-tai-khoan.md) | [PLAN-014](plans/PLAN-014-ke-hoach-giao-viec-du-an-va-phan-quyen-tai-khoan.md) | done | 2026-12-18 |
+| SPEC-015 | Kế Hoạch Giao Việc Toàn Trình (Đấu Thầu → Triển Khai) & Báo Cáo Hợp Nhất 2 Giai Đoạn | [SPEC-015](specs/SPEC-015-ke-hoach-giao-viec-toan-trinh-va-bao-cao-2-giai-doan.md) | [PLAN-015](plans/PLAN-015-ke-hoach-giao-viec-toan-trinh-va-bao-cao-2-giai-doan.md) | done | 2026-12-18 |
+| SPEC-016 | Hợp Nhất Kế Hoạch Giao Việc Thành 1 Màn Duy Nhất & Tạo Việc Ngay Từ Đấu Thầu | [SPEC-016](specs/SPEC-016-hop-nhat-ke-hoach-giao-viec-vao-toan-trinh-dau-thau.md) | [PLAN-016](plans/PLAN-016-hop-nhat-ke-hoach-giao-viec-vao-toan-trinh-dau-thau.md) | done | 2026-12-18 |
+| SPEC-017 | Modal Khung Mẫu 2 Giai Đoạn, Nút Thực Hiện Việc Trỏ Đúng Bước & Bảng Kanban | [SPEC-017](specs/SPEC-017-khung-mau-modal-thuc-hien-viec-va-kanban-board.md) | [PLAN-017](plans/PLAN-017-khung-mau-modal-thuc-hien-viec-va-kanban-board.md) | done | 2026-12-19 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

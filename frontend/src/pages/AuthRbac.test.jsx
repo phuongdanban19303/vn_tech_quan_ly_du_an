@@ -18,6 +18,10 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     expect(screen.getByText(/Nhân sự & Phân quyền/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Khôi phục mẫu YB04/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Đăng xuất/i })).toBeInTheDocument();
+
+    // SPEC-016: Chỉ có 1 mục Kế hoạch & Giao việc duy nhất ở Sidebar trên (không nhân đôi ở nhóm Triển khai)
+    expect(screen.getAllByRole('button', { name: /Kế hoạch & Giao việc/i })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Bảng việc chung/i })).not.toBeInTheDocument();
   });
 
   it('Nhân viên chỉ thấy dự án được phân, ẩn menu quản trị và chỉ thao tác trên task của mình', () => {
@@ -30,6 +34,12 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     expect(screen.queryByText(/Báo cáo tổng Các dự án/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Nhân sự & Phân quyền/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Khôi phục mẫu YB04/i })).not.toBeInTheDocument();
+
+    // SPEC-016: Nhân viên cũng thấy đúng 1 nút Kế hoạch & Giao việc ở nhóm Toàn Công ty & mở được màn hợp nhất
+    const taskNavButtons = screen.getAllByRole('button', { name: /Kế hoạch & Giao việc/i });
+    expect(taskNavButtons).toHaveLength(1);
+    fireEvent.click(taskNavButtons[0]);
+    expect(screen.getAllByText(/Kế hoạch & Giao việc Toàn trình/i).length).toBeGreaterThanOrEqual(1);
 
     // Chỉ thấy dự án được phân công (Yên Bài 04)
     const projectSelect = screen.getByLabelText(/Chọn dự án/i);

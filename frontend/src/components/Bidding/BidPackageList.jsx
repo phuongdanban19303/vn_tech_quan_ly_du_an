@@ -9,7 +9,41 @@ import {
 import { formatVnd } from '../../utils/formatters.js';
 import { evaluateStep3Bidding } from '../../domain/bidding-step3-sla.js';
 import { buildBidDisplayName, formatFolderPeriodVn } from '../../domain/bidding-common.js';
+import {
+  DEFAULT_BIDDING_TASK_TEMPLATE,
+  DEFAULT_EXECUTION_TASK_TEMPLATE,
+  PROJECT_TASK_STEPS,
+  PROJECT_TASK_STEP_LABELS,
+  isBiddingStepCode
+} from '../../domain/project-tasks.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+
+const TASK_STEPS_FOR_MODAL = [
+  PROJECT_TASK_STEPS.DT_B1,
+  PROJECT_TASK_STEPS.DT_B2,
+  PROJECT_TASK_STEPS.DT_B3,
+  PROJECT_TASK_STEPS.DT_B4,
+  PROJECT_TASK_STEPS.B1,
+  PROJECT_TASK_STEPS.B2,
+  PROJECT_TASK_STEPS.B3,
+  PROJECT_TASK_STEPS.B4,
+  PROJECT_TASK_STEPS.B5,
+  PROJECT_TASK_STEPS.CHUNG
+];
+
+function buildInitialDraftTasks() {
+  return [...DEFAULT_BIDDING_TASK_TEMPLATE, ...DEFAULT_EXECUTION_TASK_TEMPLATE].map((tpl, idx) => ({
+    key: `draft-${idx + 1}`,
+    checked: true,
+    stepCode: tpl.stepCode,
+    phase: tpl.phase,
+    title: tpl.title,
+    description: tpl.description || '',
+    assigneeId: '',
+    dueDate: '',
+    isCustom: false
+  }));
+}
 
 function resolveCurrentStepNumber(pkg) {
   if (pkg.overallStatus === 'step4_contracting' || pkg.overallStatus === 'won_contract_signed') return 4;
@@ -65,6 +99,8 @@ export default function BidPackageList({
     createdBy: users.find((u) => u.active !== false)?.id || '',
     createdAt: new Date().toISOString().slice(0, 16)
   });
+  const [draftTasks, setDraftTasks] = useState(() => buildInitialDraftTasks());
+  const [showTaskPlanner, setShowTaskPlanner] = useState(true);
 
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u.fullName])), [users]);
   const nowIso = new Date().toISOString();
@@ -115,21 +151,59 @@ export default function BidPackageList({
     signedCount: bidPackages.filter((p) => p.overallStatus === 'won_contract_signed').length
   };
 
-  const handleSubmit = (e) => {
+  const submitPackage = (e, { openTasksTab = false } = {}) => {
     e.preventDefault();
-    onCreatePackage({
-      code: form.code,
-      baseName: form.baseName,
-      createdBy: form.createdBy,
-      createdAt: `${form.createdAt}:00+07:00`
-    });
+    const selectedTasks = draftTasks
+      .filter((t) => t.checked && String(t.title || '').trim().length > 0)
+      .map((t, idx) => ({
+        stepCode: t.stepCode,
+        phase: isBiddingStepCode(t.stepCode) ? 'PRE_PROJECT' : 'EXECUTION',
+        title: String(t.title).trim(),
+        description: t.description || '',
+        assigneeId: t.assigneeId || null,
+        dueDate: t.dueDate || null,
+        sortOrder: idx + 1
+      }));
+
+    onCreatePackage(
+      {
+        code: form.code,
+        baseName: form.baseName,
+        createdBy: form.createdBy,
+        createdAt: `${form.createdAt}:00+07:00`,
+        initialTasks: selectedTasks,
+        autoApplyTaskTemplate: selectedTasks.length > 0
+      },
+      { openTasksTab }
+    );
     setForm({
       code: '',
       baseName: '',
       createdBy: users.find((u) => u.active !== false)?.id || '',
       createdAt: new Date().toISOString().slice(0, 16)
     });
+    setDraftTasks(buildInitialDraftTasks());
     setShowCreateModal(false);
+  };
+
+  const handleSubmit = (e) => submitPackage(e, { openTasksTab: false });
+
+  const handleAddCustomDraftTask = () => {
+    setShowTaskPlanner(true);
+    setDraftTasks((prev) => [
+      {
+        key: `custom-${Date.now()}-${prev.length + 1}`,
+        checked: true,
+        stepCode: PROJECT_TASK_STEPS.DT_B1,
+        phase: 'PRE_PROJECT',
+        title: '',
+        description: '',
+        assigneeId: '',
+        dueDate: '',
+        isCustom: true
+      },
+      ...prev
+    ]);
   };
 
   return (
@@ -433,13 +507,13 @@ export default function BidPackageList({
 
       {/* Modal tạo gói thầu mới */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmit}
-            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-2xl p-5 space-y-4 my-6"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Tạo Thư mục Gói thầu Mới</h3>
+              <h3 className="text-sm font-bold text-slate-900">Tạo Thư mục Gói thầu Mới &amp; Khởi tạo Công việc</h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
@@ -449,7 +523,7 @@ export default function BidPackageList({
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Mã gói thầu *</label>
                 <input
@@ -480,9 +554,6 @@ export default function BidPackageList({
                   className="w-full rounded-lg border border-slate-200 px-3 py-2"
                 />
               </div>
-              <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-blue-800">
-                Tên thư mục tự động: <strong className="font-semibold">{previewName}</strong>
-              </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Người tạo / Phụ trách B1</label>
                 <select
@@ -499,13 +570,167 @@ export default function BidPackageList({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-800">
+              Tên thư mục tự động: <strong className="font-semibold">{previewName}</strong>
+            </div>
+
+            {/* Khởi tạo Kế hoạch Công việc ngay khi tạo Gói thầu */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTaskPlanner((v) => !v)}
+                  className="font-bold text-slate-800 text-left flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>Kế hoạch Đầu việc khởi tạo ngay ({draftTasks.filter((t) => t.checked && String(t.title || '').trim()).length} việc)</span>
+                  <span className="text-[11px] font-normal text-slate-500">
+                    {showTaskPlanner ? '(Thu gọn)' : '(Mở tùy chỉnh)'}
+                  </span>
+                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDraftTasks((prev) => prev.map((t) => ({ ...t, checked: true })))}
+                    className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[11px] text-slate-700 cursor-pointer"
+                  >
+                    Chọn hết
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDraftTasks((prev) => prev.map((t) => ({ ...t, checked: false })))}
+                    className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[11px] text-slate-700 cursor-pointer"
+                  >
+                    Bỏ chọn
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddCustomDraftTask}
+                    className="px-2 py-1 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-700 cursor-pointer"
+                  >
+                    + Thêm việc ngay
+                  </button>
+                </div>
+              </div>
+
+              {showTaskPlanner && (
+                <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                  {draftTasks.map((row) => (
+                    <div
+                      key={row.key}
+                      className={`rounded-lg border px-2.5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 ${
+                        row.checked ? 'bg-white border-slate-200' : 'bg-slate-100/70 border-slate-200/70 opacity-60'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2 flex-1 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={row.checked}
+                          onChange={(e) =>
+                            setDraftTasks((prev) =>
+                              prev.map((item) => (item.key === row.key ? { ...item, checked: e.target.checked } : item))
+                            )
+                          }
+                          className="mt-0.5 rounded border-slate-300"
+                        />
+                        <div className="flex-1 min-w-0 space-y-1">
+                          {row.isCustom ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <select
+                                value={row.stepCode}
+                                onChange={(e) =>
+                                  setDraftTasks((prev) =>
+                                    prev.map((item) =>
+                                      item.key === row.key ? { ...item, stepCode: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] bg-white"
+                              >
+                                {TASK_STEPS_FOR_MODAL.map((s) => (
+                                  <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                value={row.title}
+                                placeholder="Nhập tên công việc cần giao..."
+                                onChange={(e) =>
+                                  setDraftTasks((prev) =>
+                                    prev.map((item) =>
+                                      item.key === row.key ? { ...item, title: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                className="flex-1 min-w-[160px] rounded border border-slate-200 px-2 py-0.5 text-xs"
+                              />
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                isBiddingStepCode(row.stepCode)
+                                  ? 'bg-indigo-50 text-indigo-700'
+                                  : 'bg-sky-50 text-sky-700'
+                              }`}>
+                                {row.stepCode}
+                              </span>
+                              <span className="font-medium text-slate-800 truncate">{row.title}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          aria-label={`Giao phụ trách ${row.title || 'đầu việc mới'}`}
+                          value={row.assigneeId}
+                          onChange={(e) =>
+                            setDraftTasks((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key ? { ...item, assigneeId: e.target.value } : item
+                              )
+                            )
+                          }
+                          className="rounded border border-slate-200 px-1.5 py-1 text-[11px] bg-white max-w-[140px]"
+                        >
+                          <option value="">-- Chờ nhận --</option>
+                          {users.filter((u) => u.active !== false).map((u) => (
+                            <option key={u.id} value={u.id}>{u.fullName}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="date"
+                          value={row.dueDate}
+                          onChange={(e) =>
+                            setDraftTasks((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key ? { ...item, dueDate: e.target.value } : item
+                              )
+                            )
+                          }
+                          className="rounded border border-slate-200 px-1.5 py-1 text-[11px] bg-white"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
                 className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer"
               >
                 Hủy
+              </button>
+              <button
+                type="button"
+                onClick={(e) => submitPackage(e, { openTasksTab: true })}
+                disabled={!form.code.trim() || !form.baseName.trim()}
+                className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Tạo &amp; Mở giao việc
               </button>
               <button
                 type="submit"

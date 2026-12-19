@@ -6,7 +6,7 @@ const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
   bidding: 'Quy trình Đấu thầu & Nhận Dự án (4 Bước)',
   dashboard: 'Tổng quan Dự án',
-  tasks: 'Kế hoạch Đầu việc & Tự nhận việc Dự án',
+  tasks: 'Kế hoạch & Giao việc (Đấu thầu & Triển khai)',
   fulfillment: 'Quy trình Cấp hàng & Thi công (5 Bước)',
   locations: 'Cây Địa điểm Triển khai',
   products: 'Danh mục Sản phẩm gốc (Kho SP chung)',
@@ -39,7 +39,7 @@ export default function Topbar({
 
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
-            {activeTab === 'portfolio' || activeTab === 'bidding' ? (
+            {activeTab === 'tasks' || activeTab === 'portfolio' || activeTab === 'bidding' ? (
               <span>Toàn Công ty &amp; Tiền Dự án</span>
             ) : ['products', 'partners', 'users'].includes(activeTab) ? (
               <span>Danh mục Nền</span>

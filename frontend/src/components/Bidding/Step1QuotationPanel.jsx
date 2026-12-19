@@ -166,32 +166,55 @@ export default function Step1QuotationPanel({
 
       {/* Actions Gate */}
       <div className="border-t border-slate-100 pt-4 flex flex-wrap items-center gap-2.5 text-xs">
-        <button
-          type="button"
-          onClick={() => onUpdateStep1({ sendStatus: 'da_gui', executedAt: new Date().toISOString() })}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
-        >
-          <Send className="w-3.5 h-3.5" />
-          Đánh dấu Đã gửi báo giá
-        </button>
+        {step1.sendStatus !== 'da_gui' ? (
+          <button
+            type="button"
+            onClick={() => onUpdateStep1({ sendStatus: 'da_gui', executedAt: new Date().toISOString() })}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            Đã gửi báo giá
+          </button>
+        ) : (
+          <>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold">
+              <Send className="w-3.5 h-3.5" />
+              Đã gửi báo giá
+            </span>
 
-        <button
-          type="button"
-          onClick={() => onUpdateStep1({ sendStatus: step1.sendStatus, result: 'thanh_cong', resultNote: form.resultNote })}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-        >
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          Chốt Thành công
-        </button>
+            {step1.result === 'thanh_cong' ? (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-semibold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Đã chốt Thành công
+              </span>
+            ) : step1.result === 'bi_tu_choi' ? (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold">
+                <XCircle className="w-3.5 h-3.5" />
+                Đã bị từ chối
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onUpdateStep1({ sendStatus: 'da_gui', result: 'thanh_cong', resultNote: form.resultNote })}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Chốt Thành công
+                </button>
 
-        <button
-          type="button"
-          onClick={() => onUpdateStep1({ sendStatus: step1.sendStatus, result: 'bi_tu_choi', resultNote: form.resultNote })}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold cursor-pointer"
-        >
-          <XCircle className="w-3.5 h-3.5" />
-          Bị từ chối
-        </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateStep1({ sendStatus: 'da_gui', result: 'bi_tu_choi', resultNote: form.resultNote })}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold cursor-pointer"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  Bị từ chối
+                </button>
+              </>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

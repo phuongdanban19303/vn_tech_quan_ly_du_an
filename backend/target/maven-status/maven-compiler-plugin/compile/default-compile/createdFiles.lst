@@ -1,13 +1,13 @@
 com\yb04\backend\entity\BidPackageEntity.class
 com\yb04\backend\config\SeedDataInitializer$7.class
 com\yb04\backend\repository\ProjectRepository.class
+com\yb04\backend\entity\ProjectTaskEntity.class
 com\yb04\backend\module\users\UsersController.class
 com\yb04\backend\config\SeedDataInitializer$4.class
 com\yb04\backend\module\locations\LocationsService.class
 com\yb04\backend\repository\ProductRepository.class
 com\yb04\backend\module\partners\PartnersService.class
 com\yb04\backend\entity\DeliveryBatchEntity.class
-com\yb04\backend\module\allocations\AllocationsService.class
 com\yb04\backend\config\SeedDataInitializer$1.class
 com\yb04\backend\entity\ProductEntity.class
 com\yb04\backend\repository\PartnerRepository.class
@@ -22,7 +22,6 @@ com\yb04\backend\common\DomainException.class
 com\yb04\backend\repository\UserRepository.class
 com\yb04\backend\config\CorsConfig.class
 com\yb04\backend\entity\AcceptanceDossierEntity.class
-com\yb04\backend\module\allocations\AllocationsController.class
 com\yb04\backend\repository\DeliveryBatchRepository.class
 com\yb04\backend\entity\ProjectEntity.class
 com\yb04\backend\config\SeedDataInitializer$11.class
@@ -35,12 +34,13 @@ com\yb04\backend\config\SeedDataInitializer$10.class
 com\yb04\backend\entity\ConstructionTaskEntity.class
 com\yb04\backend\repository\AcceptanceDossierRepository.class
 com\yb04\backend\entity\ProcurementBatchEntity.class
+com\yb04\backend\repository\ProjectTaskRepository.class
 com\yb04\backend\entity\PartnerEntity.class
 com\yb04\backend\config\SeedDataInitializer$6.class
 com\yb04\backend\entity\LocationNodeEntity.class
-com\yb04\backend\module\projects\ProjectsService.class
 com\yb04\backend\repository\ConstructionTaskRepository.class
 com\yb04\backend\entity\ProjectAllocationEntity.class
+com\yb04\backend\module\auth\AuthService.class
 com\yb04\backend\module\products\ProductsController.class
 com\yb04\backend\config\SeedDataInitializer$8.class
 com\yb04\backend\config\SeedDataInitializer$5.class

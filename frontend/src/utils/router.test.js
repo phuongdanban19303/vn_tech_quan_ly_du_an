@@ -8,6 +8,8 @@ import {
 describe('SPA URL Router (SPEC-012)', () => {
   it('parses all standard application routes accurately', () => {
     expect(parseRoute('/login')).toEqual({ tab: 'login', projectId: '' });
+    expect(parseRoute('/tasks')).toEqual({ tab: 'tasks', projectId: '' });
+    expect(parseRoute('/my-tasks')).toEqual({ tab: 'tasks', projectId: '' });
     expect(parseRoute('/portfolio/')).toEqual({ tab: 'portfolio', projectId: '' });
     expect(parseRoute('/bidding')).toEqual({ tab: 'bidding', projectId: '' });
     expect(parseRoute('/products')).toEqual({ tab: 'products', projectId: '' });
@@ -30,12 +32,13 @@ describe('SPA URL Router (SPEC-012)', () => {
 
   it('builds canonical clean URLs for every tab and project', () => {
     expect(buildRoutePath({ tab: 'login' })).toBe('/login');
+    expect(buildRoutePath({ tab: 'my_tasks' })).toBe('/tasks');
     expect(buildRoutePath({ tab: 'portfolio' })).toBe('/portfolio');
     expect(buildRoutePath({ tab: 'bidding' })).toBe('/bidding');
     expect(buildRoutePath({ tab: 'products' })).toBe('/products');
     expect(buildRoutePath({ tab: 'partners' })).toBe('/partners');
     expect(buildRoutePath({ tab: 'users' })).toBe('/users');
-    expect(buildRoutePath({ tab: 'tasks', projectId: 'proj-yb04' })).toBe('/projects/proj-yb04/tasks');
+    expect(buildRoutePath({ tab: 'tasks', projectId: 'proj-yb04' })).toBe('/tasks');
     expect(buildRoutePath({ tab: 'fulfillment', projectId: 'proj-yb04' })).toBe('/projects/proj-yb04/fulfillment');
     expect(buildRoutePath({ tab: 'dashboard', projectId: '' })).toBe('/dashboard');
   });
@@ -47,5 +50,9 @@ describe('SPA URL Router (SPEC-012)', () => {
       .toEqual({ tab: 'bidding', projectId: '' });
     expect(resolveAuthorizedRoute({ tab: 'portfolio', projectId: '' }, true, 'proj-1'))
       .toEqual({ tab: 'portfolio', projectId: '' });
+    expect(resolveAuthorizedRoute({ tab: 'my_tasks', projectId: '' }, false, ''))
+      .toEqual({ tab: 'tasks', projectId: '' });
+    expect(resolveAuthorizedRoute({ tab: 'tasks', projectId: 'proj-1' }, false, ''))
+      .toEqual({ tab: 'tasks', projectId: 'proj-1' });
   });
 });

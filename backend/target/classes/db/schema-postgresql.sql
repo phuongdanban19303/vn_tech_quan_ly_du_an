@@ -241,9 +241,12 @@ CREATE INDEX IF NOT EXISTS idx_stored_files_uploaded_by ON stored_files (uploade
 
 CREATE TABLE IF NOT EXISTS project_tasks (
     id VARCHAR(64) PRIMARY KEY,
-    project_id VARCHAR(64) NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    project_id VARCHAR(64) REFERENCES projects (id) ON DELETE CASCADE,
+    bid_package_id VARCHAR(64) REFERENCES bid_packages (id) ON DELETE CASCADE,
+    phase VARCHAR(32) NOT NULL DEFAULT 'EXECUTION'
+        CHECK (phase IN ('PRE_PROJECT', 'EXECUTION')),
     step_code VARCHAR(32) NOT NULL DEFAULT 'CHUNG'
-        CHECK (step_code IN ('B1', 'B2', 'B3', 'B4', 'B5', 'CHUNG')),
+        CHECK (step_code IN ('DT_B1', 'DT_B2', 'DT_B3', 'DT_B4', 'B1', 'B2', 'B3', 'B4', 'B5', 'CHUNG')),
     sort_order INTEGER NOT NULL DEFAULT 0,
     title VARCHAR(255) NOT NULL,
     description TEXT NOT NULL DEFAULT '',
@@ -256,7 +259,9 @@ CREATE TABLE IF NOT EXISTS project_tasks (
     result_note TEXT NOT NULL DEFAULT '',
     attachments_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_by VARCHAR(64) REFERENCES users (id) ON DELETE SET NULL,
-    created_at VARCHAR(64) NOT NULL
+    created_at VARCHAR(64) NOT NULL,
+    CONSTRAINT chk_project_tasks_owner CHECK (project_id IS NOT NULL OR bid_package_id IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_project_tasks_project_step ON project_tasks (project_id, step_code);
+CREATE INDEX IF NOT EXISTS idx_project_tasks_bid_step ON project_tasks (bid_package_id, step_code);
 CREATE INDEX IF NOT EXISTS idx_project_tasks_assignee ON project_tasks (assignee_id);

@@ -219,26 +219,32 @@ export default function ProductsPage({
                       {formatVnd(p.unitPriceVat || 0)}
                     </td>
                     <td className="py-2.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                      <button
+                        type="button"
+                        onClick={() => onUpdateProduct?.(p.id, { originType: p.originType === 'IMPORTED' ? 'DOMESTIC_VN' : 'IMPORTED' })}
+                        title="Bấm để đổi nhanh Nhập khẩu / SX tại VN"
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer hover:opacity-80 ${
                           p.originType === 'IMPORTED'
                             ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                             : 'bg-teal-50 text-teal-700 border-teal-200'
                         }`}
                       >
                         {p.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX tại VN'}
-                      </span>
+                      </button>
                     </td>
                     <td className="py-2.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                      <button
+                        type="button"
+                        onClick={() => onUpdateProduct?.(p.id, { defaultRequiresInstallation: p.defaultRequiresInstallation === false })}
+                        title="Bấm để đổi nhanh Có LĐ / Không LĐ"
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer hover:opacity-80 ${
                           p.defaultRequiresInstallation !== false
                             ? 'bg-amber-50 text-amber-800 border-amber-200'
                             : 'bg-slate-100 text-slate-600 border-slate-200'
                         }`}
                       >
                         {p.defaultRequiresInstallation !== false ? 'Có LĐ' : 'Không LĐ'}
-                      </span>
+                      </button>
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       <button

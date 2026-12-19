@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Layers, ListTodo } from 'lucide-react';
 import BidPackageList from '../components/Bidding/BidPackageList.jsx';
 import BidStepperHeader from '../components/Bidding/BidStepperHeader.jsx';
 import Step1QuotationPanel from '../components/Bidding/Step1QuotationPanel.jsx';
 import Step2EstimationPanel from '../components/Bidding/Step2EstimationPanel.jsx';
 import Step3BiddingPanel from '../components/Bidding/Step3BiddingPanel.jsx';
 import Step4ContractPanel from '../components/Bidding/Step4ContractPanel.jsx';
+import ProjectTasksPage from './ProjectTasksPage.jsx';
 import { OVERALL_BID_STATUS_LABELS } from '../utils/biddingFormatters.js';
 
 function resolveDefaultStep(pkg) {
@@ -47,17 +48,52 @@ export default function BiddingPage({
   onUpdateStep4,
   onAddStep4File,
   onConvertToProject,
-  onOpenLinkedProject
+  onOpenLinkedProject,
+  bidTasks = [],
+  onLoadBidTasks,
+  onCreateBidTask,
+  onApplyBidTaskTemplate,
+  onUpdateBidTask,
+  onClaimBidTask,
+  onDeleteBidTask,
+  initialSelectedBidId = null,
+  initialStep = null,
+  jumpStamp = 0
 }) {
-  const [selectedBidId, setSelectedBidId] = useState(null);
-  const [activeStep, setActiveStep] = useState(1);
+  const [selectedBidId, setSelectedBidId] = useState(initialSelectedBidId);
+  const [activeStep, setActiveStep] = useState(() => (
+    initialStep >= 1 && initialStep <= 4 ? initialStep : 1
+  ));
+  const [activeSubView, setActiveSubView] = useState('steps'); // steps | tasks
+
+  useEffect(() => {
+    if (!initialSelectedBidId) return;
+    setSelectedBidId(initialSelectedBidId);
+    setActiveSubView('steps');
+    if (initialStep >= 1 && initialStep <= 4) {
+      setActiveStep(initialStep);
+    } else {
+      const found = bidPackages.find((b) => b.id === initialSelectedBidId);
+      if (found) setActiveStep(resolveDefaultStep(found));
+    }
+  }, [initialSelectedBidId, initialStep, jumpStamp]);
 
   const selectedPkg = bidPackages.find((b) => b.id === selectedBidId) || null;
+  const scopedBidTasks = selectedPkg
+    ? bidTasks.filter((t) => t && t.bidPackageId === selectedPkg.id)
+    : [];
+
+  useEffect(() => {
+    if (selectedPkg?.id && activeSubView === 'tasks' && onLoadBidTasks) {
+      onLoadBidTasks(selectedPkg.id);
+    }
+  }, [selectedPkg?.id, activeSubView]);
 
   const handleSelectPackage = (bidId) => {
     const found = bidPackages.find((b) => b.id === bidId);
     setSelectedBidId(bidId);
     setActiveStep(resolveDefaultStep(found));
+    setActiveSubView('steps');
   };
 
   if (!selectedPkg) {
@@ -66,11 +102,16 @@ export default function BiddingPage({
         bidPackages={bidPackages}
         users={users}
         onSelectPackage={handleSelectPackage}
-        onCreatePackage={(input) =>
+        onCreatePackage={(input, options = {}) =>
           onSyncOrAsync(onCreatePackage(input), (created) => {
             if (created?.id) {
               setSelectedBidId(created.id);
-              setActiveStep(1);
+              if (options?.openTasksTab) {
+                setActiveSubView('tasks');
+              } else {
+                setActiveStep(1);
+                setActiveSubView('steps');
+              }
             }
           })
         }
@@ -106,68 +147,125 @@ export default function BiddingPage({
         </span>
       </div>
 
-      {/* Stepper 4 bước */}
-      <BidStepperHeader
-        pkg={selectedPkg}
-        activeStep={activeStep}
-        onSelectStep={setActiveStep}
-      />
+      {/* Sub-navigation: Quy trình Đấu thầu 4 Bước vs Kế hoạch & Giao việc Toàn trình */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveSubView('steps')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+            activeSubView === 'steps'
+              ? 'bg-slate-900 text-white'
+              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          Quy trình Đấu thầu (4 Bước)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubView('tasks')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+            activeSubView === 'tasks'
+              ? 'bg-slate-900 text-white'
+              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <ListTodo className="w-3.5 h-3.5" />
+          Kế hoạch &amp; Giao việc (Toàn trình)
+          {scopedBidTasks.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">
+              {scopedBidTasks.length}
+            </span>
+          )}
+        </button>
+      </div>
 
-      {activeStep === 1 && (
-        <Step1QuotationPanel
-          pkg={selectedPkg}
+      {activeSubView === 'tasks' ? (
+        <ProjectTasksPage
+          bidPackage={selectedPkg}
+          tasks={scopedBidTasks}
           users={users}
-          onUpdateStep1={(patch) =>
-            onSyncOrAsync(onUpdateStep1(selectedPkg.id, patch), (updated) => {
-              if (updated?.overallStatus === 'step2_estimating') setActiveStep(2);
-            })
+          onCreateTask={(input) => onCreateBidTask?.(selectedPkg.id, input)}
+          onApplyTemplate={(mode) => onApplyBidTaskTemplate?.(selectedPkg.id, mode)}
+          onUpdateTask={(taskId, patch) => onUpdateBidTask?.(selectedPkg.id, taskId, patch)}
+          onClaimTask={(taskId) => onClaimBidTask?.(selectedPkg.id, taskId)}
+          onDeleteTask={(taskId) => onDeleteBidTask?.(selectedPkg.id, taskId)}
+          onJumpToBiddingStep={(stepNum) => {
+            setActiveSubView('steps');
+            setActiveStep(stepNum);
+          }}
+          onJumpToFulfillmentStep={
+            selectedPkg.linkedProjectId && onOpenLinkedProject
+              ? () => onOpenLinkedProject(selectedPkg.linkedProjectId)
+              : undefined
           }
-          onAddFile={(fileInput) => onAddStep1File(selectedPkg.id, fileInput)}
         />
-      )}
+      ) : (
+        <>
+          {/* Stepper 4 bước */}
+          <BidStepperHeader
+            pkg={selectedPkg}
+            activeStep={activeStep}
+            onSelectStep={setActiveStep}
+          />
 
-      {activeStep === 2 && (
-        <Step2EstimationPanel
-          pkg={selectedPkg}
-          users={users}
-          onUpdateStep2={(patch) =>
-            onSyncOrAsync(onUpdateStep2(selectedPkg.id, patch), (updated) => {
-              if (updated?.overallStatus === 'step3_bidding') setActiveStep(3);
-            })
-          }
-          onAddFile={(fileInput) => onAddStep2File(selectedPkg.id, fileInput)}
-        />
-      )}
+          {activeStep === 1 && (
+            <Step1QuotationPanel
+              pkg={selectedPkg}
+              users={users}
+              onUpdateStep1={(patch) =>
+                onSyncOrAsync(onUpdateStep1(selectedPkg.id, patch), (updated) => {
+                  if (updated?.overallStatus === 'step2_estimating') setActiveStep(2);
+                })
+              }
+              onAddFile={(fileInput) => onAddStep1File(selectedPkg.id, fileInput)}
+            />
+          )}
 
-      {activeStep === 3 && (
-        <Step3BiddingPanel
-          pkg={selectedPkg}
-          users={users}
-          onInitStep3={(input) => onInitStep3(selectedPkg.id, input)}
-          onUpdateStep3={(patch) => onUpdateStep3(selectedPkg.id, patch)}
-          onAddCustomDoc={(input) => onAddStep3Doc(selectedPkg.id, input)}
-          onUpdateDocConfig={(docId, patch) => onUpdateStep3Doc(selectedPkg.id, docId, patch)}
-          onUploadDocFile={(docId, fileInput) => onUploadStep3DocFile(selectedPkg.id, docId, fileInput)}
-          onRemoveDocFile={(docId, fileId) => onRemoveStep3DocFile(selectedPkg.id, docId, fileId)}
-          onReviewDoc={(docId, input) => onReviewStep3Doc(selectedPkg.id, docId, input)}
-          onUnlockDoc={(docId, input) => onUnlockStep3Doc(selectedPkg.id, docId, input)}
-          onFinalizeStep3={(input) =>
-            onSyncOrAsync(onFinalizeStep3(selectedPkg.id, input), (updated) => {
-              if (updated?.overallStatus === 'step4_contracting') setActiveStep(4);
-            })
-          }
-        />
-      )}
+          {activeStep === 2 && (
+            <Step2EstimationPanel
+              pkg={selectedPkg}
+              users={users}
+              onUpdateStep2={(patch) =>
+                onSyncOrAsync(onUpdateStep2(selectedPkg.id, patch), (updated) => {
+                  if (updated?.overallStatus === 'step3_bidding') setActiveStep(3);
+                })
+              }
+              onAddFile={(fileInput) => onAddStep2File(selectedPkg.id, fileInput)}
+            />
+          )}
 
-      {activeStep === 4 && (
-        <Step4ContractPanel
-          pkg={selectedPkg}
-          users={users}
-          onUpdateStep4={(patch) => onUpdateStep4(selectedPkg.id, patch)}
-          onAddFile={(fileInput) => onAddStep4File(selectedPkg.id, fileInput)}
-          onConvertToProject={() => onConvertToProject(selectedPkg.id)}
-          onOpenLinkedProject={onOpenLinkedProject}
-        />
+          {activeStep === 3 && (
+            <Step3BiddingPanel
+              pkg={selectedPkg}
+              users={users}
+              onInitStep3={(input) => onInitStep3(selectedPkg.id, input)}
+              onUpdateStep3={(patch) => onUpdateStep3(selectedPkg.id, patch)}
+              onAddCustomDoc={(input) => onAddStep3Doc(selectedPkg.id, input)}
+              onUpdateDocConfig={(docId, patch) => onUpdateStep3Doc(selectedPkg.id, docId, patch)}
+              onUploadDocFile={(docId, fileInput) => onUploadStep3DocFile(selectedPkg.id, docId, fileInput)}
+              onRemoveDocFile={(docId, fileId) => onRemoveStep3DocFile(selectedPkg.id, docId, fileId)}
+              onReviewDoc={(docId, input) => onReviewStep3Doc(selectedPkg.id, docId, input)}
+              onUnlockDoc={(docId, input) => onUnlockStep3Doc(selectedPkg.id, docId, input)}
+              onFinalizeStep3={(input) =>
+                onSyncOrAsync(onFinalizeStep3(selectedPkg.id, input), (updated) => {
+                  if (updated?.overallStatus === 'step4_contracting') setActiveStep(4);
+                })
+              }
+            />
+          )}
+
+          {activeStep === 4 && (
+            <Step4ContractPanel
+              pkg={selectedPkg}
+              users={users}
+              onUpdateStep4={(patch) => onUpdateStep4(selectedPkg.id, patch)}
+              onAddFile={(fileInput) => onAddStep4File(selectedPkg.id, fileInput)}
+              onConvertToProject={() => onConvertToProject(selectedPkg.id)}
+              onOpenLinkedProject={onOpenLinkedProject}
+            />
+          )}
+        </>
       )}
     </div>
   );

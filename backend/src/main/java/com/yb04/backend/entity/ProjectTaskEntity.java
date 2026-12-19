@@ -16,6 +16,7 @@ import org.hibernate.type.SqlTypes;
         name = "project_tasks",
         indexes = {
                 @Index(name = "idx_project_tasks_project_step", columnList = "project_id, step_code"),
+                @Index(name = "idx_project_tasks_bid_step", columnList = "bid_package_id, step_code"),
                 @Index(name = "idx_project_tasks_assignee", columnList = "assignee_id")
         }
 )
@@ -24,8 +25,14 @@ public class ProjectTaskEntity {
     @Column(length = 64)
     private String id;
 
-    @Column(name = "project_id", nullable = false, length = 64)
+    @Column(name = "project_id", length = 64)
     private String projectId;
+
+    @Column(name = "bid_package_id", length = 64)
+    private String bidPackageId;
+
+    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'EXECUTION' NOT NULL")
+    private String phase = "EXECUTION";
 
     @Column(name = "step_code", nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'CHUNG' NOT NULL")
     private String stepCode = "CHUNG";
@@ -71,6 +78,10 @@ public class ProjectTaskEntity {
     public void setId(String id) { this.id = id; }
     public String getProjectId() { return projectId; }
     public void setProjectId(String projectId) { this.projectId = projectId; }
+    public String getBidPackageId() { return bidPackageId; }
+    public void setBidPackageId(String bidPackageId) { this.bidPackageId = bidPackageId; }
+    public String getPhase() { return phase; }
+    public void setPhase(String phase) { this.phase = phase != null && !phase.isBlank() ? phase : "EXECUTION"; }
     public String getStepCode() { return stepCode; }
     public void setStepCode(String stepCode) { this.stepCode = stepCode != null && !stepCode.isBlank() ? stepCode : "CHUNG"; }
     public Integer getSortOrder() { return sortOrder; }

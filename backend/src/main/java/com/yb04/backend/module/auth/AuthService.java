@@ -224,6 +224,20 @@ public class AuthService {
                 .toList();
     }
 
+    public void assertBidPackageAccess(BidPackageEntity pkg) {
+        UserEntity actor = AuthContextHolder.getCurrentUser();
+        if (actor == null || isLeader(actor)) {
+            return;
+        }
+        if (!isUserInBidPackage(actor.getId(), pkg)) {
+            throw new DomainException(
+                    ErrorCode.FORBIDDEN,
+                    HttpStatus.FORBIDDEN,
+                    "Bạn không được phân quyền truy cập gói thầu này."
+            );
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private boolean isUserInBidPackage(String userId, BidPackageEntity pkg) {
         if (pkg == null) return false;
@@ -245,7 +259,8 @@ public class AuthService {
                 }
             }
         }
-        return false;
+        return projectTaskRepository.existsByBidPackageIdAndAssigneeIdIsNull(pkg.getId())
+                || projectTaskRepository.existsByBidPackageIdAndAssigneeId(pkg.getId(), userId);
     }
 
     public boolean canAccessProject(String userId, ProjectEntity project) {
@@ -271,6 +286,11 @@ public class AuthService {
 
         if (projectTaskRepository.existsByProjectIdAndAssigneeIdIsNull(projectId)
                 || projectTaskRepository.existsByProjectIdAndAssigneeId(projectId, userId)) {
+            return true;
+        }
+        if (project.getSourceBidPackageId() != null && !project.getSourceBidPackageId().isBlank()
+                && (projectTaskRepository.existsByBidPackageIdAndAssigneeIdIsNull(project.getSourceBidPackageId())
+                        || projectTaskRepository.existsByBidPackageIdAndAssigneeId(project.getSourceBidPackageId(), userId))) {
             return true;
         }
 

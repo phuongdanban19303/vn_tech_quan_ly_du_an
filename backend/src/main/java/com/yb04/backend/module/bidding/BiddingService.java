@@ -5,10 +5,13 @@ import com.yb04.backend.common.ErrorCode;
 import com.yb04.backend.common.ValidationUtils;
 import com.yb04.backend.entity.BidPackageEntity;
 import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.entity.ProjectTaskEntity;
 import com.yb04.backend.module.auth.AuthService;
 import com.yb04.backend.module.projects.ProjectsService;
+import com.yb04.backend.module.tasks.ProjectTasksService;
 import com.yb04.backend.module.users.UsersService;
 import com.yb04.backend.repository.BidPackageRepository;
+import com.yb04.backend.repository.ProjectTaskRepository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -43,19 +46,22 @@ public class BiddingService {
     private final ProjectsService projectsService;
     private final BiddingSlaEvaluator slaEvaluator;
     private final AuthService authService;
+    private final ProjectTaskRepository projectTaskRepository;
 
     public BiddingService(
             BidPackageRepository bidRepository,
             UsersService usersService,
             ProjectsService projectsService,
             BiddingSlaEvaluator slaEvaluator,
-            AuthService authService
+            AuthService authService,
+            ProjectTaskRepository projectTaskRepository
     ) {
         this.bidRepository = bidRepository;
         this.usersService = usersService;
         this.projectsService = projectsService;
         this.slaEvaluator = slaEvaluator;
         this.authService = authService;
+        this.projectTaskRepository = projectTaskRepository;
     }
 
     public List<BidPackageEntity> findAll(String folderPeriod, String overallStatus, String query) {
@@ -174,7 +180,20 @@ public class BiddingService {
         step4.put("note", "");
         entity.setStep4(step4);
 
-        return bidRepository.save(entity);
+        BidPackageEntity saved = bidRepository.save(entity);
+        if (!projectTaskRepository.existsByBidPackageId(saved.getId())) {
+            List<ProjectTaskEntity> initialTasks = ProjectTasksService.buildInitialBidTasks(
+                    saved.getId(),
+                    createdBy,
+                    body.get("initialTasks"),
+                    !Boolean.FALSE.equals(body.get("autoApplyTaskTemplate")),
+                    rawId -> usersService.assertActiveUser(rawId, "Người phụ trách").getId()
+            );
+            if (!initialTasks.isEmpty()) {
+                projectTaskRepository.saveAll(initialTasks);
+            }
+        }
+        return saved;
     }
 
     @Transactional

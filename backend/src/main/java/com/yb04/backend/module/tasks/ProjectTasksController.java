@@ -39,8 +39,7 @@ public class ProjectTasksController {
             @PathVariable("id") String projectId,
             @RequestBody(required = false) Map<String, Object> body
     ) {
-        String mode = body != null && body.get("mode") != null ? String.valueOf(body.get("mode")) : "skip_if_exists";
-        return projectTasksService.applyTemplate(projectId, mode);
+        return projectTasksService.applyTemplate(projectId, body);
     }
 
     @PatchMapping("/{taskId}")

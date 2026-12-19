@@ -96,8 +96,9 @@ function getBidStep3Docs(step3) {
   return [];
 }
 
-function extractPreProjectTasks(bidPackages, projectMap, nowMs) {
+function extractPreProjectTasks(bidPackages, projectMap, nowMs, projectTasks = []) {
   const tasks = [];
+  const bidMap = new Map((bidPackages || []).filter(Boolean).map((b) => [b.id, b]));
 
   for (const bid of bidPackages) {
     if (!bid) {
@@ -198,6 +199,43 @@ function extractPreProjectTasks(bidPackages, projectMap, nowMs) {
         });
       }
     }
+  }
+
+  for (const pTask of projectTasks || []) {
+    if (!pTask || !pTask.assigneeId) {
+      continue;
+    }
+    const isPrePhase = pTask.phase === 'PRE_PROJECT' || String(pTask.stepCode || '').startsWith('DT_');
+    if (!isPrePhase) {
+      continue;
+    }
+    const linkedBid = pTask.bidPackageId ? bidMap.get(pTask.bidPackageId) : null;
+    const directProject = pTask.projectId ? projectMap.get(pTask.projectId) : null;
+    const bidProject = linkedBid?.linkedProjectId ? projectMap.get(linkedBid.linkedProjectId) : null;
+    const resolvedProject = directProject || bidProject;
+    if (!linkedBid && !resolvedProject) {
+      continue;
+    }
+
+    const done = pTask.status === PROJECT_TASK_STATUSES.COMPLETED;
+    const progressPercent = done ? 100 : (pTask.status === PROJECT_TASK_STATUSES.IN_PROGRESS ? 50 : 0);
+    tasks.push({
+      id: `pre-ptask-${pTask.id}`,
+      userId: pTask.assigneeId,
+      bidPackageId: pTask.bidPackageId || null,
+      projectId: resolvedProject ? resolvedProject.id : linkedBid.id,
+      projectName: resolvedProject
+        ? resolvedProject.name
+        : (linkedBid.displayName || linkedBid.baseName || linkedBid.code),
+      phase: 'PRE_PROJECT',
+      stepLabel: `Kế hoạch ĐT · ${PROJECT_TASK_STEP_LABELS[pTask.stepCode] || pTask.stepCode}`,
+      title: pTask.title,
+      progressPercent,
+      status: pTask.status,
+      dueDate: pTask.dueDate || null,
+      isCompleted: done,
+      isOverdue: !done && isDatePast(pTask.dueDate, nowMs)
+    });
   }
 
   return tasks;
@@ -309,6 +347,9 @@ function extractExecutionTasks(projects, procurements, deliveries, constructions
 
   for (const pTask of projectTasks) {
     if (!pTask || !pTask.assigneeId || !projectMap.has(pTask.projectId)) {
+      continue;
+    }
+    if (pTask.phase === 'PRE_PROJECT' || String(pTask.stepCode || '').startsWith('DT_')) {
       continue;
     }
     const project = projectMap.get(pTask.projectId);
@@ -905,18 +946,24 @@ export function buildProjectOverviewReport(state, projectId, options = {}) {
   const deliveries = (data.deliveries || []).filter((d) => d && d.projectId === targetId);
   const constructions = (data.constructions || []).filter((c) => c && c.projectId === targetId);
   const acceptances = (data.acceptances || []).filter((acc) => acc && acc.projectId === targetId);
-  const projectTasks = (data.projectTasks || []).filter((t) => t && t.projectId === targetId);
+  const projectTasks = (data.projectTasks || []).filter(
+    (t) =>
+      t &&
+      (t.projectId === targetId || (project.sourceBidPackageId && t.bidPackageId === project.sourceBidPackageId))
+  );
 
+  const preTasks = extractPreProjectTasks(linkedBids, projectMap, nowMs, projectTasks);
   const execTasks = extractExecutionTasks([project], procurements, deliveries, constructions, acceptances, nowMs, projectTasks);
+  const combinedTasks = [...preTasks, ...execTasks];
 
   return {
     projectId: project.id,
     projectCode: project.code,
     projectName: project.name,
     generatedAt: nowIso,
-    workloadPie: buildWorkloadPie(execTasks, userMap, Boolean(options.activeOnly)),
-    workloadPieActive: buildWorkloadPie(execTasks, userMap, true),
-    personnelProgress: buildPersonnelProgress(execTasks, userMap),
+    workloadPie: buildWorkloadPie(combinedTasks, userMap, Boolean(options.activeOnly)),
+    workloadPieActive: buildWorkloadPie(combinedTasks, userMap, true),
+    personnelProgress: buildPersonnelProgress(combinedTasks, userMap),
     twoPhaseProgress: buildTwoPhaseProgress(
       linkedBids,
       allocations,
@@ -972,15 +1019,18 @@ export function buildPortfolioReport(state, filters = {}) {
 
   const allBids = Array.isArray(data.bidPackages) ? data.bidPackages : [];
   const scopedBids = allBids.filter((bid) => bid && matchesPeriod(bid.createdAt, period, nowDate));
+  const bidIds = new Set(scopedBids.map((b) => b.id));
 
   const scopedAllocations = (data.allocations || []).filter((a) => a && projectIds.has(a.projectId));
   const scopedProcurements = (data.procurements || []).filter((p) => p && projectIds.has(p.projectId));
   const scopedDeliveries = (data.deliveries || []).filter((d) => d && projectIds.has(d.projectId));
   const scopedConstructions = (data.constructions || []).filter((c) => c && projectIds.has(c.projectId));
   const scopedAcceptances = (data.acceptances || []).filter((acc) => acc && projectIds.has(acc.projectId));
-  const scopedProjectTasks = (data.projectTasks || []).filter((t) => t && projectIds.has(t.projectId));
+  const scopedProjectTasks = (data.projectTasks || []).filter(
+    (t) => t && (projectIds.has(t.projectId) || bidIds.has(t.bidPackageId))
+  );
 
-  const preTasks = extractPreProjectTasks(scopedBids, projectMap, nowMs);
+  const preTasks = extractPreProjectTasks(scopedBids, projectMap, nowMs, scopedProjectTasks);
   const execTasks = extractExecutionTasks(
     scopedProjects,
     scopedProcurements,

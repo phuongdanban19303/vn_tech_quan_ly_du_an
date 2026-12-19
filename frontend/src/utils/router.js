@@ -12,9 +12,9 @@
  *  - /users
  */
 
-export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'tasks', 'fulfillment', 'locations']);
+export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'fulfillment', 'locations']);
 export const LEADER_ONLY_TABS = new Set(['portfolio', 'products', 'partners', 'users']);
-export const GLOBAL_TABS = new Set(['portfolio', 'bidding', 'products', 'partners', 'users']);
+export const GLOBAL_TABS = new Set(['tasks', 'portfolio', 'bidding', 'products', 'partners', 'users']);
 
 function safeDecode(segment) {
   try {
@@ -42,6 +42,9 @@ export function parseRoute(rawPath) {
   }
 
   const parts = clean.split('/').filter(Boolean);
+  if (parts.length === 1 && (parts[0] === 'my-tasks' || parts[0] === 'my_tasks' || parts[0] === 'tasks')) {
+    return { tab: 'tasks', projectId: '' };
+  }
   if (parts.length === 1 && GLOBAL_TABS.has(parts[0])) {
     return { tab: parts[0], projectId: '' };
   }
@@ -53,6 +56,9 @@ export function parseRoute(rawPath) {
     const subTab = parts[2] || 'dashboard';
     if (subTab === 'allocations') {
       return { tab: 'fulfillment', projectId };
+    }
+    if (subTab === 'tasks') {
+      return { tab: 'tasks', projectId };
     }
     if (PROJECT_SCOPED_TABS.has(subTab)) {
       return { tab: subTab, projectId };
@@ -72,6 +78,9 @@ export function buildRoutePath({ tab, projectId = '' }) {
   if (tab === 'login') {
     return '/login';
   }
+  if (tab === 'my_tasks' || tab === 'tasks') {
+    return '/tasks';
+  }
   if (GLOBAL_TABS.has(tab)) {
     return `/${tab}`;
   }
@@ -90,7 +99,8 @@ export function buildRoutePath({ tab, projectId = '' }) {
  * @returns {{ tab: string, projectId: string }}
  */
 export function resolveAuthorizedRoute(route, isLeader, fallbackProjectId = '') {
-  const tab = route?.tab || 'dashboard';
+  const rawTab = route?.tab || 'dashboard';
+  const tab = rawTab === 'my_tasks' ? 'tasks' : rawTab;
   const projectId = route?.projectId || fallbackProjectId || '';
 
   if (!isLeader && LEADER_ONLY_TABS.has(tab)) {
@@ -101,6 +111,10 @@ export function resolveAuthorizedRoute(route, isLeader, fallbackProjectId = '') 
 
   if (PROJECT_SCOPED_TABS.has(tab)) {
     return { tab, projectId };
+  }
+
+  if (tab === 'tasks') {
+    return { tab: 'tasks', projectId: route?.projectId || '' };
   }
 
   return { tab: GLOBAL_TABS.has(tab) ? tab : 'dashboard', projectId: '' };

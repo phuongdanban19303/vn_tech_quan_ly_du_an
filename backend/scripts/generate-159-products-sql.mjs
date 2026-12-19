@@ -70,10 +70,19 @@ function inferRequiresInstallation(name, category) {
     'bát', 'đĩa', 'thìa', 'cốc', 'ca ', 'khay', 'rổ', 'rá', 'thớt', 'dao',
     'cân', 'nhiệt kế', 'túi thuốc', 'y tế', 'bóng', 'cầu lông', 'cờ vua',
     'bàn chải', 'ấm siêu tốc', 'phích', 'sọt rác', 'xô', 'chậu', 'vỉ nướng',
-    'microsoft', 'phần mềm', 'loa kéo', 'micro'
+    'microsoft', 'phần mềm', 'loa kéo', 'micro', 'bảng đo thị lực', 'ống nghe', 'huyết áp', 'nẹp'
   ];
   if (nonInstallKeywords.some((kw) => lower.includes(kw))) {
     return false;
+  }
+  const installKeywords = [
+    'tivi', 'giá treo', 'bảng trượt', 'bảng từ', 'điều hòa', 'tủ lạnh', 'cây nước',
+    'lọc nước', 'bình nóng lạnh', 'tủ cơm', 'tủ sấy', 'bếp', 'chụp hút', 'tủ inox',
+    'kệ inox', 'bàn thí nghiệm', 'bàn giáo viên', 'bàn ghế', 'bàn cho trẻ', 'ghế cho trẻ',
+    'tủ sắt', 'tủ đựng', 'máy tính', 'quạt trần', 'quạt treo', 'loa gắn tường', 'âm ly'
+  ];
+  if (installKeywords.some((kw) => lower.includes(kw))) {
+    return true;
   }
   if (['YTE', 'KHAC'].includes(category) && !lower.includes('tủ') && !lower.includes('quạt')) {
     return false;

@@ -12,15 +12,15 @@ describe('T10: DashboardPage — Tổng quan Dự án với 4 biểu đồ tươ
   it('hiển thị đủ 4 biểu đồ (Tròn, Cột + Click Drill-down, 2 Giai đoạn tách biệt, Chi phí ngoài), Phễu hàng hóa và Cảnh báo', () => {
     render(<App />);
 
-    // 4 biểu đồ bắt buộc (chỉ lấy dữ liệu Triển khai, không trộn Đấu thầu)
+    // 4 biểu đồ bắt buộc (Tổng hợp đủ cả GĐ1 Đấu thầu và GĐ2 Triển khai theo SPEC-015)
     expect(screen.getByText(/Biểu đồ 1: % Khối lượng công việc theo Nhân sự/i)).toBeInTheDocument();
     expect(screen.getByText(/Biểu đồ 2: Tiến độ hoàn thành theo Nhân sự/i)).toBeInTheDocument();
-    expect(screen.getByText(/Biểu đồ 3: Tiến độ Triển khai theo từng bước/i)).toBeInTheDocument();
+    expect(screen.getByText(/Biểu đồ 3: Tiến độ Toàn trình 2 Giai đoạn/i)).toBeInTheDocument();
     expect(screen.getByText(/Biểu đồ 4: Chi phí Ngoài Hàng hóa/i)).toBeInTheDocument();
 
-    // Không hiển thị khung Tiền dự án & Đấu thầu trên Tổng quan Dự án
-    expect(screen.queryByText(/Giai đoạn 1: Tiền dự án & Đấu thầu/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Tiến độ Thực hiện Triển khai Dự án/i)).toBeInTheDocument();
+    // Hiển thị tách biệt cả GĐ1 (Đấu thầu) & GĐ2 (Triển khai) trên Tổng quan Dự án
+    expect(screen.getByText(/Giai đoạn 1: Tiền dự án & Đấu thầu/i)).toBeInTheDocument();
+    expect(screen.getByText(/Giai đoạn 2: Mua hàng, Giao nhận, Thi công & Bàn giao/i)).toBeInTheDocument();
 
     // Phễu Lô hàng, Cảnh báo điểm nghẽn & Mặt hàng cần theo dõi tiến độ
     expect(screen.getByText(/Phễu Vòng đời Lô hàng/i)).toBeInTheDocument();

@@ -151,14 +151,17 @@ export default function DashboardPage({
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Tiến độ Triển khai Dự án</span>
+            <span>Tiến độ Dự án (GĐ1 + GĐ2)</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-xl font-bold text-blue-700 tabular-nums">
             {twoPhaseProgress.execution.completionPercent}%
           </div>
           <div className="text-xs text-slate-500 tabular-nums">
-            Hoàn thành: <strong>{twoPhaseProgress.execution.completed}/{twoPhaseProgress.execution.total}</strong> hạng mục triển khai
+            Triển khai (GĐ2): <strong>{twoPhaseProgress.execution.completed}/{twoPhaseProgress.execution.total}</strong>
+            {twoPhaseProgress.preProject?.hasLinkedBid && (
+              <> · Tiền DA (GĐ1): <strong>{twoPhaseProgress.preProject.completionPercent}%</strong></>
+            )}
           </div>
         </div>
 
@@ -211,11 +214,10 @@ export default function DashboardPage({
         </div>
       </div>
 
-      {/* Chart 3: Execution Progress Only */}
+      {/* Chart 3: Unified Two-Phase Progress (Pre-Project + Execution) */}
       <TwoPhaseProgressChart
         twoPhaseProgress={twoPhaseProgress}
-        executionOnly
-        title="Biểu đồ 3: Tiến độ Triển khai theo từng bước"
+        title="Biểu đồ 3: Tiến độ Toàn trình 2 Giai đoạn (Đấu thầu & Triển khai)"
       />
 
       {/* Chart 4: Smart External Cost Analytics */}

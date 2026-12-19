@@ -122,18 +122,27 @@ public class ProjectsService {
                 : "active");
         entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
         ProjectEntity saved = projectRepository.save(entity);
-        if (!Boolean.FALSE.equals(body.get("autoApplyTaskTemplate"))
-                && !projectTaskRepository.existsByProjectId(saved.getId())) {
-            List<ProjectTaskEntity> defaults = ProjectTasksService.buildDefaultTasks(saved.getId(), leaderId);
-            projectTaskRepository.saveAll(defaults);
-        }
         if (sourceBidId != null) {
+            List<ProjectTaskEntity> bidTasks = projectTaskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(sourceBidId);
+            if (!bidTasks.isEmpty()) {
+                for (ProjectTaskEntity bt : bidTasks) {
+                    if (bt.getProjectId() == null || bt.getProjectId().isBlank()) {
+                        bt.setProjectId(saved.getId());
+                    }
+                }
+                projectTaskRepository.saveAll(bidTasks);
+            }
             bidPackageRepository.findById(sourceBidId).ifPresent(pkg -> {
                 if (pkg.getLinkedProjectId() == null || pkg.getLinkedProjectId().isBlank()) {
                     pkg.setLinkedProjectId(saved.getId());
                     bidPackageRepository.save(pkg);
                 }
             });
+        }
+        if (!Boolean.FALSE.equals(body.get("autoApplyTaskTemplate"))
+                && !projectTaskRepository.existsByProjectId(saved.getId())) {
+            List<ProjectTaskEntity> defaults = ProjectTasksService.buildDefaultTasks(saved.getId(), leaderId);
+            projectTaskRepository.saveAll(defaults);
         }
         return saved;
     }

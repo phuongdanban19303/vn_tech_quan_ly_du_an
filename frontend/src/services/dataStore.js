@@ -1,9 +1,15 @@
 import { createUser, updateUser } from '../domain/users-roles.js';
 import {
+  DEFAULT_BIDDING_TASK_TEMPLATE,
+  DEFAULT_EXECUTION_TASK_TEMPLATE,
+  buildDefaultBidTasks,
   buildDefaultProjectTasks,
+  buildInitialBidTasks,
+  buildTasksFromTemplateItems,
   claimProjectTask as claimProjectTaskDomain,
   createProjectTask as createProjectTaskDomain,
   deleteProjectTask as deleteProjectTaskDomain,
+  linkBidTasksToProject,
   updateProjectTask as updateProjectTaskDomain
 } from '../domain/project-tasks.js';
 import {
@@ -358,7 +364,17 @@ export function createDataStore({ empty = false } = {}) {
         if (Array.isArray(partial.deliveries)) next.deliveries = partial.deliveries;
         if (Array.isArray(partial.constructions)) next.constructions = partial.constructions;
         if (Array.isArray(partial.acceptances)) next.acceptances = partial.acceptances;
-        if (Array.isArray(partial.projectTasks)) next.projectTasks = partial.projectTasks;
+        if (partial.bidPackageId && Array.isArray(partial.projectTasks)) {
+          const bidId = partial.bidPackageId;
+          const kept = (state.projectTasks || []).filter((t) => t.bidPackageId !== bidId);
+          const mergedMap = new Map();
+          for (const t of [...kept, ...partial.projectTasks]) {
+            if (t && t.id) mergedMap.set(t.id, t);
+          }
+          next.projectTasks = Array.from(mergedMap.values());
+        } else if (Array.isArray(partial.projectTasks)) {
+          next.projectTasks = partial.projectTasks;
+        }
       }
       state = next;
       return state;
@@ -736,9 +752,15 @@ export function createDataStore({ empty = false } = {}) {
           nextAcceptances = [...nextAcceptances, initialAcc];
         }
       }
-      const nextProjectTasks = input?.autoApplyTaskTemplate === false
-        ? (state.projectTasks || [])
-        : [...(state.projectTasks || []), ...buildDefaultProjectTasks(created.id, created.leaderId)];
+      let nextProjectTasks = [...(state.projectTasks || [])];
+      if (created.sourceBidPackageId) {
+        const linked = linkBidTasksToProject(nextProjectTasks, created.sourceBidPackageId, created.id);
+        nextProjectTasks = linked.updatedTasks;
+      }
+      const hasProjTasks = nextProjectTasks.some((t) => t && t.projectId === created.id);
+      if (input?.autoApplyTaskTemplate !== false && !hasProjTasks) {
+        nextProjectTasks = [...nextProjectTasks, ...buildDefaultProjectTasks(created.id, created.leaderId)];
+      }
       state = {
         ...state,
         projects: [...state.projects, created],
@@ -752,8 +774,9 @@ export function createDataStore({ empty = false } = {}) {
 
     addProjectTask(projectId, input) {
       const actor = getActiveActor();
+      const proj = (state.projects || []).find((p) => p.id === projectId);
       const created = createProjectTaskDomain(
-        { ...input, projectId },
+        { ...input, projectId, bidPackageId: input?.bidPackageId ?? proj?.sourceBidPackageId ?? null },
         {
           actor,
           users: state.users,
@@ -765,23 +788,45 @@ export function createDataStore({ empty = false } = {}) {
       return created;
     },
 
-    applyProjectTaskTemplate(projectId, mode = 'skip_if_exists') {
+    applyProjectTaskTemplate(projectId, modeOrOptions = 'skip_if_exists') {
       guardAction(PERMISSION_ACTIONS.MANAGE_PROJECTS);
       const actor = getActiveActor();
-      const current = (state.projectTasks || []).filter((t) => t.projectId === projectId);
-      if (mode === 'skip_if_exists' && current.length > 0) {
+      const proj = (state.projects || []).find((p) => p.id === projectId);
+      const current = (state.projectTasks || []).filter(
+        (t) => t.projectId === projectId || (proj?.sourceBidPackageId && t.bidPackageId === proj.sourceBidPackageId)
+      );
+      const opts = typeof modeOrOptions === 'string' ? { mode: modeOrOptions } : (modeOrOptions || {});
+      const mode = opts.mode || 'skip_if_exists';
+      if (!opts.items && mode === 'skip_if_exists' && current.length > 0) {
         return current;
       }
-      const generated = buildDefaultProjectTasks(projectId, actor?.id || null);
+      const sourceItems = opts.items || (
+        proj?.sourceBidPackageId
+          ? [...DEFAULT_BIDDING_TASK_TEMPLATE, ...DEFAULT_EXECUTION_TASK_TEMPLATE]
+          : [...DEFAULT_EXECUTION_TASK_TEMPLATE]
+      );
+      const generated = buildTasksFromTemplateItems(sourceItems, {
+        projectId,
+        bidPackageId: proj?.sourceBidPackageId || null,
+        existingTasks: current,
+        skipExistingTitles: mode !== 'append',
+        users: state.users,
+        createdBy: actor?.id || null
+      });
       state = { ...state, projectTasks: [...(state.projectTasks || []), ...generated] };
       persist();
-      return state.projectTasks.filter((t) => t.projectId === projectId);
+      return state.projectTasks.filter(
+        (t) => t.projectId === projectId || (proj?.sourceBidPackageId && t.bidPackageId === proj.sourceBidPackageId)
+      );
     },
 
     editProjectTask(projectId, taskId, patch) {
       const actor = getActiveActor();
+      const proj = (state.projects || []).find((p) => p.id === projectId);
       const list = state.projectTasks || [];
-      const current = list.find((t) => t.id === taskId && t.projectId === projectId);
+      const current = list.find(
+        (t) => t.id === taskId && (t.projectId === projectId || (proj?.sourceBidPackageId && t.bidPackageId === proj.sourceBidPackageId))
+      );
       if (!current) throw new Error(`Không tìm thấy đầu việc "${taskId}".`);
       const updated = updateProjectTaskDomain(current, patch, { actor, users: state.users });
       state = {
@@ -794,8 +839,11 @@ export function createDataStore({ empty = false } = {}) {
 
     claimProjectTask(projectId, taskId) {
       const actor = getActiveActor();
+      const proj = (state.projects || []).find((p) => p.id === projectId);
       const list = state.projectTasks || [];
-      const current = list.find((t) => t.id === taskId && t.projectId === projectId);
+      const current = list.find(
+        (t) => t.id === taskId && (t.projectId === projectId || (proj?.sourceBidPackageId && t.bidPackageId === proj.sourceBidPackageId))
+      );
       if (!current) throw new Error(`Không tìm thấy đầu việc "${taskId}".`);
       const claimed = claimProjectTaskDomain(current, { actor });
       state = {
@@ -812,6 +860,86 @@ export function createDataStore({ empty = false } = {}) {
       state = { ...state, projectTasks: next };
       persist();
       return { deletedTaskId: taskId, projectId };
+    },
+
+    addBidTask(bidPackageId, input) {
+      const actor = getActiveActor();
+      const pkg = (state.bidPackages || []).find((b) => b.id === bidPackageId);
+      if (!pkg) throw new Error(`Không tìm thấy gói thầu "${bidPackageId}".`);
+      const created = createProjectTaskDomain(
+        { ...input, bidPackageId, projectId: pkg.linkedProjectId || null, phase: input?.phase || (input?.stepCode ? undefined : 'PRE_PROJECT') },
+        {
+          actor,
+          users: state.users,
+          existingCount: (state.projectTasks || []).filter((t) => t.bidPackageId === bidPackageId).length
+        }
+      );
+      state = { ...state, projectTasks: [...(state.projectTasks || []), created] };
+      persist();
+      return created;
+    },
+
+    applyBidTaskTemplate(bidPackageId, modeOrOptions = 'skip_if_exists') {
+      guardAction(PERMISSION_ACTIONS.MANAGE_PROJECTS);
+      const actor = getActiveActor();
+      const pkg = (state.bidPackages || []).find((b) => b.id === bidPackageId);
+      if (!pkg) throw new Error(`Không tìm thấy gói thầu "${bidPackageId}".`);
+      const current = (state.projectTasks || []).filter(
+        (t) => t.bidPackageId === bidPackageId || (pkg.linkedProjectId && t.projectId === pkg.linkedProjectId)
+      );
+      const opts = typeof modeOrOptions === 'string' ? { mode: modeOrOptions } : (modeOrOptions || {});
+      const mode = opts.mode || 'skip_if_exists';
+      if (!opts.items && mode === 'skip_if_exists' && current.length > 0) {
+        return current;
+      }
+      const sourceItems = opts.items || [...DEFAULT_BIDDING_TASK_TEMPLATE, ...DEFAULT_EXECUTION_TASK_TEMPLATE];
+      const generated = buildTasksFromTemplateItems(sourceItems, {
+        bidPackageId,
+        projectId: pkg.linkedProjectId || null,
+        existingTasks: current,
+        skipExistingTitles: mode !== 'append',
+        users: state.users,
+        createdBy: actor?.id || pkg.createdBy || null
+      });
+      state = { ...state, projectTasks: [...(state.projectTasks || []), ...generated] };
+      persist();
+      return state.projectTasks.filter((t) => t.bidPackageId === bidPackageId);
+    },
+
+    editBidTask(bidPackageId, taskId, patch) {
+      const actor = getActiveActor();
+      const list = state.projectTasks || [];
+      const current = list.find((t) => t.id === taskId && t.bidPackageId === bidPackageId);
+      if (!current) throw new Error(`Không tìm thấy đầu việc "${taskId}".`);
+      const updated = updateProjectTaskDomain(current, patch, { actor, users: state.users });
+      state = {
+        ...state,
+        projectTasks: list.map((t) => (t.id === taskId ? updated : t))
+      };
+      persist();
+      return updated;
+    },
+
+    claimBidTask(bidPackageId, taskId) {
+      const actor = getActiveActor();
+      const list = state.projectTasks || [];
+      const current = list.find((t) => t.id === taskId && t.bidPackageId === bidPackageId);
+      if (!current) throw new Error(`Không tìm thấy đầu việc "${taskId}".`);
+      const claimed = claimProjectTaskDomain(current, { actor });
+      state = {
+        ...state,
+        projectTasks: list.map((t) => (t.id === taskId ? claimed : t))
+      };
+      persist();
+      return claimed;
+    },
+
+    removeBidTask(bidPackageId, taskId) {
+      const actor = getActiveActor();
+      const next = deleteProjectTaskDomain(taskId, state.projectTasks || [], { actor });
+      state = { ...state, projectTasks: next };
+      persist();
+      return { deletedTaskId: taskId, bidPackageId };
     },
 
     addAllocation(projectId, input) {
@@ -998,7 +1126,17 @@ export function createDataStore({ empty = false } = {}) {
         users: state.users,
         existingPackages: currentList
       });
-      state = { ...state, bidPackages: [created, ...currentList] };
+      const initialTasks = buildInitialBidTasks(created.id, {
+        initialTasks: input?.initialTasks,
+        autoApplyTaskTemplate: input?.autoApplyTaskTemplate,
+        users: state.users,
+        createdBy: created.createdBy || null
+      });
+      state = {
+        ...state,
+        bidPackages: [created, ...currentList],
+        projectTasks: [...(state.projectTasks || []), ...initialTasks]
+      };
       persist();
       return created;
     },
@@ -1096,10 +1234,16 @@ export function createDataStore({ empty = false } = {}) {
         ...options
       });
       const projectWithBid = { ...result.project, sourceBidPackageId: bidId };
+      const linked = linkBidTasksToProject(state.projectTasks || [], bidId, projectWithBid.id);
+      let nextTasks = linked.updatedTasks;
+      if (linked.linkedCount === 0 && !nextTasks.some((t) => t && t.projectId === projectWithBid.id)) {
+        nextTasks = [...nextTasks, ...buildDefaultProjectTasks(projectWithBid.id, projectWithBid.leaderId)];
+      }
       state = {
         ...state,
         bidPackages: currentList.map((b) => (b.id === bidId ? result.bidPackage : b)),
-        projects: [...state.projects, projectWithBid]
+        projects: [...state.projects, projectWithBid],
+        projectTasks: nextTasks
       };
       persist();
       return { ...result, project: projectWithBid };

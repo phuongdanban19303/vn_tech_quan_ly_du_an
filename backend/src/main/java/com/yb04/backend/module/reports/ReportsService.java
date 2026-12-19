@@ -31,6 +31,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -103,18 +104,22 @@ public class ReportsService {
         List<ConstructionTaskEntity> constructions = constructionRepository.findByProjectId(projectId);
         List<AcceptanceDossierEntity> acceptances = acceptanceRepository.findByProjectId(projectId)
                 .map(List::of).orElse(List.of());
-        List<ProjectTaskEntity> projectTasks = projectTaskRepository.findByProjectIdOrderBySortOrderAscCreatedAtAsc(projectId);
+        List<ProjectTaskEntity> projectTasks = projectTaskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId());
 
+        List<TaskRecord> preTasks = extractPreProjectTasks(linkedBids, projectMap, projectTasks, now);
         List<TaskRecord> executionTasks = extractExecutionTasks(List.of(project), procurements, deliveries, constructions, acceptances, projectTasks, now);
+        List<TaskRecord> combinedTasks = new ArrayList<>(preTasks.size() + executionTasks.size());
+        combinedTasks.addAll(preTasks);
+        combinedTasks.addAll(executionTasks);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("projectId", project.getId());
         result.put("projectCode", project.getCode());
         result.put("projectName", project.getName());
         result.put("generatedAt", evalNow);
-        result.put("workloadPie", buildWorkloadPie(executionTasks, userMap, activeOnly));
-        result.put("workloadPieActive", buildWorkloadPie(executionTasks, userMap, true));
-        result.put("personnelProgress", buildPersonnelProgress(executionTasks, userMap));
+        result.put("workloadPie", buildWorkloadPie(combinedTasks, userMap, activeOnly));
+        result.put("workloadPieActive", buildWorkloadPie(combinedTasks, userMap, true));
+        result.put("personnelProgress", buildPersonnelProgress(combinedTasks, userMap));
         result.put("twoPhaseProgress", buildTwoPhaseProgress(linkedBids, allocations, procurements, deliveries, constructions, acceptances));
         result.put("externalCosts", buildExternalCosts(List.of(project), deliveries, constructions));
         result.put("goodsFunnel", buildGoodsFunnel(allocations, procurements, deliveries, constructions));
@@ -161,11 +166,14 @@ public class ReportsService {
                 .filter(c -> projectIds.contains(c.getProjectId())).toList();
         List<AcceptanceDossierEntity> scopedAccs = acceptanceRepository.findAll().stream()
                 .filter(a -> projectIds.contains(a.getProjectId())).toList();
+        Set<String> bidIds = scopedBids.stream().map(BidPackageEntity::getId).collect(Collectors.toSet());
         List<ProjectTaskEntity> scopedProjectTasks = projectTaskRepository.findAll().stream()
-                .filter(t -> projectIds.contains(t.getProjectId())).toList();
+                .filter(t -> (t.getProjectId() != null && projectIds.contains(t.getProjectId()))
+                        || (t.getBidPackageId() != null && bidIds.contains(t.getBidPackageId())))
+                .toList();
 
         List<TaskRecord> allTasks = new ArrayList<>();
-        allTasks.addAll(extractPreProjectTasks(scopedBids, projectMap, now));
+        allTasks.addAll(extractPreProjectTasks(scopedBids, projectMap, scopedProjectTasks, now));
         allTasks.addAll(extractExecutionTasks(scopedProjects, scopedProcs, scopedDels, scopedCons, scopedAccs, scopedProjectTasks, now));
 
         Map<String, Object> externalCosts = buildExternalCosts(scopedProjects, scopedDels, scopedCons);
@@ -285,8 +293,15 @@ public class ReportsService {
     }
 
     @SuppressWarnings("unchecked")
-    private List<TaskRecord> extractPreProjectTasks(List<BidPackageEntity> bids, Map<String, ProjectEntity> projectMap, Instant now) {
+    private List<TaskRecord> extractPreProjectTasks(
+            List<BidPackageEntity> bids,
+            Map<String, ProjectEntity> projectMap,
+            List<ProjectTaskEntity> projectTasks,
+            Instant now
+    ) {
         List<TaskRecord> tasks = new ArrayList<>();
+        Map<String, BidPackageEntity> bidMap = bids.stream()
+                .collect(Collectors.toMap(BidPackageEntity::getId, b -> b, (a, b) -> a));
         for (BidPackageEntity bid : bids) {
             ProjectEntity linked = bid.getLinkedProjectId() != null ? projectMap.get(bid.getLinkedProjectId()) : null;
             String projId = linked != null ? linked.getId() : bid.getId();
@@ -349,6 +364,26 @@ public class ReportsService {
                     ));
                 }
             }
+        }
+        for (ProjectTaskEntity pt : projectTasks) {
+            if (pt.getAssigneeId() == null || pt.getAssigneeId().isBlank()) continue;
+            boolean isPre = "PRE_PROJECT".equalsIgnoreCase(pt.getPhase())
+                    || (pt.getStepCode() != null && pt.getStepCode().toUpperCase(Locale.ROOT).startsWith("DT_"));
+            if (!isPre) continue;
+            BidPackageEntity linkedBid = pt.getBidPackageId() != null ? bidMap.get(pt.getBidPackageId()) : null;
+            ProjectEntity proj = pt.getProjectId() != null
+                    ? projectMap.get(pt.getProjectId())
+                    : (linkedBid != null && linkedBid.getLinkedProjectId() != null ? projectMap.get(linkedBid.getLinkedProjectId()) : null);
+            if (linkedBid == null && proj == null) continue;
+            String resolvedProjId = proj != null ? proj.getId() : linkedBid.getId();
+            String resolvedProjName = proj != null ? proj.getName() : linkedBid.getDisplayName();
+            boolean done = "completed".equals(pt.getStatus());
+            int pct = done ? 100 : ("in_progress".equals(pt.getStatus()) ? 50 : 0);
+            tasks.add(new TaskRecord(
+                    "pre-ptask-" + pt.getId(), pt.getAssigneeId(), resolvedProjId, resolvedProjName,
+                    "PRE_PROJECT", "Kế hoạch ĐT · " + pt.getStepCode(), pt.getTitle(),
+                    pct, pt.getStatus(), pt.getDueDate(), done, !done && isDatePast(pt.getDueDate(), now)
+            ));
         }
         return tasks;
     }
@@ -428,6 +463,10 @@ public class ReportsService {
         for (ProjectTaskEntity pt : projectTasks) {
             ProjectEntity proj = projMap.get(pt.getProjectId());
             if (proj == null || pt.getAssigneeId() == null || pt.getAssigneeId().isBlank()) continue;
+            if ("PRE_PROJECT".equalsIgnoreCase(pt.getPhase())
+                    || (pt.getStepCode() != null && pt.getStepCode().toUpperCase(Locale.ROOT).startsWith("DT_"))) {
+                continue;
+            }
             boolean done = "completed".equals(pt.getStatus());
             int pct = done ? 100 : ("in_progress".equals(pt.getStatus()) ? 50 : 0);
             tasks.add(new TaskRecord(

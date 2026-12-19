@@ -190,10 +190,13 @@ export const backendAdapter = {
   createProjectTask(projectId, input) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks`, { method: 'POST', body: input });
   },
-  applyProjectTaskTemplate(projectId, mode = 'skip_if_exists') {
+  applyProjectTaskTemplate(projectId, modeOrOptions = 'skip_if_exists') {
+    const body = typeof modeOrOptions === 'string'
+      ? { mode: modeOrOptions }
+      : { mode: modeOrOptions?.mode || 'fill_missing', ...(modeOrOptions?.items ? { items: modeOrOptions.items } : {}) };
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks/apply-template`, {
       method: 'POST',
-      body: { mode }
+      body
     });
   },
   updateProjectTask(projectId, taskId, patch) {
@@ -209,6 +212,43 @@ export const backendAdapter = {
   },
   deleteProjectTask(projectId, taskId) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE'
+    });
+  },
+  fetchWorkspaceTasks({ phase = 'ALL', status = 'ALL', scope = 'all', bidPackageId = '', projectId = '' } = {}) {
+    const params = new URLSearchParams({ phase, status, scope });
+    if (bidPackageId) params.set('bidPackageId', bidPackageId);
+    if (projectId) params.set('projectId', projectId);
+    return apiRequest(`/api/tasks/workspace?${params.toString()}`);
+  },
+  fetchBidTasks(bidId) {
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(bidId)}/tasks`);
+  },
+  createBidTask(bidId, input) {
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(bidId)}/tasks`, { method: 'POST', body: input });
+  },
+  applyBidTaskTemplate(bidId, modeOrOptions = 'skip_if_exists') {
+    const body = typeof modeOrOptions === 'string'
+      ? { mode: modeOrOptions }
+      : { mode: modeOrOptions?.mode || 'fill_missing', ...(modeOrOptions?.items ? { items: modeOrOptions.items } : {}) };
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(bidId)}/tasks/apply-template`, {
+      method: 'POST',
+      body
+    });
+  },
+  updateBidTask(bidId, taskId, patch) {
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(bidId)}/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: patch
+    });
+  },
+  claimBidTask(bidId, taskId) {
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(bidId)}/tasks/${encodeURIComponent(taskId)}/claim`, {
+      method: 'POST'
+    });
+  },
+  deleteBidTask(bidId, taskId) {
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(bidId)}/tasks/${encodeURIComponent(taskId)}`, {
       method: 'DELETE'
     });
   },

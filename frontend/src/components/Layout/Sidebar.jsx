@@ -14,13 +14,13 @@ import {
 } from 'lucide-react';
 
 const COMPANY_NAV = [
+  { id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo },
   { id: 'portfolio', label: 'Báo cáo tổng Các dự án', icon: BarChart3 },
   { id: 'bidding', label: 'Đấu thầu & Nhận dự án', icon: Gavel }
 ];
 
 const PROJECT_NAV = [
   { id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard },
-  { id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo },
   { id: 'locations', label: 'Cây Địa điểm Triển khai', icon: FolderTree },
   { id: 'fulfillment', label: 'Quy trình Cấp hàng (5 Bước)', icon: Truck }
 ];
@@ -42,7 +42,7 @@ export default function Sidebar({
   onCloseMobile,
   isLeader = true
 }) {
-  const companyItems = isLeader ? COMPANY_NAV : COMPANY_NAV.filter((item) => item.id === 'bidding');
+  const companyItems = isLeader ? COMPANY_NAV : COMPANY_NAV.filter((item) => item.id !== 'portfolio');
   return (
     <>
       {mobileOpen && (

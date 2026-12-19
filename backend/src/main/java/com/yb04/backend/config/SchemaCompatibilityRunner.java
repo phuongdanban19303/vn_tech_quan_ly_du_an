@@ -1,0 +1,107 @@
+package com.yb04.backend.config;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * Ensures existing PostgreSQL schemas created prior to SPEC-015 are upgraded cleanly
+ * on startup without dropping data (H2 test databases are skipped safely).
+ */
+@Component
+@Order(5)
+public class SchemaCompatibilityRunner implements ApplicationRunner {
+    private static final Logger LOGGER = LoggerFactory.getLogger(SchemaCompatibilityRunner.class);
+
+    private final DataSource dataSource;
+    private final JdbcTemplate jdbcTemplate;
+
+    public SchemaCompatibilityRunner(DataSource dataSource, JdbcTemplate jdbcTemplate) {
+        this.dataSource = dataSource;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        if (!isPostgreSql()) {
+            return;
+        }
+        migrateProjectTasksLifecycleColumns();
+    }
+
+    private boolean isPostgreSql() {
+        try (Connection conn = dataSource.getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            return product != null && product.toLowerCase().contains("postgres");
+        } catch (SQLException ex) {
+            LOGGER.warn("Could not inspect database product for compatibility migration: {}", ex.getMessage());
+            return false;
+        }
+    }
+
+    private void migrateProjectTasksLifecycleColumns() {
+        runStep("add bid_package_id", () -> jdbcTemplate.execute("ALTER TABLE project_tasks ADD COLUMN IF NOT EXISTS bid_package_id VARCHAR(64)"));
+        runStep("add phase", () -> jdbcTemplate.execute("ALTER TABLE project_tasks ADD COLUMN IF NOT EXISTS phase VARCHAR(32) NOT NULL DEFAULT 'EXECUTION'"));
+        runStep("drop project_id not null", () -> jdbcTemplate.execute("ALTER TABLE project_tasks ALTER COLUMN project_id DROP NOT NULL"));
+        runStep("drop old phase/step check constraints", () -> jdbcTemplate.execute("""
+                DO $$
+                DECLARE
+                    con_rec RECORD;
+                BEGIN
+                    FOR con_rec IN
+                        SELECT conname
+                        FROM pg_constraint
+                        WHERE conrelid = 'project_tasks'::regclass
+                          AND contype = 'c'
+                          AND (
+                              pg_get_constraintdef(oid) LIKE '%step_code%'
+                              OR pg_get_constraintdef(oid) LIKE '%phase%'
+                          )
+                    LOOP
+                        EXECUTE 'ALTER TABLE project_tasks DROP CONSTRAINT IF EXISTS ' || quote_ident(con_rec.conname);
+                    END LOOP;
+                END $$;
+                """));
+        runStep("add phase check", () -> jdbcTemplate.execute("""
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'project_tasks'::regclass AND conname = 'chk_project_tasks_phase') THEN
+                        ALTER TABLE project_tasks ADD CONSTRAINT chk_project_tasks_phase CHECK (phase IN ('PRE_PROJECT', 'EXECUTION'));
+                    END IF;
+                END $$;
+                """));
+        runStep("add step check", () -> jdbcTemplate.execute("""
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'project_tasks'::regclass AND conname = 'chk_project_tasks_step') THEN
+                        ALTER TABLE project_tasks ADD CONSTRAINT chk_project_tasks_step CHECK (step_code IN ('DT_B1', 'DT_B2', 'DT_B3', 'DT_B4', 'B1', 'B2', 'B3', 'B4', 'B5', 'CHUNG'));
+                    END IF;
+                END $$;
+                """));
+        runStep("add owner check", () -> jdbcTemplate.execute("""
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'project_tasks'::regclass AND conname = 'chk_project_tasks_owner') THEN
+                        ALTER TABLE project_tasks ADD CONSTRAINT chk_project_tasks_owner CHECK (project_id IS NOT NULL OR bid_package_id IS NOT NULL);
+                    END IF;
+                END $$;
+                """));
+        runStep("backfill PRE_PROJECT phase", () -> jdbcTemplate.execute("UPDATE project_tasks SET phase = 'PRE_PROJECT' WHERE step_code LIKE 'DT_%' AND phase <> 'PRE_PROJECT'"));
+        runStep("create bid_step index", () -> jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_project_tasks_bid_step ON project_tasks (bid_package_id, step_code)"));
+    }
+
+    private void runStep(String label, Runnable sqlStep) {
+        try {
+            sqlStep.run();
+        } catch (Exception ex) {
+            LOGGER.warn("PostgreSQL compatibility step '{}' note: {}", label, ex.getMessage());
+        }
+    }
+}

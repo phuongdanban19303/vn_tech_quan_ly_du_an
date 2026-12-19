@@ -183,22 +183,29 @@ function buildFixtureState() {
   };
 }
 
-test('T6: buildProjectOverviewReport tổng hợp chuẩn 4 biểu đồ, tách biệt 2 giai đoạn, tính drill-down, chi phí ngoài, phễu & cảnh báo', () => {
+test('T6: buildProjectOverviewReport tổng hợp chuẩn biểu đồ 2 giai đoạn (Đấu thầu + Triển khai), drill-down, chi phí ngoài, phễu & cảnh báo', () => {
   const report = buildProjectOverviewReport(buildFixtureState(), 'proj-1', { now: NOW });
 
-  // 1. Workload Pie: chỉ chứa nhân sự có taskCount > 0 trong giai đoạn Triển khai (không trộn Đấu thầu)
+  // 1. Workload Pie: bao gồm nhân sự từ cả Giai đoạn 1 (Đấu thầu: u1) và Giai đoạn 2 (Triển khai: u3) theo SPEC-015
+  assert.equal(report.workloadPie.some((s) => s.userId === 'u1'), true);
+  assert.equal(report.workloadPie.some((s) => s.userId === 'u3'), true);
   assert.equal(report.workloadPie.some((s) => s.userId === 'u4'), false);
   const totalShare = report.workloadPie.reduce((sum, s) => sum + s.sharePercent, 0);
   assert.ok(totalShare >= 99.5 && totalShare <= 100.5);
 
-  // 2. Personnel Progress + Drill-down tasks (chỉ chứa EXECUTION, không trộn PRE_PROJECT)
+  // 2. Personnel Progress + Drill-down tasks: bao gồm cả PRE_PROJECT (d2) lẫn EXECUTION (con-1, con-2)
   const u3Prog = report.personnelProgress.find((p) => p.userId === 'u3');
   assert.ok(u3Prog);
-  assert.equal(u3Prog.totalTasks, 2); // 2 B4 constructions
-  assert.equal(u3Prog.completedTasks, 1);
+  assert.equal(u3Prog.totalTasks, 3); // 1 B3 bid doc (d2) + 2 B4 constructions
+  assert.equal(u3Prog.completedTasks, 2); // d2 approved + con-1 completed
   assert.equal(u3Prog.overdueCount, 1); // con-2 promised 12-15 < 12-16
-  assert.equal(u3Prog.tasks.length, 2);
-  assert.equal(u3Prog.tasks.every((t) => t.phase === 'EXECUTION'), true);
+  assert.equal(u3Prog.tasks.length, 3);
+  assert.equal(u3Prog.tasks.some((t) => t.phase === 'PRE_PROJECT'), true);
+  assert.equal(u3Prog.tasks.some((t) => t.phase === 'EXECUTION'), true);
+  const u1Prog = report.personnelProgress.find((p) => p.userId === 'u1');
+  assert.ok(u1Prog);
+  assert.equal(u1Prog.tasks.some((t) => t.phase === 'PRE_PROJECT'), true);
+  assert.equal(u1Prog.tasks.some((t) => t.phase === 'EXECUTION'), true);
 
   // 3. Two-Phase Progress tách riêng Pre-Project (SPEC-002) vs Execution (SPEC-003)
   assert.equal(report.twoPhaseProgress.preProject.hasLinkedBid, true);

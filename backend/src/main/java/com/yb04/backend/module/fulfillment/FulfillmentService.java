@@ -119,7 +119,7 @@ public class FulfillmentService {
         data.put("constructions", constructionRepository.findByProjectId(projectId));
         data.put("acceptance", acceptance);
         data.put("allocations", allocationRepository.findByProjectId(projectId));
-        data.put("projectTasks", projectTaskRepository.findByProjectIdOrderBySortOrderAscCreatedAtAsc(projectId));
+        data.put("projectTasks", projectTaskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId()));
         data.put("locations", locationsService.findAll(projectId));
         data.put("partners", partnersService.findAll(null));
         data.put("products", productRepository.findAll());
