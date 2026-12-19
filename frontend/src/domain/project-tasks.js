@@ -434,7 +434,7 @@ export function claimProjectTask(task, context = {}) {
     claimedAt: now,
     status: current.status === PROJECT_TASK_STATUSES.COMPLETED
       ? PROJECT_TASK_STATUSES.COMPLETED
-      : PROJECT_TASK_STATUSES.IN_PROGRESS
+      : PROJECT_TASK_STATUSES.PENDING
   };
 }
 
@@ -460,7 +460,8 @@ export function updateProjectTask(task, patch, context = {}) {
 
   const actorIsLeader = !actor || isLeader(actor);
   const nextStatus = updates.status !== undefined ? validateTaskStatus(updates.status) : current.status;
-  const nextAssigneeId = actorIsLeader && updates.assigneeId !== undefined
+  const isUnclaiming = updates.assigneeId !== undefined && (updates.assigneeId === null || String(updates.assigneeId).trim() === '');
+  const nextAssigneeId = updates.assigneeId !== undefined && (actorIsLeader || isUnclaiming)
     ? resolveAssigneeId(updates.assigneeId, users)
     : current.assigneeId;
 

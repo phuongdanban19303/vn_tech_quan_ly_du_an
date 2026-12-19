@@ -1,15 +1,14 @@
 import React, { useState } from 'react';
 import { Plus, ShieldCheck, FileSpreadsheet, Pencil, X } from 'lucide-react';
-import { JOB_TITLE_SUGGESTIONS } from '../domain/users-roles.js';
 import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 import { SYSTEM_ROLES, SYSTEM_ROLE_LABELS } from '../domain/auth-rbac.js';
+import { useToast } from '../contexts/ToastContext.jsx';
 
 const EMPTY_FORM = {
   fullName: '',
   phone: '',
   email: '',
-  department: 'Kế toán',
   systemRole: SYSTEM_ROLES.STAFF,
   password: ''
 };
@@ -27,6 +26,7 @@ export default function UsersPage({
   onUpdateUserRole,
   onBulkImportUsers
 }) {
+  const { toast } = useToast();
   const [showModal, setShowModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [showImport, setShowImport] = useState(false);
@@ -46,7 +46,6 @@ export default function UsersPage({
       fullName: user.fullName || '',
       phone: user.phone || '',
       email: user.email || '',
-      department: user.department || '',
       systemRole: user.systemRole || SYSTEM_ROLES.STAFF,
       password: ''
     });
@@ -63,7 +62,6 @@ export default function UsersPage({
           fullName: form.fullName,
           phone: form.phone,
           email: form.email,
-          department: form.department,
           systemRole: form.systemRole
         };
         if (form.password.trim()) {
@@ -77,7 +75,9 @@ export default function UsersPage({
       setEditingUser(null);
       setForm(EMPTY_FORM);
     } catch (err) {
-      setErrorMsg(err.message || 'Không thể lưu thông tin nhân sự.');
+      const msg = err.message || 'Không thể lưu thông tin nhân sự.';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
   };
 
@@ -89,7 +89,7 @@ export default function UsersPage({
         <div className="flex items-center gap-2 text-xs text-slate-600">
           <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
           <span>
-            Gán trực tiếp <strong>Quyền hệ thống</strong> (Leader / Nhân viên) và <strong>Chức danh</strong> (Quản lý dự án, Kế toán, Mua hàng, Kho vận...) ngay trên tài khoản — không cần gán lại vai trò động ở từng bước.
+            Gán trực tiếp <strong>Quyền hệ thống</strong> (Leader / Nhân viên) ngay trên tài khoản — không cần gán lại vai trò động ở từng bước.
           </span>
         </div>
 
@@ -161,11 +161,6 @@ export default function UsersPage({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-bold text-slate-900">{u.fullName}</h3>
-                    {u.department && (
-                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-semibold">
-                        {u.department}
-                      </span>
-                    )}
                   </div>
                   <div className="text-xs text-slate-500 mt-0.5">
                     {u.phone || '—'} • {u.email || u.username || '—'}
@@ -252,52 +247,17 @@ export default function UsersPage({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Quyền tài khoản *</label>
-                <select
-                  aria-label="Quyền tài khoản"
-                  value={form.systemRole}
-                  onChange={(e) => setForm({ ...form, systemRole: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
-                >
-                  <option value={SYSTEM_ROLES.STAFF}>{SYSTEM_ROLE_LABELS.STAFF}</option>
-                  <option value={SYSTEM_ROLES.LEADER}>{SYSTEM_ROLE_LABELS.LEADER}</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Chức danh / Vị trí *</label>
-                <input
-                  type="text"
-                  list="job-title-suggestions"
-                  value={form.department}
-                  onChange={(e) => setForm({ ...form, department: e.target.value })}
-                  placeholder="Kế toán, Quản lý dự án..."
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                />
-                <datalist id="job-title-suggestions">
-                  {JOB_TITLE_SUGGESTIONS.map((title) => (
-                    <option key={title} value={title} />
-                  ))}
-                </datalist>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-1">
-              {JOB_TITLE_SUGGESTIONS.map((title) => (
-                <button
-                  key={title}
-                  type="button"
-                  onClick={() => setForm({ ...form, department: title })}
-                  className={`px-2 py-0.5 rounded-full text-[11px] border cursor-pointer ${
-                    form.department === title
-                      ? 'bg-indigo-50 border-indigo-300 text-indigo-700 font-semibold'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  {title}
-                </button>
-              ))}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Quyền tài khoản *</label>
+              <select
+                aria-label="Quyền tài khoản"
+                value={form.systemRole}
+                onChange={(e) => setForm({ ...form, systemRole: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
+              >
+                <option value={SYSTEM_ROLES.STAFF}>{SYSTEM_ROLE_LABELS.STAFF}</option>
+                <option value={SYSTEM_ROLES.LEADER}>{SYSTEM_ROLE_LABELS.LEADER}</option>
+              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-3">

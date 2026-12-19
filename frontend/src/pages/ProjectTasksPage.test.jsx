@@ -5,9 +5,9 @@ import { AuthProvider } from '../contexts/AuthContext.jsx';
 import { FileViewerProvider } from '../contexts/FileViewerContext.jsx';
 import ProjectTasksPage from './ProjectTasksPage.jsx';
 
-const LEADER = { id: 'u1', fullName: 'Minh Leader', systemRole: 'LEADER', department: 'Quản lý dự án', active: true };
-const STAFF_KT = { id: 'u2', fullName: 'Hương Kế Toán', systemRole: 'STAFF', department: 'Kế toán', active: true };
-const STAFF_KHO = { id: 'u3', fullName: 'Nam Kho Vận', systemRole: 'STAFF', department: 'Kho vận & Giao nhận', active: true };
+const LEADER = { id: 'u1', fullName: 'Minh Leader', systemRole: 'LEADER', active: true };
+const STAFF_KT = { id: 'u2', fullName: 'Hương Kế Toán', systemRole: 'STAFF', active: true };
+const STAFF_KHO = { id: 'u3', fullName: 'Nam Kho Vận', systemRole: 'STAFF', active: true };
 const USERS = [LEADER, STAFF_KT, STAFF_KHO];
 const PROJECT = { id: 'proj-1', code: 'DA01', name: 'Dự án Trường học' };
 
@@ -377,14 +377,15 @@ describe('SPEC-014 F4: ProjectTasksPage — Khung mẫu 5 Bước, Giao/Xóa/S�
     fireEvent.click(screen.getByRole('button', { name: /Thực hiện công việc này \(ĐT · Bước 2\)/i }));
     expect(onJumpToBiddingStep).toHaveBeenCalledWith(2, 'b-st');
 
-    // 3. Chuyển sang tab "Bảng Kanban" 4 cột -> hiện cảnh báo quá hạn & mở chi tiết B2 -> Bước 2 Triển khai
+    // 3. Chuyển sang tab "Bảng Kanban" 3 cột -> hiện cảnh báo quá hạn & mở chi tiết B2 -> Bước 2 Triển khai
     fireEvent.click(screen.getByRole('tab', { name: /Bảng Kanban/i }));
     expect(screen.getByRole('tab', { name: /Bảng Kanban/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('task-kanban-board')).toBeInTheDocument();
     expect(screen.getByTestId('kanban-col-unclaimed')).toBeInTheDocument();
-    expect(screen.getByTestId('kanban-col-todo')).toBeInTheDocument();
+    expect(screen.queryByTestId('kanban-col-todo')).not.toBeInTheDocument();
     expect(screen.getByTestId('kanban-col-in_progress')).toBeInTheDocument();
     expect(screen.getByTestId('kanban-col-completed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mở Gói thầu/i })).not.toBeInTheDocument();
     expect(screen.getByText(/Quá hạn \d+ ngày/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Điều phối xe giao nhận' }));

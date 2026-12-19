@@ -54,7 +54,6 @@ export function createUser(input, existingUsers = []) {
   const fullName = requireNonEmptyString(data.fullName, 'Họ tên nhân sự');
   const phone = optionalString(data.phone, 'Số điện thoại');
   const email = optionalString(data.email, 'Email');
-  const department = optionalString(data.department, 'Phòng ban');
   const active = data.active === undefined ? true : Boolean(data.active);
   const systemRole = data.systemRole !== undefined && data.systemRole !== null && data.systemRole !== ''
     ? validateSystemRole(data.systemRole)
@@ -74,7 +73,7 @@ export function createUser(input, existingUsers = []) {
     throw new DomainError(ERROR_CODES.DUPLICATE_CODE, 409, `Mã nhân sự "${id}" đã tồn tại.`);
   }
 
-  return { id, fullName, phone, email, department, active, systemRole, username, password };
+  return { id, fullName, phone, email, active, systemRole, username, password };
 }
 
 /**
@@ -99,9 +98,6 @@ export function updateUser(userId, patch, existingUsers = []) {
       : current.fullName,
     phone: updates.phone !== undefined ? optionalString(updates.phone, 'Số điện thoại') : current.phone,
     email: updates.email !== undefined ? optionalString(updates.email, 'Email') : current.email,
-    department: updates.department !== undefined
-      ? optionalString(updates.department, 'Phòng ban')
-      : current.department,
     active: updates.active !== undefined ? Boolean(updates.active) : current.active,
     systemRole: updates.systemRole !== undefined
       ? validateSystemRole(updates.systemRole)

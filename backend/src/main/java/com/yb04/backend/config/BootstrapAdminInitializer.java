@@ -64,7 +64,6 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
         admin.setEmail(adminEmail);
         admin.setUsername(adminUsername);
         admin.setPhone("");
-        admin.setDepartment("Ban Quản lý Dự án");
         admin.setSystemRole(AuthService.ROLE_LEADER);
         admin.setPasswordHash(AuthService.hashPassword(adminPassword));
         admin.setActive(true);

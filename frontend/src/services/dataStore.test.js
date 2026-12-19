@@ -14,7 +14,7 @@ describe('T11: Local JSON DataStore', () => {
     expect(state.projects.length).toBeGreaterThanOrEqual(2);
     expect(state.steps.filter((s) => s.projectId === 'proj-yb04')).toHaveLength(10);
 
-    store.addUser({ fullName: 'Nhân sự mới', phone: '0909123456', department: 'Kế toán' });
+    store.addUser({ fullName: 'Nhân sự mới', phone: '0909123456' });
     const reloaded = createDataStore().getState();
     expect(reloaded.users.some((u) => u.fullName === 'Nhân sự mới')).toBe(true);
   });

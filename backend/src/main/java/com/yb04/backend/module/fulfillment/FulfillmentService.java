@@ -1475,6 +1475,7 @@ public class FulfillmentService {
             row.put("lineTotal", lineTotal);
             row.put("originType", originType);
             row.put("requiresInstallation", reqInstall);
+            row.put("note", ValidationUtils.optionalString(asString(map.get("note"))));
             normalized.add(row);
         }
         return normalized;
@@ -1573,6 +1574,44 @@ public class FulfillmentService {
         }
     }
 
+    private ProjectAllocationEntity resolveOrAutoCreateAllocation(
+            String projectId,
+            Map<?, ?> map,
+            List<ProjectAllocationEntity> allocs,
+            int fallbackQty
+    ) {
+        String rawAllocId = map.get("allocationId") != null ? asString(map.get("allocationId")).trim() : "";
+        if (!rawAllocId.isEmpty()) {
+            return allocs.stream()
+                    .filter(a -> a.getId().equals(rawAllocId))
+                    .findFirst()
+                    .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy hạng mục phân bổ \"" + rawAllocId + "\"."));
+        }
+        String rawProdId = map.get("productId") != null ? asString(map.get("productId")).trim() : "";
+        if (rawProdId.isEmpty()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Hạng mục phân bổ không được để trống.");
+        }
+        return allocs.stream()
+                .filter(a -> rawProdId.equals(a.getProductId()))
+                .findFirst()
+                .orElseGet(() -> {
+                    ProductEntity prod = productRepository.findById(rawProdId)
+                            .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy sản phẩm \"" + rawProdId + "\" trong danh mục."));
+                    ProjectAllocationEntity created = new ProjectAllocationEntity();
+                    created.setId("alloc-" + UUID.randomUUID().toString().substring(0, 8));
+                    created.setProjectId(projectId);
+                    created.setProductId(prod.getId());
+                    created.setTotalQty(Math.max(1, fallbackQty));
+                    created.setUnitPriceVat(prod.getUnitPriceVat() != null ? prod.getUnitPriceVat() : 0.0);
+                    created.setOriginType(prod.getOriginType() != null ? prod.getOriginType() : "DOMESTIC_VN");
+                    created.setRequiresInstallation(prod.getDefaultRequiresInstallation() != null ? prod.getDefaultRequiresInstallation() : true);
+                    created.setFulfillmentStatus("pending_purchase");
+                    ProjectAllocationEntity saved = allocationRepository.save(created);
+                    allocs.add(saved);
+                    return saved;
+                });
+    }
+
     private List<Map<String, Object>> validateOptionalDeliveryItems(Object raw, String projectId, String incidentNote) {
         if (raw == null) {
             return new ArrayList<>();
@@ -1583,17 +1622,15 @@ public class FulfillmentService {
         if (list.isEmpty()) {
             return new ArrayList<>();
         }
-        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        List<ProjectAllocationEntity> allocs = new ArrayList<>(allocationRepository.findByProjectId(projectId));
         List<Map<String, Object>> normalized = new ArrayList<>();
         for (Object entry : list) {
             if (!(entry instanceof Map<?, ?> map)) {
                 throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Hàng hóa giao nhận không hợp lệ.");
             }
-            String allocId = ValidationUtils.requireNonEmpty(asString(map.get("allocationId")), "Hạng mục phân bổ");
-            if (allocs.stream().noneMatch(a -> a.getId().equals(allocId))) {
-                throw DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy hạng mục phân bổ \"" + allocId + "\".");
-            }
             int totalQty = ValidationUtils.requirePositiveInt(asInt(map.get("totalDeliveredQty")), "Tổng số lượng giao");
+            ProjectAllocationEntity alloc = resolveOrAutoCreateAllocation(projectId, map, allocs, totalQty);
+            String allocId = alloc.getId();
             boolean hasSplit = map.containsKey("siteReceivedQty") || map.containsKey("offsiteStoredQty");
             int siteQty = hasSplit
                     ? ValidationUtils.requireNonNegativeInt(asInt(map.get("siteReceivedQty") != null ? map.get("siteReceivedQty") : 0), "SL nhận tại điểm")
@@ -1635,24 +1672,21 @@ public class FulfillmentService {
         if (list.isEmpty()) {
             return new ArrayList<>();
         }
-        List<ProjectAllocationEntity> allocs = allocationRepository.findByProjectId(projectId);
+        List<ProjectAllocationEntity> allocs = new ArrayList<>(allocationRepository.findByProjectId(projectId));
         List<Map<String, Object>> normalized = new ArrayList<>();
         for (Object entry : list) {
             if (!(entry instanceof Map<?, ?> map)) {
                 throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Hạng mục thi công không hợp lệ.");
             }
-            String allocId = ValidationUtils.requireNonEmpty(asString(map.get("allocationId")), "Hạng mục phân bổ");
-            ProjectAllocationEntity alloc = allocs.stream()
-                    .filter(a -> a.getId().equals(allocId))
-                    .findFirst()
-                    .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy hạng mục phân bổ \"" + allocId + "\"."));
+            int qty = ValidationUtils.requirePositiveInt(asInt(map.get("qty")), "Số lượng thi công");
+            ProjectAllocationEntity alloc = resolveOrAutoCreateAllocation(projectId, map, allocs, qty);
+            String allocId = alloc.getId();
             if (Boolean.FALSE.equals(alloc.getRequiresInstallation())) {
                 throw DomainException.conflict(
                         ErrorCode.INSTALLATION_NOT_REQUIRED,
                         "Hạng mục \"" + allocId + "\" thuộc nhóm Không lắp đặt (Không LĐ), không được lập phiếu Bước 4 Thi công."
                 );
             }
-            int qty = ValidationUtils.requirePositiveInt(asInt(map.get("qty")), "Số lượng thi công");
             normalized.add(Map.of("allocationId", allocId, "qty", qty));
         }
         return normalized;

@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 import {
   AlertTriangle,
   Building2,
@@ -381,7 +382,7 @@ export default function Step1OrderFormModal({
               >
                 {activeUsers.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.fullName}{u.department ? ` (${u.department})` : ''}
+                    {u.fullName} ({SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF})
                   </option>
                 ))}
               </select>
@@ -478,42 +479,8 @@ export default function Step1OrderFormModal({
               </div>
             )}
 
-            {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white rounded-lg p-3 border border-blue-100">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Tên / Địa chỉ Kho Công ty</label>
-                  <input
-                    type="text"
-                    value={form.hubLocationNote}
-                    onChange={(e) => setForm({ ...form, hubLocationNote: e.target.value })}
-                    placeholder="Kho chính Công ty"
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Người nhận tại kho</label>
-                  <input
-                    type="text"
-                    value={form.destinationContactName}
-                    onChange={(e) => setForm({ ...form, destinationContactName: e.target.value })}
-                    placeholder="Thủ kho / Lễ tân..."
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">SĐT liên hệ kho</label>
-                  <input
-                    type="text"
-                    value={form.destinationContactPhone}
-                    onChange={(e) => setForm({ ...form, destinationContactPhone: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-                  />
-                </div>
-              </div>
-            )}
-
             {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white rounded-lg p-3 border border-blue-100">
+              <div className="bg-white rounded-lg p-3 border border-blue-100">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Tên &amp; Địa chỉ Điểm tập kết khác *</label>
                   <input
@@ -522,24 +489,6 @@ export default function Step1OrderFormModal({
                     value={form.hubLocationNote}
                     onChange={(e) => setForm({ ...form, hubLocationNote: e.target.value })}
                     placeholder="VD: Kho tạm UBND xã Yên Bài..."
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Người giữ kho / Đầu mối</label>
-                  <input
-                    type="text"
-                    value={form.destinationContactName}
-                    onChange={(e) => setForm({ ...form, destinationContactName: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">SĐT đầu mối tập kết</label>
-                  <input
-                    type="text"
-                    value={form.destinationContactPhone}
-                    onChange={(e) => setForm({ ...form, destinationContactPhone: e.target.value })}
                     className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
                   />
                 </div>

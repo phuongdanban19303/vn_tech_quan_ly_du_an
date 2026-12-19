@@ -136,12 +136,7 @@ export function getReadyToDistributeBatches(procurements = [], deliveries = []) 
   const safeDels = Array.isArray(deliveries) ? deliveries : [];
 
   return safeProcs
-    .filter(
-      (b) =>
-        b &&
-        b.status === PROCUREMENT_STATUSES.RECEIVED &&
-        b.deliveryDestinationType !== DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE
-    )
+    .filter((b) => b && b.status === PROCUREMENT_STATUSES.RECEIVED)
     .map((batch) => {
       const linkedDeliveries = safeDels.filter((d) => d && d.procurementBatchId === batch.id);
       const batchItems = Array.isArray(batch.items) ? batch.items : [];
@@ -158,11 +153,13 @@ export function getReadyToDistributeBatches(procurements = [], deliveries = []) 
       let totalBatchQty = 0;
       let distributedQty = 0;
       for (const item of batchItems) {
-        if (!item || !item.allocationId) continue;
+        if (!item) continue;
         const qty = Math.max(0, Number(item.qty) || 0);
         totalBatchQty += qty;
-        const sent = distributedByAlloc.get(item.allocationId) || 0;
-        distributedQty += Math.min(qty, sent);
+        if (item.allocationId) {
+          const sent = distributedByAlloc.get(item.allocationId) || 0;
+          distributedQty += Math.min(qty, sent);
+        }
       }
 
       const remainingQty = Math.max(0, totalBatchQty - distributedQty);
@@ -262,7 +259,10 @@ export function buildDistributionDraftsFromBatch(procBatch, allocations = [], lo
     return Array.from(byLocation.values());
   }
 
-  const firstLoc = (Array.isArray(locations) ? locations : []).find((l) => l && l.active !== false) || null;
+  const directLoc = procBatch.directSiteNodeId
+    ? (Array.isArray(locations) ? locations : []).find((l) => l && l.id === procBatch.directSiteNodeId)
+    : null;
+  const firstLoc = directLoc || (Array.isArray(locations) ? locations : []).find((l) => l && l.active !== false) || null;
   return [
     {
       locationNodeId: firstLoc?.id || '',
@@ -278,7 +278,8 @@ export function buildDistributionDraftsFromBatch(procBatch, allocations = [], lo
           const rem = Math.max(0, (Number(it.qty) || 0) - (sentByAlloc.get(it.allocationId) || 0));
           return rem > 0
             ? {
-                allocationId: it.allocationId,
+                allocationId: it.allocationId || null,
+                productId: it.productId || null,
                 totalDeliveredQty: rem,
                 siteReceivedQty: rem,
                 offsiteStoredQty: 0

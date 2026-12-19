@@ -703,6 +703,12 @@ public class ProjectTasksService {
                     }
                 }
             }
+        } else if (body.containsKey("assigneeId")) {
+            String nextAssignee = resolveOptionalAssignee(asString(body.get("assigneeId")));
+            if (nextAssignee == null) {
+                current.setAssigneeId(null);
+                current.setClaimedAt(null);
+            }
         }
 
         if (body.containsKey("status")) {
@@ -733,7 +739,7 @@ public class ProjectTasksService {
         current.setAssigneeId(actor.getId());
         current.setClaimedAt(now);
         if (!"completed".equals(current.getStatus())) {
-            current.setStatus("in_progress");
+            current.setStatus("pending");
         }
         ProjectTaskEntity saved = taskRepository.save(current);
         if (linkedProjectId != null) {

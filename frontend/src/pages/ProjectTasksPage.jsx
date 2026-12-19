@@ -21,7 +21,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
-import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
+import { useToast } from '../contexts/ToastContext.jsx';
+import { SYSTEM_ROLE_LABELS, isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import {
   PROJECT_TASK_PHASES,
   PROJECT_TASK_STATUSES,
@@ -87,6 +88,7 @@ export default function ProjectTasksPage({
 }) {
   const { currentUser } = useAuth();
   const { openFile } = useFileViewer();
+  const { toast } = useToast();
   const isLeader = checkIsLeader(currentUser);
   const activeUsers = useMemo(() => users.filter((u) => u && u.active !== false), [users]);
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
@@ -242,7 +244,9 @@ export default function ProjectTasksPage({
     try {
       await fn();
     } catch (err) {
-      setErrorMsg(err?.message || 'Thao tác đầu việc thất bại.');
+      const msg = err?.message || 'Thao tác đầu việc thất bại.';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
   };
 
@@ -274,7 +278,9 @@ export default function ProjectTasksPage({
         attachments: [...(prev.attachments || []), { ...attachment, id: attachment.fileId || `att-${Date.now()}` }]
       }));
     } catch (err) {
-      setErrorMsg(err?.message || 'Không thể tải tệp đính kèm.');
+      const msg = err?.message || 'Không thể tải tệp đính kèm.';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       e.target.value = '';
     }
@@ -363,6 +369,18 @@ export default function ProjectTasksPage({
   const handleExecuteTask = (task, precomputedTarget = null) => {
     const target = precomputedTarget || resolveTaskTarget(task);
     setInspectingTask(null);
+    if (
+      task?.assigneeId &&
+      task.status === PROJECT_TASK_STATUSES.PENDING &&
+      canEditProjectTask(currentUser, task) &&
+      onUpdateTask
+    ) {
+      runSafe(() => (
+        isUnifiedWorkspace
+          ? onUpdateTask(task.id, { status: PROJECT_TASK_STATUSES.IN_PROGRESS }, task)
+          : onUpdateTask(task.id, { status: PROJECT_TASK_STATUSES.IN_PROGRESS })
+      ));
+    }
     if (target.targetView === 'bidding' && target.stepNumber && onJumpToBiddingStep) {
       if (isUnifiedWorkspace) onJumpToBiddingStep(target.stepNumber, target.bidPackageId);
       else onJumpToBiddingStep(target.stepNumber);
@@ -376,7 +394,7 @@ export default function ProjectTasksPage({
     handleOpenEdit(task);
   };
 
-  const renderUserLabel = (u) => `${u.fullName}${u.department ? ` (${u.department})` : ''}`;
+  const renderUserLabel = (u) => `${u.fullName} (${SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF})`;
 
   return (
     <div className="space-y-4">
@@ -597,6 +615,13 @@ export default function ProjectTasksPage({
               ? (task) => runSafe(() => (isUnifiedWorkspace ? onClaimTask(task.id, task) : onClaimTask(task.id)))
               : null
           }
+          onUnclaimTask={(task) =>
+            runSafe(() => (
+              isUnifiedWorkspace
+                ? onUpdateTask(task.id, { assigneeId: null, status: PROJECT_TASK_STATUSES.PENDING }, task)
+                : onUpdateTask(task.id, { assigneeId: null, status: PROJECT_TASK_STATUSES.PENDING })
+            ))
+          }
           onUpdateStatus={(task, nextStatus) =>
             runSafe(() => (
               isUnifiedWorkspace
@@ -604,7 +629,6 @@ export default function ProjectTasksPage({
                 : onUpdateTask(task.id, { status: nextStatus })
             ))
           }
-          onOpenBidPackage={onOpenBidPackage}
           onOpenProject={onOpenProject}
           onQuickAdd={openCreateModalWithDefaults}
         />
@@ -802,55 +826,72 @@ export default function ProjectTasksPage({
                             </span>
                           ) : null}
 
-                          {/* Self-Claim Button */}
-                          {isUnclaimed && onClaimTask && (
-                            <button
-                              type="button"
-                              onClick={() => runSafe(() => (isUnifiedWorkspace ? onClaimTask(task.id, task) : onClaimTask(task.id)))}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer"
-                            >
-                              <Hand className="w-3.5 h-3.5" />
-                              Nhận việc
-                            </button>
-                          )}
+                          {/* Self-Claim vs Execute / Cancel / Complete */}
+                          {isUnclaimed ? (
+                            onClaimTask && (
+                              <button
+                                type="button"
+                                onClick={() => runSafe(() => (isUnifiedWorkspace ? onClaimTask(task.id, task) : onClaimTask(task.id)))}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                              >
+                                <Hand className="w-3.5 h-3.5" />
+                                Nhận việc
+                              </button>
+                            )
+                          ) : (
+                            <>
+                              {task.stepCode !== PROJECT_TASK_STEPS.CHUNG && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleExecuteTask(task)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  Thực hiện
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              )}
 
-                          {/* Execute Step Shortcut */}
-                          {task.stepCode !== PROJECT_TASK_STEPS.CHUNG && (
-                            <button
-                              type="button"
-                              onClick={() => handleExecuteTask(task)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer"
-                            >
-                              Thực hiện
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                              {editable && task.status !== PROJECT_TASK_STATUSES.COMPLETED && (
+                                <button
+                                  type="button"
+                                  onClick={() => runSafe(() => (
+                                    isUnifiedWorkspace
+                                      ? onUpdateTask(task.id, { assigneeId: null, status: PROJECT_TASK_STATUSES.PENDING }, task)
+                                      : onUpdateTask(task.id, { assigneeId: null, status: PROJECT_TASK_STATUSES.PENDING })
+                                  ))}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  Huỷ
+                                </button>
+                              )}
 
-                          {/* Quick Complete / Update Info */}
-                          {editable && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(task)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              Điền thông tin
-                            </button>
-                          )}
+                              {editable && task.status !== PROJECT_TASK_STATUSES.PENDING && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEdit(task)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  Điền thông tin
+                                </button>
+                              )}
 
-                          {editable && task.status !== PROJECT_TASK_STATUSES.COMPLETED && (
-                            <button
-                              type="button"
-                              onClick={() => runSafe(() => (
-                                isUnifiedWorkspace
-                                  ? onUpdateTask(task.id, { status: PROJECT_TASK_STATUSES.COMPLETED }, task)
-                                  : onUpdateTask(task.id, { status: PROJECT_TASK_STATUSES.COMPLETED })
-                              ))}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Xong
-                            </button>
+                              {editable && task.status === PROJECT_TASK_STATUSES.IN_PROGRESS && (
+                                <button
+                                  type="button"
+                                  onClick={() => runSafe(() => (
+                                    isUnifiedWorkspace
+                                      ? onUpdateTask(task.id, { status: PROJECT_TASK_STATUSES.COMPLETED }, task)
+                                      : onUpdateTask(task.id, { status: PROJECT_TASK_STATUSES.COMPLETED })
+                                  ))}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Xong
+                                </button>
+                              )}
+                            </>
                           )}
 
                           {isLeader && onDeleteTask && (

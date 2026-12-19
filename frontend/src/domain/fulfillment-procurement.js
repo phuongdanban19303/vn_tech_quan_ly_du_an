@@ -186,7 +186,8 @@ function validateOptionalProcurementItems(items, projectId, allocations = [], pr
       unitPrice,
       lineTotal,
       originType,
-      requiresInstallation
+      requiresInstallation,
+      note: optionalString(item.note, 'Ghi chú sản phẩm')
     };
   });
 }

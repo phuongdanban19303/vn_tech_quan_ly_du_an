@@ -24,6 +24,7 @@ import Topbar from './components/Layout/Topbar.jsx';
 import FileViewerModal from './components/Common/FileViewerModal.jsx';
 import { FileViewerProvider } from './contexts/FileViewerContext.jsx';
 import { AuthProvider } from './contexts/AuthContext.jsx';
+import { useToast } from './contexts/ToastContext.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import PortfolioReportPage from './pages/PortfolioReportPage.jsx';
@@ -120,8 +121,8 @@ export default function App() {
       : 'ALL'
   ));
   const [searchQuery, setSearchQuery] = useState('');
+  const { showToast } = useToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [toast, setToast] = useState(null);
   const [viewingFile, setViewingFile] = useState(null);
   const [showNewProject, setShowNewProject] = useState(false);
   const [allowManualProject, setAllowManualProject] = useState(false);
@@ -352,8 +353,7 @@ export default function App() {
       setViewingFile(null);
       refresh();
       if (msg) {
-        setToast({ message: msg, type: 'error' });
-        setTimeout(() => setToast(null), 4000);
+        showToast(msg, 'error');
       }
     });
     return () => setUnauthorizedHandler(null);
@@ -544,8 +544,7 @@ export default function App() {
     : (activeProject ? store.getProjectOverviewReport(activeProject.id, { now: '2026-12-16T10:00:00+07:00' }) : null);
 
   const notify = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3500);
+    showToast(message, type);
   };
 
   const applyResolvedSync = async (resolved, syncMode = 'route') => {
@@ -884,20 +883,6 @@ export default function App() {
           onLogout={handleLogout}
           backendMode={backendMode}
         />
-
-        {toast && (
-          <div className="no-print px-4 pt-3">
-            <div
-              className={`rounded-lg px-3.5 py-2 text-xs font-medium border ${
-                toast.type === 'error'
-                  ? 'bg-rose-50 text-rose-800 border-rose-200'
-                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-              }`}
-            >
-              {toast.message}
-            </div>
-          </div>
-        )}
 
         <main className="flex-1 p-4 sm:p-6">
           {!activeProject && ['dashboard', 'fulfillment', 'locations'].includes(effectiveTab) && (

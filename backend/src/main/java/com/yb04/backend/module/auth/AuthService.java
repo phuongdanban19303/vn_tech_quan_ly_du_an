@@ -307,7 +307,6 @@ public class AuthService {
         dto.put("email", user.getEmail() != null ? user.getEmail() : "");
         dto.put("username", resolveUsername(user));
         dto.put("systemRole", resolveSystemRole(user));
-        dto.put("department", user.getDepartment() != null ? user.getDepartment() : "");
         dto.put("active", user.getActive());
         return dto;
     }

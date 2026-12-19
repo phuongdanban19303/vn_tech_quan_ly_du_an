@@ -35,8 +35,6 @@ public class UserEntity {
     @Column(name = "system_role", nullable = false, length = 32)
     private String systemRole = "STAFF";
 
-    private String department = "";
-
     @Column(nullable = false)
     private Boolean active = true;
 
@@ -54,8 +52,6 @@ public class UserEntity {
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getSystemRole() { return systemRole; }
     public void setSystemRole(String systemRole) { this.systemRole = systemRole != null && !systemRole.isBlank() ? systemRole.toUpperCase() : "STAFF"; }
-    public String getDepartment() { return department; }
-    public void setDepartment(String department) { this.department = department; }
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }
 }

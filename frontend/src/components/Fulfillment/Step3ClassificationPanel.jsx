@@ -1,7 +1,19 @@
 import React, { useState } from 'react';
-import { GitFork, Wrench, PackageCheck, ArrowRight, Warehouse, ChevronDown, ChevronRight } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  GitFork,
+  PackageCheck,
+  Pencil,
+  SlidersHorizontal,
+  Wrench,
+  X
+} from 'lucide-react';
 import { ORIGIN_SCOPES } from '../../domain/fulfillment-procurement.js';
 import { BATCH_GATE_STATUSES } from '../../domain/fulfillment-delivery.js';
+import { useToast } from '../../contexts/ToastContext.jsx';
 
 const GATE_STATUS_META = {
   [BATCH_GATE_STATUSES.IN_PROCUREMENT]: { label: 'Đang nhập mua', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -30,8 +42,23 @@ export default function Step3ClassificationPanel({
   onUpdateDelivery,
   onGoToStep4
 }) {
+  const { toast } = useToast();
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [filterMode, setFilterMode] = useState('all'); // all | install | non_install
   const [expandedBatchIds, setExpandedBatchIds] = useState(() => new Set());
+  const [editingKey, setEditingKey] = useState(null); // `${batch.id}::${idx}`
+
+  const toggleExpandBatch = (batchId) => {
+    setExpandedBatchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(batchId)) next.delete(batchId);
+      else next.add(batchId);
+      return next;
+    });
+  };
+  const [editDraft, setEditDraft] = useState({ requiresInstallation: true, note: '' });
+  const [saving, setSaving] = useState(false);
+
   const batches = batchGate?.batches || [];
   const nonInstallBatches = batchGate?.nonInstallBatches || [];
   const installBatches = batchGate?.installBatches || [];
@@ -41,182 +68,272 @@ export default function Step3ClassificationPanel({
   const allocMap = new Map(allocations.map((a) => [a.id, a]));
   const productMap = new Map(products.map((p) => [p.id, p]));
 
-  const toggleExpand = (batchId) => {
-    setExpandedBatchIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(batchId)) next.delete(batchId);
-      else next.add(batchId);
-      return next;
-    });
-  };
-
   const filtered = batches.filter((b) => {
     if (filterMode === 'install') return Boolean(b.requiresInstallation);
     if (filterMode === 'non_install') return !b.requiresInstallation;
     return true;
   });
 
-  const handleToggleInstall = (batch) => {
+  const handleToggleBatchInstall = async (batch) => {
     const nextValue = !batch.requiresInstallation;
-    if (batch.sourceType === 'PROCUREMENT' && batch.procurementBatchId) {
-      onUpdateProcurement(batch.procurementBatchId, { requiresInstallation: nextValue });
-    } else if (batch.deliveryBatchId) {
-      onUpdateDelivery(batch.deliveryBatchId, { requiresInstallation: nextValue });
+    try {
+      if (batch.sourceType === 'PROCUREMENT' && batch.procurementBatchId) {
+        await onUpdateProcurement(batch.procurementBatchId, { requiresInstallation: nextValue });
+      } else if (batch.deliveryBatchId) {
+        await onUpdateDelivery(batch.deliveryBatchId, { requiresInstallation: nextValue });
+      }
+      toast.success('Đã cập nhật phân loại lắp đặt cho lô hàng.');
+    } catch (err) {
+      toast.error(err?.message || 'Không thể cập nhật phân loại lắp đặt.');
     }
   };
 
-  const handleCycleOrigin = (batch) => {
+  const handleCycleOrigin = async (batch) => {
     if (batch.sourceType !== 'PROCUREMENT' || !batch.procurementBatchId) {
       return;
     }
     const idx = ORIGIN_CYCLE.indexOf(batch.originScope);
     const nextScope = ORIGIN_CYCLE[(idx + 1) % ORIGIN_CYCLE.length];
-    onUpdateProcurement(batch.procurementBatchId, { originScope: nextScope });
+    try {
+      await onUpdateProcurement(batch.procurementBatchId, { originScope: nextScope });
+    } catch (err) {
+      toast.error(err?.message || 'Không thể đổi nguồn gốc lô hàng.');
+    }
+  };
+
+  const resolveItemMeta = (it, batch) => {
+    const al = it.allocationId ? allocMap.get(it.allocationId) : null;
+    const p = (al ? productMap.get(al.productId) : null) || (it.productId ? productMap.get(it.productId) : null);
+    const name = it.productName || p?.name || it.sku || it.allocationId || 'Sản phẩm';
+    const sku = it.sku || p?.sku || '';
+    const unit = it.unit || p?.unit || 'Chiếc';
+    const qty = it.qty || it.totalDeliveredQty || 1;
+    const needsInstall = it.requiresInstallation !== undefined
+      ? Boolean(it.requiresInstallation)
+      : (al?.requiresInstallation !== undefined
+        ? Boolean(al.requiresInstallation)
+        : (p?.defaultRequiresInstallation !== undefined
+          ? Boolean(p.defaultRequiresInstallation)
+          : Boolean(batch.requiresInstallation)));
+    const note = it.note || '';
+    return { name, sku, unit, qty, needsInstall, note };
+  };
+
+  const handleStartEditItem = (batch, idx, meta) => {
+    setEditingKey(`${batch.id}::${idx}`);
+    setEditDraft({
+      requiresInstallation: meta.needsInstall,
+      note: meta.note || ''
+    });
+  };
+
+  const handleSaveItem = async (batch, sourceItems, idx) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const updatedItems = sourceItems.map((it, i) => (
+        i === idx
+          ? {
+              ...it,
+              requiresInstallation: Boolean(editDraft.requiresInstallation),
+              note: editDraft.note.trim()
+            }
+          : it
+      ));
+      const anyNeedsInstall = updatedItems.some((it) => {
+        if (it.requiresInstallation !== undefined) return Boolean(it.requiresInstallation);
+        return resolveItemMeta(it, batch).needsInstall;
+      });
+
+      if (batch.procurementBatchId && onUpdateProcurement) {
+        await onUpdateProcurement(batch.procurementBatchId, {
+          items: updatedItems,
+          requiresInstallation: anyNeedsInstall
+        });
+      } else if (batch.deliveryBatchId && onUpdateDelivery) {
+        await onUpdateDelivery(batch.deliveryBatchId, {
+          items: updatedItems,
+          requiresInstallation: anyNeedsInstall
+        });
+      }
+      setEditingKey(null);
+      toast.success('Đã lưu phân loại & ghi chú sản phẩm.');
+    } catch (err) {
+      toast.error(err?.message || 'Không thể lưu thay đổi sản phẩm.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="space-y-4">
-      <div>
-        <h3 className="text-sm font-bold text-slate-900">Bước 3: Cổng Phân loại &amp; Điều hướng Lắp đặt theo Lô hàng (Có LĐ / Không LĐ)</h3>
-        <p className="text-xs text-slate-500">
-          Phân loại tự động toàn bộ từng <strong>Lô hàng</strong> sau giao nhận: Lô <strong>Không lắp đặt</strong> hoàn thành ngay; Lô <strong>Có lắp đặt</strong> đưa vào danh sách thi công.
-        </p>
-      </div>
-
-      {/* Two-Branch Visual Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div
-          onClick={() => setFilterMode(filterMode === 'non_install' ? 'all' : 'non_install')}
-          className={`rounded-xl border p-4 cursor-pointer transition-colors ${
-            filterMode === 'non_install' ? 'bg-emerald-50 border-emerald-400' : 'bg-white border-slate-200 hover:border-emerald-300'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-              <PackageCheck className="w-4 h-4" />
-              Nhánh 1: Không lắp đặt (Không LĐ)
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold tabular-nums">
-              {nonInstallBatches.length} lô hàng
-            </span>
-          </div>
-          <p className="text-xs text-slate-600">
-            VD: Lô chăn màn, thảm nỉ, thiết bị y tế... Giao xong được ghi nhận <strong>Hoàn thành ngay</strong>.
+      {/* Header + Advanced Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">
+            Bước 3: Danh sách sản phẩm Cần lắp đặt / Không cần lắp đặt theo Lô hàng
+          </h3>
+          <p className="text-xs text-slate-500">
+            Xem trực tiếp từng sản phẩm trong lô hàng có cần lắp đặt hay không, chỉnh sửa phân loại hoặc thêm ghi chú nếu cần.
           </p>
-          <div className="mt-2 text-xs font-semibold text-emerald-700">
-            Đã hoàn thành ngay sau giao nhận: {summary.nonInstallDoneBatches || 0}/{nonInstallBatches.length} lô
-          </div>
         </div>
 
-        <div
-          onClick={() => setFilterMode(filterMode === 'install' ? 'all' : 'install')}
-          className={`rounded-xl border p-4 cursor-pointer transition-colors ${
-            filterMode === 'install' ? 'bg-blue-50 border-blue-400' : 'bg-white border-slate-200 hover:border-blue-300'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-800">
-              <Wrench className="w-4 h-4" />
-              Nhánh 2: Có lắp đặt (Có LĐ)
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-bold tabular-nums">
-              {installBatches.length} lô hàng
-            </span>
-          </div>
-          <p className="text-xs text-slate-600">
-            VD: Lô Smart TV, thiết bị bếp inox, điều hòa... Sau giao nhận cần hoàn tất <strong>Thi công / Lắp đặt</strong>.
-          </p>
-          <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-blue-700">
-              Chờ lắp: {summary.installWaitingBatches || 0} • Đang thi công: {summary.installInProgressBatches || 0} • Xong: {summary.installDoneBatches || 0}/{installBatches.length}
-            </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+              showAdvanced || filterMode !== 'all'
+                ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Lọc &amp; Phân loại nâng cao
+            {showAdvanced ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+          </button>
+
+          {onGoToStep4 && (
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onGoToStep4();
-              }}
-              className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline cursor-pointer"
+              onClick={onGoToStep4}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
             >
-              Mở Thi công <ArrowRight className="w-3.5 h-3.5" />
+              Mở Thi công (B4) <ArrowRight className="w-3.5 h-3.5" />
             </button>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Batch Classification Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-slate-700 flex items-center gap-1.5">
-            <GitFork className="w-3.5 h-3.5 text-blue-600" />
-            Danh sách Lô hàng điều hướng ({filtered.length} lô) — Bấm trực tiếp để đổi nhóm
-          </span>
-          <div className="flex items-center gap-1">
-            {[
-              { id: 'all', label: `Tất cả (${batches.length})` },
-              { id: 'install', label: `Có LĐ (${installBatches.length})` },
-              { id: 'non_install', label: `Không LĐ (${nonInstallBatches.length})` }
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterMode(tab.id)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer ${
-                  filterMode === tab.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+      {/* Collapsible Advanced Filtering & Batch Branching */}
+      {showAdvanced && (
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div
+              onClick={() => setFilterMode(filterMode === 'non_install' ? 'all' : 'non_install')}
+              className={`rounded-xl border p-3.5 cursor-pointer transition-colors ${
+                filterMode === 'non_install' ? 'bg-emerald-50 border-emerald-400' : 'bg-white border-slate-200 hover:border-emerald-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                  <PackageCheck className="w-4 h-4" />
+                  Lô Không lắp đặt (Không LĐ)
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold tabular-nums">
+                  {nonInstallBatches.length} lô hàng
+                </span>
+              </div>
+              <div className="text-[11px] text-emerald-700 font-medium">
+                Hoàn thành ngay sau giao nhận: {summary.nonInstallDoneBatches || 0}/{nonInstallBatches.length} lô
+              </div>
+            </div>
+
+            <div
+              onClick={() => setFilterMode(filterMode === 'install' ? 'all' : 'install')}
+              className={`rounded-xl border p-3.5 cursor-pointer transition-colors ${
+                filterMode === 'install' ? 'bg-blue-50 border-blue-400' : 'bg-white border-slate-200 hover:border-blue-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-800">
+                  <Wrench className="w-4 h-4" />
+                  Lô Có lắp đặt (Có LĐ)
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-bold tabular-nums">
+                  {installBatches.length} lô hàng
+                </span>
+              </div>
+              <div className="text-[11px] text-blue-700 font-medium">
+                Chờ lắp: {summary.installWaitingBatches || 0} • Đang thi công: {summary.installInProgressBatches || 0} • Xong: {summary.installDoneBatches || 0}/{installBatches.length}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-600 font-medium flex items-center gap-1.5">
+              <GitFork className="w-3.5 h-3.5 text-blue-600" />
+              Lọc nhanh danh sách lô ({filtered.length}/{batches.length} lô):
+            </span>
+            <div className="flex items-center gap-1">
+              {[
+                { id: 'all', label: `Tất cả (${batches.length})` },
+                { id: 'install', label: `Có LĐ (${installBatches.length})` },
+                { id: 'non_install', label: `Không LĐ (${nonInstallBatches.length})` }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterMode(tab.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer ${
+                    filterMode === tab.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
+      )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-              <tr>
-                <th className="py-2.5 px-3 font-semibold">Lô hàng / Quy mô</th>
-                <th className="py-2.5 px-3 font-semibold">Nguồn gốc (Bước 1)</th>
-                <th className="py-2.5 px-3 font-semibold">Phân loại Lắp đặt (Bước 3)</th>
-                <th className="py-2.5 px-3 font-semibold">Giao nhận</th>
-                <th className="py-2.5 px-3 font-semibold">Trạng thái điều hướng</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((batch) => {
-                const st = GATE_STATUS_META[batch.gateStatus] || GATE_STATUS_META.in_procurement;
-                const originMeta = ORIGIN_LABELS[batch.originScope] || ORIGIN_LABELS.DOMESTIC_VN;
-                const sourceItems =
-                  (batch.procurementBatchId && procMap.get(batch.procurementBatchId)?.items) ||
-                  (batch.deliveryBatchId && delMap.get(batch.deliveryBatchId)?.items) ||
-                  [];
-                const isExpanded = expandedBatchIds.has(batch.id);
-                return (
-                  <React.Fragment key={batch.id}>
-                    <tr className="hover:bg-slate-50">
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-start gap-1.5">
-                          {sourceItems.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => toggleExpand(batch.id)}
-                              className="mt-0.5 p-0.5 rounded hover:bg-slate-200 text-slate-500 cursor-pointer shrink-0"
-                              aria-label="Xem sản phẩm trong lô"
-                            >
-                              {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                            </button>
-                          )}
-                          <div>
-                            <div className="font-semibold text-slate-900">{batch.batchName}</div>
-                            <div className="text-[11px] text-slate-500">
-                              <span className="font-mono">{batch.code}</span>
-                              {batch.quantitySummary && <span> • {batch.quantitySummary}</span>}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        {batch.sourceType === 'PROCUREMENT' ? (
+      {/* Main View: Batches & Their Products Directly Visible */}
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl py-8 text-center text-xs text-slate-500">
+          Chưa có lô hàng nào trong nhóm này. Hãy tạo Lô nhập mua ở Bước 1.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filtered.map((batch) => {
+            const st = GATE_STATUS_META[batch.gateStatus] || GATE_STATUS_META.in_procurement;
+            const originMeta = ORIGIN_LABELS[batch.originScope] || ORIGIN_LABELS.DOMESTIC_VN;
+            const sourceItems =
+              (batch.procurementBatchId && procMap.get(batch.procurementBatchId)?.items) ||
+              (batch.deliveryBatchId && delMap.get(batch.deliveryBatchId)?.items) ||
+              [];
+            const resolvedItems = sourceItems.map((it) => resolveItemMeta(it, batch));
+            const needInstallCount = resolvedItems.filter((x) => x.needsInstall).length;
+            const noInstallCount = resolvedItems.length - needInstallCount;
+            const isExpanded = expandedBatchIds.has(batch.id);
+
+            return (
+              <div key={batch.id} className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                {/* Batch Header (clickable dropdown toggle) */}
+                <div
+                  onClick={() => toggleExpandBatch(batch.id)}
+                  className="px-4 py-3 bg-slate-50/80 hover:bg-slate-100/70 flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="p-0.5 rounded text-slate-500 shrink-0">
+                      {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-mono font-bold">
+                      {batch.code}
+                    </span>
+                    <span className="text-sm font-bold text-slate-900 truncate">{batch.batchName}</span>
+                    {batch.quantitySummary && (
+                      <span className="text-xs text-slate-500">({batch.quantitySummary})</span>
+                    )}
+                  </div>
+
+                  <div
+                    className="flex flex-wrap items-center gap-2 text-xs"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold">
+                      <Wrench className="w-3 h-3" />
+                      {needInstallCount} cần LĐ
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                      <PackageCheck className="w-3 h-3" />
+                      {noInstallCount} không LĐ
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${st.cls}`}>
+                      {st.label}
+                    </span>
+                    {showAdvanced && (
+                      <>
+                        {batch.sourceType === 'PROCUREMENT' && (
                           <button
                             type="button"
                             onClick={() => handleCycleOrigin(batch)}
@@ -225,73 +342,152 @@ export default function Step3ClassificationPanel({
                           >
                             {originMeta.label}
                           </button>
-                        ) : (
-                          <span className="text-slate-400">Giao độc lập</span>
                         )}
-                      </td>
-                      <td className="py-2.5 px-3">
                         <button
                           type="button"
-                          onClick={() => handleToggleInstall(batch)}
+                          onClick={() => handleToggleBatchInstall(batch)}
                           className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold cursor-pointer ${
                             batch.requiresInstallation
                               ? 'bg-blue-50 text-blue-700 border-blue-200'
                               : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           }`}
                         >
-                          {batch.requiresInstallation ? 'Có LĐ (Qua B4)' : 'Không LĐ (Bỏ qua B4)'}
+                          {batch.requiresInstallation ? 'Lô: Có LĐ' : 'Lô: Không LĐ'}
                         </button>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span className={batch.deliveryStatus === 'delivered' ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
-                            {batch.deliveryStatus === 'delivered' ? 'Đã giao' : 'Chưa giao xong'}
-                          </span>
-                          {batch.offsiteStoredPercent > 0 && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
-                              <Warehouse className="w-3 h-3" />
-                              {batch.offsiteStoredPercent}% kho tạm
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${st.cls}`}>
-                          {st.label}
-                        </span>
-                      </td>
-                    </tr>
-                    {isExpanded && sourceItems.length > 0 && (
-                      <tr className="bg-slate-50/70">
-                        <td colSpan={5} className="px-6 py-2">
-                          <div className="flex flex-wrap gap-1.5">
-                            {sourceItems.map((it, idx) => {
-                              const al = allocMap.get(it.allocationId);
-                              const p = al ? productMap.get(al.productId) : null;
-                              return (
-                                <span key={idx} className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] text-slate-700">
-                                  {p?.name || it.allocationId} <strong className="font-mono">×{it.qty || it.totalDeliveredQty}</strong>
-                                </span>
-                              );
-                            })}
-                          </div>
-                        </td>
-                      </tr>
+                      </>
                     )}
-                  </React.Fragment>
-                );
-              })}
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-6 text-center text-slate-500">
-                    Chưa có lô hàng nào trong nhóm này. Hãy tạo Lô nhập mua ở Bước 1.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                  </div>
+                </div>
+
+                {/* Product List inside Batch (collapsed by default) */}
+                {isExpanded && (
+                  <div className="border-t border-slate-200">
+                    {resolvedItems.length === 0 ? (
+                      <div className="px-4 py-4 text-xs text-slate-400 italic">
+                        Lô hàng này chưa có danh sách mặt hàng chi tiết.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-white border-b border-slate-100 text-[11px] text-slate-500">
+                        <tr>
+                          <th className="py-2 px-4 font-semibold w-10">#</th>
+                          <th className="py-2 px-3 font-semibold">Sản phẩm</th>
+                          <th className="py-2 px-3 font-semibold text-right w-24">Số lượng</th>
+                          <th className="py-2 px-3 font-semibold w-44">Lắp đặt</th>
+                          <th className="py-2 px-3 font-semibold">Ghi chú</th>
+                          <th className="py-2 px-4 font-semibold text-right w-32">Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {resolvedItems.map((meta, idx) => {
+                          const rowKey = `${batch.id}::${idx}`;
+                          const isEditing = editingKey === rowKey;
+                          const canEdit = Boolean(
+                            (batch.procurementBatchId && onUpdateProcurement) ||
+                            (batch.deliveryBatchId && onUpdateDelivery)
+                          );
+
+                          return (
+                            <tr key={rowKey} className={isEditing ? 'bg-amber-50/40' : 'hover:bg-slate-50/60'}>
+                              <td className="py-2.5 px-4 text-slate-400 tabular-nums">{idx + 1}</td>
+                              <td className="py-2.5 px-3">
+                                <div className="font-semibold text-slate-900">{meta.name}</div>
+                                {meta.sku && (
+                                  <div className="text-[11px] font-mono text-slate-400">{meta.sku}</div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-semibold text-slate-700 tabular-nums">
+                                {meta.qty} <span className="text-[11px] font-normal text-slate-500">{meta.unit}</span>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {isEditing ? (
+                                  <select
+                                    aria-label={`Phân loại lắp đặt ${meta.name}`}
+                                    value={editDraft.requiresInstallation ? 'yes' : 'no'}
+                                    onChange={(e) => setEditDraft((prev) => ({
+                                      ...prev,
+                                      requiresInstallation: e.target.value === 'yes'
+                                    }))}
+                                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium"
+                                  >
+                                    <option value="yes">Cần lắp đặt</option>
+                                    <option value="no">Không cần lắp đặt</option>
+                                  </select>
+                                ) : meta.needsInstall ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold">
+                                    <Wrench className="w-3 h-3" />
+                                    Cần lắp đặt
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                                    <PackageCheck className="w-3 h-3" />
+                                    Không cần LĐ
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {isEditing ? (
+                                  <input
+                                    type="text"
+                                    value={editDraft.note}
+                                    onChange={(e) => setEditDraft((prev) => ({ ...prev, note: e.target.value }))}
+                                    placeholder="Nhập ghi chú cho sản phẩm..."
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                                  />
+                                ) : meta.note ? (
+                                  <span className="text-slate-700">{meta.note}</span>
+                                ) : (
+                                  <span className="text-slate-300">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-4 text-right">
+                                {isEditing ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={saving}
+                                      onClick={() => handleSaveItem(batch, sourceItems, idx)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                      Lưu
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={saving}
+                                      onClick={() => setEditingKey(null)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-medium cursor-pointer"
+                                    >
+                                      <X className="w-3 h-3" />
+                                      Huỷ
+                                    </button>
+                                  </div>
+                                ) : canEdit ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEditItem(batch, idx, meta)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    Chỉnh sửa
+                                  </button>
+                                ) : null}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-      </div>
+      )}
     </div>
   );
 }

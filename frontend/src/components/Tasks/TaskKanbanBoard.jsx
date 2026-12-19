@@ -7,8 +7,8 @@ import {
   CheckSquare,
   Hand,
   Paperclip,
-  Play,
-  Plus
+  Plus,
+  X
 } from 'lucide-react';
 import {
   PROJECT_TASK_STATUSES,
@@ -21,13 +21,6 @@ const KANBAN_COLUMNS = [
     title: 'Chờ nhận việc',
     dotCls: 'bg-slate-400',
     headerBg: 'bg-slate-100/80 border-slate-200',
-    defaultStatus: PROJECT_TASK_STATUSES.PENDING
-  },
-  {
-    id: 'todo',
-    title: 'Cần làm',
-    dotCls: 'bg-indigo-500',
-    headerBg: 'bg-indigo-50/70 border-indigo-200',
     defaultStatus: PROJECT_TASK_STATUSES.PENDING
   },
   {
@@ -109,8 +102,8 @@ function formatDeadlineInfo(task, todayIso) {
 function classifyColumnId(task) {
   if (!task) return 'unclaimed';
   if (task.status === PROJECT_TASK_STATUSES.COMPLETED) return 'completed';
-  if (task.status === PROJECT_TASK_STATUSES.IN_PROGRESS) return 'in_progress';
-  return task.assigneeId ? 'todo' : 'unclaimed';
+  if (!task.assigneeId) return 'unclaimed';
+  return 'in_progress';
 }
 
 export default function TaskKanbanBoard({
@@ -124,8 +117,8 @@ export default function TaskKanbanBoard({
   onInspectTask,
   onExecuteTask,
   onClaimTask,
+  onUnclaimTask,
   onUpdateStatus,
-  onOpenBidPackage,
   onOpenProject,
   onQuickAdd
 }) {
@@ -146,7 +139,7 @@ export default function TaskKanbanBoard({
   return (
     <div
       data-testid="task-kanban-board"
-      className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start"
+      className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-start"
     >
       {columns.map((col) => (
         <div
@@ -270,69 +263,68 @@ export default function TaskKanbanBoard({
                       className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {onExecuteTask && (
-                        <button
-                          type="button"
-                          onClick={() => onExecuteTask(task)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-semibold cursor-pointer"
-                        >
-                          Thực hiện
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                      )}
-                      {isUnifiedWorkspace && task.bidPackageId && !task.projectId && onOpenBidPackage && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenBidPackage(task.bidPackageId)}
-                          className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[10px] font-medium text-slate-600 cursor-pointer"
-                        >
-                          Mở Gói thầu
-                          <ArrowUpRight className="w-3 h-3" />
-                        </button>
-                      )}
-                      {isUnifiedWorkspace && task.projectId && onOpenProject && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenProject(task.projectId)}
-                          className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[10px] font-medium text-slate-600 cursor-pointer"
-                        >
-                          Mở Dự án
-                          <ArrowUpRight className="w-3 h-3" />
-                        </button>
-                      )}
+                      {!task.assigneeId ? (
+                        <div className="flex items-center gap-1 ml-auto">
+                          {onClaimTask && (
+                            <button
+                              type="button"
+                              onClick={() => onClaimTask(task)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Hand className="w-3 h-3" />
+                              Nhận việc
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1.5">
+                            {onExecuteTask && (
+                              <button
+                                type="button"
+                                onClick={() => onExecuteTask(task)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Thực hiện
+                                <ArrowRight className="w-3 h-3" />
+                              </button>
+                            )}
+                            {editable && task.status !== PROJECT_TASK_STATUSES.COMPLETED && onUnclaimTask && (
+                              <button
+                                type="button"
+                                onClick={() => onUnclaimTask(task)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                                Huỷ
+                              </button>
+                            )}
+                            {isUnifiedWorkspace && task.projectId && onOpenProject && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenProject(task.projectId)}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[10px] font-medium text-slate-600 cursor-pointer"
+                              >
+                                Mở Dự án
+                                <ArrowUpRight className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
 
-                      <div className="flex items-center gap-1 ml-auto">
-                        {!task.assigneeId && onClaimTask && (
-                          <button
-                            type="button"
-                            onClick={() => onClaimTask(task)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-semibold cursor-pointer"
-                          >
-                            <Hand className="w-3 h-3" />
-                            Nhận việc
-                          </button>
-                        )}
-                        {editable && task.status === PROJECT_TASK_STATUSES.PENDING && task.assigneeId && onUpdateStatus && (
-                          <button
-                            type="button"
-                            onClick={() => onUpdateStatus(task, PROJECT_TASK_STATUSES.IN_PROGRESS)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
-                          >
-                            <Play className="w-3 h-3" />
-                            Bắt đầu
-                          </button>
-                        )}
-                        {editable && task.status === PROJECT_TASK_STATUSES.IN_PROGRESS && onUpdateStatus && (
-                          <button
-                            type="button"
-                            onClick={() => onUpdateStatus(task, PROJECT_TASK_STATUSES.COMPLETED)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3 h-3" />
-                            Xong
-                          </button>
-                        )}
-                      </div>
+                          <div className="flex items-center gap-1 ml-auto">
+                            {editable && task.status === PROJECT_TASK_STATUSES.IN_PROGRESS && onUpdateStatus && (
+                              <button
+                                type="button"
+                                onClick={() => onUpdateStatus(task, PROJECT_TASK_STATUSES.COMPLETED)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                Xong
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
                     </div>
                   </article>
                 );

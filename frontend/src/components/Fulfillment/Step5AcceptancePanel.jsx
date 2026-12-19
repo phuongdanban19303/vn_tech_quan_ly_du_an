@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 import { Upload, CheckCircle2, AlertTriangle, Plus, FileCheck2, FileText, Eye, Lock } from 'lucide-react';
 import {
   ACCEPTANCE_APPROVAL_STATUSES,
@@ -133,7 +134,7 @@ export default function Step5AcceptancePanel({
             <option value="">-- Chưa phân công (Tự gán sau) --</option>
             {users.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.fullName}{u.department ? ` (${u.department})` : ''}
+                {u.fullName} ({SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF})
               </option>
             ))}
           </select>

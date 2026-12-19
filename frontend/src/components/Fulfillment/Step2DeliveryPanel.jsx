@@ -45,6 +45,18 @@ export default function Step2DeliveryPanel({
   const productMap = new Map(products.map((p) => [p.id, p]));
   const allocMap = new Map(allocations.map((a) => [a.id, a]));
 
+  const formatDestinationLabel = (batch) => {
+    if (!batch) return '';
+    if (batch.deliveryDestinationType === 'DIRECT_TO_SITE') {
+      const siteName = batch.directSiteNodeId ? (locMap.get(batch.directSiteNodeId)?.name || batch.directSiteNodeId) : '';
+      return siteName ? `Giao thẳng: ${siteName}` : 'Giao thẳng Điểm lắp đặt';
+    }
+    if (batch.deliveryDestinationType === 'COMPANY_WAREHOUSE') {
+      return `Tập kết: ${batch.hubLocationNote || 'Kho chính Công ty'}`;
+    }
+    return batch.hubLocationNote ? `Tập kết: ${batch.hubLocationNote}` : '';
+  };
+
   const [showCreate, setShowCreate] = useState(false);
   const [createReceipts, setCreateReceipts] = useState([]);
   const [showImport, setShowImport] = useState(false);
@@ -71,7 +83,7 @@ export default function Step2DeliveryPanel({
         locationNodeId: d.locationNodeId || leafLocations[0]?.id || '',
         shippingCost: 0,
         hasOffsiteException: false,
-        offsiteStoredPercent: 0,
+        offsiteStoredQty: '',
         offsiteWarehouseNote: '',
         items: d.items || []
       }))
@@ -88,7 +100,7 @@ export default function Step2DeliveryPanel({
         locationNodeId: leafLocations[prev.length % Math.max(leafLocations.length, 1)]?.id || '',
         shippingCost: 0,
         hasOffsiteException: false,
-        offsiteStoredPercent: 0,
+        offsiteStoredQty: '',
         offsiteWarehouseNote: '',
         items: []
       }
@@ -119,17 +131,33 @@ export default function Step2DeliveryPanel({
 
       for (let i = 0; i < validRows.length; i += 1) {
         const r = validRows[i];
-        const offPct = r.hasOffsiteException ? Math.min(100, Math.max(1, Number(r.offsiteStoredPercent) || 0)) : 0;
+        const rowTotalQty = (r.items || []).reduce((sum, it) => sum + Math.max(1, Number(it.totalDeliveredQty) || 1), 0);
+        const rawOffQty = r.hasOffsiteException ? Math.max(0, Number(r.offsiteStoredQty) || 0) : 0;
+        if (r.hasOffsiteException && rawOffQty <= 0) {
+          setErrorMsg('Vui lòng nhập số lượng gửi nhờ lớn hơn 0.');
+          return;
+        }
         if (r.hasOffsiteException && !r.offsiteWarehouseNote.trim()) {
           setErrorMsg('Vui lòng ghi rõ nơi gửi nhờ / lý do khi điểm nhỏ không đáp ứng được.');
           return;
         }
+        const cappedOffQty = rowTotalQty > 0 ? Math.min(rowTotalQty, rawOffQty) : rawOffQty;
+        const offPct = r.hasOffsiteException
+          ? (rowTotalQty > 0 ? Math.min(100, Math.max(1, Math.round((cappedOffQty / rowTotalQty) * 100))) : 100)
+          : 0;
         const sitePct = 100 - offPct;
-        const rowItems = (r.items || []).map((it) => {
+        let remainingOff = cappedOffQty;
+        const rowItems = (r.items || []).map((it, idx, arr) => {
           const total = Math.max(1, Number(it.totalDeliveredQty) || 1);
-          const offQty = Math.round((total * offPct) / 100);
+          const offQty = !r.hasOffsiteException
+            ? 0
+            : (idx === arr.length - 1
+              ? Math.min(total, remainingOff)
+              : Math.min(total, Math.round((total * cappedOffQty) / Math.max(1, rowTotalQty))));
+          remainingOff = Math.max(0, remainingOff - offQty);
           return {
-            allocationId: it.allocationId,
+            allocationId: it.allocationId || null,
+            productId: it.productId || null,
             totalDeliveredQty: total,
             siteReceivedQty: total - offQty,
             offsiteStoredQty: offQty,
@@ -198,7 +226,8 @@ export default function Step2DeliveryPanel({
       const total = Number(it.qty) || 1;
       const off = Math.round((total * offsitePct) / 100);
       return {
-        allocationId: it.allocationId,
+        allocationId: it.allocationId || null,
+        productId: it.productId || null,
         totalDeliveredQty: total,
         siteReceivedQty: total - off,
         offsiteStoredQty: off
@@ -424,7 +453,7 @@ export default function Step2DeliveryPanel({
                       {batch.batchName}
                     </div>
                     <div className="text-[11px] text-slate-500 truncate">
-                      {batch.hubLocationNote ? `Tập kết: ${batch.hubLocationNote} · ` : ''}
+                      {formatDestinationLabel(batch) ? `${formatDestinationLabel(batch)} · ` : ''}
                       {totalBatchQty > 0
                         ? `Đã phân phát ${distributedQty}/${totalBatchQty} ĐV (${distributedCount} đợt)`
                         : (batch.quantitySummary || `${(batch.items || []).length} mặt hàng`)}
@@ -698,7 +727,7 @@ export default function Step2DeliveryPanel({
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 <strong>{distributeBatch.batchName}</strong>
-                {distributeBatch.hubLocationNote ? ` · Điểm tập kết: ${distributeBatch.hubLocationNote}` : ''}
+                {formatDestinationLabel(distributeBatch) ? ` · ${formatDestinationLabel(distributeBatch)}` : ''}
                 {' · '}Kế thừa tự động {(distributeBatch.items || []).length} mặt hàng từ Bước 1.
               </p>
             </div>
@@ -786,42 +815,57 @@ export default function Step2DeliveryPanel({
                       onChange={(e) =>
                         handleUpdateDistRow(row.key, {
                           hasOffsiteException: e.target.checked,
-                          offsiteStoredPercent: e.target.checked ? (row.offsiteStoredPercent || 50) : 0
+                          offsiteStoredQty: e.target.checked ? (row.offsiteStoredQty || '') : ''
                         })
                       }
                     />
                     Điểm nhỏ không đáp ứng được → Gửi nhờ sang bên khác / kho tạm
                   </label>
 
-                  {row.hasOffsiteException && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-amber-900 mb-1">Tỷ lệ gửi nhờ (%)</label>
-                        <input
-                          type="number"
-                          min="1"
-                          max="100"
-                          value={row.offsiteStoredPercent}
-                          onChange={(e) => handleUpdateDistRow(row.key, { offsiteStoredPercent: e.target.value })}
-                          className="w-full rounded-lg border border-amber-300 bg-white px-2 py-1.5 text-xs"
-                        />
-                        <div className="text-[10px] text-emerald-700 mt-0.5">
-                          Tại điểm nhỏ: {Math.max(0, 100 - (Number(row.offsiteStoredPercent) || 0))}%
+                  {row.hasOffsiteException && (() => {
+                    const rowTotalQty = (row.items || []).reduce((sum, it) => sum + Math.max(0, Number(it.totalDeliveredQty) || 0), 0);
+                    const offQty = Math.max(0, Number(row.offsiteStoredQty) || 0);
+                    const boundedOffQty = rowTotalQty > 0 ? Math.min(rowTotalQty, offQty) : offQty;
+                    const offPct = rowTotalQty > 0 ? Math.min(100, Math.round((boundedOffQty / rowTotalQty) * 100)) : 0;
+                    const siteQty = Math.max(0, rowTotalQty - boundedOffQty);
+                    const sitePct = Math.max(0, 100 - offPct);
+
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-amber-900 mb-1">
+                            Số lượng gửi nhờ{rowTotalQty > 0 ? ` (tối đa ${rowTotalQty})` : ''}
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            max={rowTotalQty > 0 ? rowTotalQty : undefined}
+                            value={row.offsiteStoredQty}
+                            onChange={(e) => handleUpdateDistRow(row.key, { offsiteStoredQty: e.target.value })}
+                            placeholder="Nhập số lượng..."
+                            className="w-full rounded-lg border border-amber-300 bg-white px-2 py-1.5 text-xs"
+                          />
+                          {boundedOffQty > 0 && (
+                            <div className="text-[10px] text-emerald-700 mt-0.5 tabular-nums">
+                              Gửi nhờ: {boundedOffQty} ({offPct}%)
+                              {rowTotalQty > 0 && ` · Tại điểm nhỏ: ${siteQty} (${sitePct}%)`}
+                            </div>
+                          )}
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-semibold text-amber-900 mb-1">Gửi nhờ tại đâu / Ghi chú xử lý *</label>
+                          <input
+                            type="text"
+                            required
+                            value={row.offsiteWarehouseNote}
+                            onChange={(e) => handleUpdateDistRow(row.key, { offsiteWarehouseNote: e.target.value })}
+                            placeholder="VD: Phòng học chưa bàn giao, gửi tạm kho Trường chính..."
+                            className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
                         </div>
                       </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-semibold text-amber-900 mb-1">Gửi nhờ tại đâu / Ghi chú xử lý *</label>
-                        <input
-                          type="text"
-                          required
-                          value={row.offsiteWarehouseNote}
-                          onChange={(e) => handleUpdateDistRow(row.key, { offsiteWarehouseNote: e.target.value })}
-                          placeholder="VD: Phòng học chưa bàn giao, gửi tạm kho Trường chính..."
-                          className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs"
-                        />
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               ))}
             </div>

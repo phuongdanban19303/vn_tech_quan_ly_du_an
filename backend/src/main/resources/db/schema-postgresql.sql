@@ -12,7 +12,6 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash VARCHAR(128) NOT NULL DEFAULT '',
     system_role VARCHAR(32) NOT NULL DEFAULT 'STAFF'
         CHECK (system_role IN ('LEADER', 'STAFF')),
-    department VARCHAR(255) NOT NULL DEFAULT '',
     active BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE INDEX IF NOT EXISTS idx_users_active_role ON users (active, system_role);

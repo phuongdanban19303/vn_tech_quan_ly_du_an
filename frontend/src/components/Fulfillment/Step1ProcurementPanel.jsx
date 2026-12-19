@@ -41,7 +41,7 @@ import {
 import { formatVnd } from '../../utils/formatters.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
-import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
+import { SYSTEM_ROLE_LABELS, isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import { readXlsxRowsFromArrayBuffer } from '../../utils/xlsxReader.js';
 import { downloadXlsxTemplate } from '../../utils/xlsxWriter.js';
@@ -564,16 +564,16 @@ export default function Step1ProcurementPanel({
                             >
                               {users.filter((u) => u.active !== false).map((u) => (
                                 <option key={u.id} value={u.id}>
-                                  {u.fullName}{u.department ? ` (${u.department})` : ''}
+                                  {u.fullName} ({SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF})
                                 </option>
                               ))}
                             </select>
                           ) : (
                             <span>{assignee?.fullName || batch.assigneeId}</span>
                           )}
-                          {assignee?.department && (
+                          {assignee?.systemRole && (
                             <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-medium">
-                              {assignee.department}
+                              {SYSTEM_ROLE_LABELS[assignee.systemRole] || SYSTEM_ROLE_LABELS.STAFF}
                             </span>
                           )}
                         </span>

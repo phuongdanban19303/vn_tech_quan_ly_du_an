@@ -73,7 +73,6 @@ public class UsersService {
         entity.setUsername(username);
         entity.setSystemRole(systemRole);
         entity.setPasswordHash(AuthService.hashPassword(rawPassword));
-        entity.setDepartment(ValidationUtils.optionalString(asString(body.get("department"))));
         entity.setActive(body.get("active") == null ? true : Boolean.TRUE.equals(body.get("active")));
         return userRepository.save(entity);
     }
@@ -127,9 +126,6 @@ public class UsersService {
         }
         if (body.containsKey("password") && body.get("password") != null && !asString(body.get("password")).isBlank()) {
             current.setPasswordHash(AuthService.hashPassword(asString(body.get("password")).trim()));
-        }
-        if (body.containsKey("department")) {
-            current.setDepartment(ValidationUtils.optionalString(asString(body.get("department"))));
         }
         if (body.containsKey("active") && body.get("active") != null) {
             current.setActive(Boolean.TRUE.equals(body.get("active")));
