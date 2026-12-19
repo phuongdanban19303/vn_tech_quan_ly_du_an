@@ -7,7 +7,7 @@ Các file cấu hình đi kèm trong dự án:
 - `.env.prod.example` — Mẫu biến môi trường Production
 - `backend/Dockerfile` — Đóng gói Spring Boot Java 21
 - `deploy/nginx/default.conf` — Nginx Reverse Proxy `/api/` → `backend:3001`, phục vụ `frontend/dist`, gzip, upload 30MB, security headers
-- `deploy/backup-db.ps1` — Script backup PostgreSQL tự động, giữ 14 bản gần nhất
+- `deploy/backup-db.ps1` — Script backup PostgreSQL tự động sang `D:\yb04-backups\`, giữ 14 bản gần nhất
 
 ---
 
@@ -33,8 +33,10 @@ Nhân sự / Đối tác (4G, WiFi nhà riêng)
 
 ## PHẦN 1 — CHUẨN BỊ CẤU HÌNH & CÔNG CỤ (Chỉ làm 1 lần)
 
-### Bước 1.1 (Thuộc phần: Kiểm tra máy chủ) — Đảm bảo Docker Desktop đang chạy
-Mở ứng dụng **Docker Desktop** trên Windows, đợi góc dưới trái báo **Engine running** (màu xanh).
+### Bước 1.1 (Thuộc phần: Kiểm tra máy chủ) — Đảm bảo Docker Desktop đang chạy (trên ổ D)
+Mở ứng dụng **Docker Desktop** trên Windows, đảm bảo:
+- Góc dưới trái báo **Engine running** (màu xanh).
+- Trong *Settings → Resources → Advanced → Disk image location* đã trỏ về `D:\DockerData` (toàn bộ Postgres DB, file upload và Docker image nằm trên ổ `D:`).
 
 Kiểm tra nhanh trong PowerShell:
 ```powershell
@@ -106,7 +108,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 
 Kiểm tra trạng thái 3 container:
 ```powershell
-docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps
 ```
 Cả 3 phải ở trạng thái **`Up`** (`yb04-postgres-prod` báo **`healthy`**, `yb04-backend-prod` **`Up`**, `yb04-nginx-prod` **`Up`** cổng `0.0.0.0:80->80/tcp`).
 
@@ -137,7 +139,7 @@ http://localhost
 - Nếu hiện màn hình đăng nhập, đăng nhập vào xem được dữ liệu → **Nginx + Frontend + Backend + PostgreSQL** đã nối thông 100%!
 - Nếu có lỗi API hoặc màn hình trắng, xem log ngay:
   ```powershell
-  docker compose -f docker-compose.prod.yml logs -f backend nginx
+  docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f backend nginx
   ```
 
 *(Lưu ý nhỏ: nếu bạn đang bật IIS hoặc app nào chiếm cổng `80`, cần tắt app đó đi rồi chạy lại Bước 3.2.)*
@@ -175,5 +177,48 @@ Copy link `https://...trycloudflare.com` đó, mở trên **điện thoại dùn
 | **Mở lại link hôm sau** | Chạy lại `cloudflared tunnel --url http://localhost:80` → nhận link `trycloudflare.com` mới. |
 | **Cập nhật code mới** | Chạy `cd frontend; npm run build`, sau đó tại thư mục gốc chạy `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build`. |
 | **Chống máy tự ngủ khi làm server** | *Windows Settings → System → Power & sleep* → chỉnh **When plugged in, PC goes to sleep after: Never**. |
-| **Sao lưu Database tự động** | Chạy `deploy/backup-db.ps1` (tự lưu file `.sql` vào `C:\yb04-backups\`, hoặc gắn vào Windows Task Scheduler chạy hằng đêm). |
+| **Sao lưu Database tự động** | Chạy `deploy/backup-db.ps1` (tự lưu file `.sql` vào `D:\yb04-backups\`, hoặc gắn vào Windows Task Scheduler chạy hằng đêm). |
 | **Chuyển sang link cố định (tên miền riêng)** | Mua 1 tên miền, trỏ Nameserver về Cloudflare (Free), tạo **Named Tunnel** trỏ `HTTP → nginx:80`, dán `CLOUDFLARE_TUNNEL_TOKEN` vào `.env.prod` rồi chạy `docker compose -f docker-compose.prod.yml --env-file .env.prod --profile tunnel up -d`. |
+
+---
+
+## PHẦN 6 — KẾT NỐI DATABASE AN TOÀN TỪ XA (127.0.0.1:5433 + SSH Key + Tailscale)
+
+Postgres được khóa ở `127.0.0.1:5433:5432` (chỉ máy chủ mới nhìn thấy, không lộ port ra mạng). Để kết nối bằng DBeaver từ máy khác:
+
+### Bước 6.1 (Trên máy chủ Windows) — Bật OpenSSH Server (chạy PowerShell quyền Administrator, làm 1 lần)
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+Start-Service sshd
+Set-Service -Name sshd -StartupType 'Automatic'
+```
+
+### Bước 6.2 (Trên máy cá nhân của bạn) — Tạo SSH Key & chép Public Key lên máy chủ
+1. Mở PowerShell trên máy cá nhân:
+   ```powershell
+   ssh-keygen -t ed25519
+   ```
+   *(Nhấn Enter 3 lần để lưu mặc định tại `C:\Users\<TenBan>\.ssh\id_ed25519` và `id_ed25519.pub`.)*
+2. Mở file `id_ed25519.pub`, copy nội dung dán vào máy chủ:
+   - Nếu tài khoản Windows máy chủ thuộc nhóm Administrators: dán vào `C:\ProgramData\ssh\administrators_authorized_keys`
+   - Nếu tài khoản thường: dán vào `C:\Users\<TenUserMayChu>\.ssh\authorized_keys`
+3. Tắt đăng nhập SSH bằng mật khẩu trên máy chủ (trong `C:\ProgramData\ssh\sshd_config`, sửa thành `PasswordAuthentication no` và `PubkeyAuthentication yes`), rồi chạy `Restart-Service sshd`.
+
+### Bước 6.3 — Cài Tailscale trên đúng 2 máy (máy chủ + máy cá nhân)
+1. Tải & cài Tailscale trên cả 2 máy (miễn phí 0đ tại `tailscale.com`), đăng nhập cùng 1 tài khoản của bạn.
+2. Lấy IP Tailscale của máy chủ (dạng `100.x.y.z`).
+
+### Bước 6.4 — Cấu hình DBeaver trên máy cá nhân
+- **Tab Main:**
+  - **Host:** `localhost`
+  - **Port:** `5433`
+  - **Database:** `yb04_project_db`
+  - **Username:** `postgres`
+  - **Password:** giá trị `DB_PASSWORD` trong `.env.prod`
+- **Tab SSH:** tích **Use SSH Tunnel**
+  - **Host/IP:** IP Tailscale `100.x.y.z` (hoặc IP LAN nếu ngồi tại văn phòng)
+  - **Port:** `22`
+  - **User Name:** tên user Windows trên máy chủ
+  - **Authentication Method:** `Public Key` → chọn file Private Key `id_ed25519`
+- Bấm **Test Tunnel Configuration** & **Test Connection** → xong!
+

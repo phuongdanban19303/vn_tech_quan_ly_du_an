@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$BackupDir = "C:\yb04-backups"
+$BackupDir = "D:\yb04-backups"
 New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
 
 $Stamp = Get-Date -Format "yyyy-MM-dd_HHmm"
