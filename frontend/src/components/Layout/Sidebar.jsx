@@ -10,13 +10,22 @@ import {
   Users,
   Gavel,
   Plus,
-  X
+  X,
+  ClipboardCheck,
+  UserCheck,
+  PieChart
 } from 'lucide-react';
 
 const COMPANY_NAV = [
+  { id: 'bidding', label: 'Đấu thầu & Nhận dự án', icon: Gavel },
   { id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo },
-  { id: 'portfolio', label: 'Báo cáo tổng Các dự án', icon: BarChart3 },
-  { id: 'bidding', label: 'Đấu thầu & Nhận dự án', icon: Gavel }
+  { id: 'portfolio', label: 'Báo cáo tổng Các dự án', icon: BarChart3 }
+];
+
+const DAILY_NAV = [
+  { id: 'daily_tasks', label: 'Giao và nhận việc hàng ngày', icon: ClipboardCheck },
+  { id: 'my_daily_tasks', label: 'Việc hàng ngày của tôi', icon: UserCheck },
+  { id: 'daily_overview', label: 'Tổng quan công việc hàng ngày', icon: PieChart }
 ];
 
 const PROJECT_NAV = [
@@ -53,7 +62,7 @@ export default function Sidebar({
       )}
 
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 lg:static lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
       >
         <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
@@ -75,8 +84,36 @@ export default function Sidebar({
 
         {/* Navigation Groups */}
         <nav className="flex-1 overflow-y-auto p-3 space-y-5">
-          {/* Group 1: Company-wide & Pre-Project (above Project Switcher) */}
+          {/* Group 1: Standalone Daily Tasks (unrelated to Projects) */}
           <div className="space-y-1">
+            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Công việc Hàng ngày
+            </div>
+            {DAILY_NAV.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectTab(item.id);
+                    onCloseMobile();
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${isActive
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Group 2: Company-wide & Pre-Project (above Project Switcher) */}
+          <div className="pt-3 border-t border-slate-800 space-y-1">
             <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Toàn Công ty &amp; Tiền Dự án
             </div>

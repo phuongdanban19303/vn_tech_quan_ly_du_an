@@ -33,6 +33,7 @@ last_updated: 2026-12-18
 | SPEC-015 | Kế Hoạch Giao Việc Toàn Trình (Đấu Thầu → Triển Khai) & Báo Cáo Hợp Nhất 2 Giai Đoạn | [SPEC-015](specs/SPEC-015-ke-hoach-giao-viec-toan-trinh-va-bao-cao-2-giai-doan.md) | [PLAN-015](plans/PLAN-015-ke-hoach-giao-viec-toan-trinh-va-bao-cao-2-giai-doan.md) | done | 2026-12-18 |
 | SPEC-016 | Hợp Nhất Kế Hoạch Giao Việc Thành 1 Màn Duy Nhất & Tạo Việc Ngay Từ Đấu Thầu | [SPEC-016](specs/SPEC-016-hop-nhat-ke-hoach-giao-viec-vao-toan-trinh-dau-thau.md) | [PLAN-016](plans/PLAN-016-hop-nhat-ke-hoach-giao-viec-vao-toan-trinh-dau-thau.md) | done | 2026-12-18 |
 | SPEC-017 | Modal Khung Mẫu 2 Giai Đoạn, Nút Thực Hiện Việc Trỏ Đúng Bước & Bảng Kanban | [SPEC-017](specs/SPEC-017-khung-mau-modal-thuc-hien-viec-va-kanban-board.md) | [PLAN-017](plans/PLAN-017-khung-mau-modal-thuc-hien-viec-va-kanban-board.md) | done | 2026-12-19 |
+| SPEC-018 | Quản Lý Công Việc Hàng Ngày (Ngoài Dự Án): Giao & Nhận Việc, Việc Của Tôi & Tổng Quan | [SPEC-018](specs/SPEC-018-cong-viec-hang-ngay-va-tong-quan.md) | [PLAN-018](plans/PLAN-018-cong-viec-hang-ngay-va-tong-quan.md) | done | 2026-12-20 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

@@ -1,0 +1,377 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Calendar as CalendarIcon,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  List,
+  UserCheck,
+  X
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext.jsx';
+import {
+  DAILY_TASK_PRIORITIES,
+  DAILY_TASK_PRIORITY_LABELS,
+  DAILY_TASK_STATUSES,
+  DAILY_TASK_STATUS_LABELS,
+  getTodayIsoVn
+} from '../domain/daily-tasks.js';
+
+const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+const STATUS_BADGE = {
+  backlog: 'bg-slate-100 text-slate-700 border-slate-200',
+  in_progress: 'bg-amber-50 text-amber-800 border-amber-200',
+  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  cancelled: 'bg-rose-50 text-rose-700 border-rose-200'
+};
+
+function buildMonthGrid(year, month1Based) {
+  const firstDay = new Date(Date.UTC(year, month1Based - 1, 1));
+  const daysInMonth = new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
+  const jsDay = firstDay.getUTCDay(); // 0=Sun..6=Sat
+  const leadingBlanks = jsDay === 0 ? 6 : jsDay - 1; // Monday=0
+
+  const cells = [];
+  for (let i = 0; i < leadingBlanks; i += 1) cells.push(null);
+  const mm = String(month1Based).padStart(2, '0');
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    cells.push({
+      day: d,
+      iso: `${year}-${mm}-${String(d).padStart(2, '0')}`
+    });
+  }
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+export default function MyDailyTasksPage({
+  tasks = [],
+  onUpdateTask,
+  initialDateIso = ''
+}) {
+  const { currentUser } = useAuth();
+  const todayIso = initialDateIso || getTodayIsoVn();
+  const [initYear, initMonth] = todayIso.split('-').map(Number);
+
+  const [activeTab, setActiveTab] = useState('list'); // list | calendar
+  const [calYear, setCalYear] = useState(initYear || 2026);
+  const [calMonth, setCalMonth] = useState(initMonth || 12);
+  const [editingTask, setEditingTask] = useState(null);
+  const [editStatus, setEditStatus] = useState(DAILY_TASK_STATUSES.IN_PROGRESS);
+  const [editNote, setEditNote] = useState('');
+
+  const myTasks = useMemo(() => {
+    if (!currentUser) return [];
+    return tasks.filter((t) => t && t.assigneeId === currentUser.id);
+  }, [tasks, currentUser]);
+
+  const stats = useMemo(() => {
+    let inProgress = 0;
+    let overdue = 0;
+    let completed = 0;
+    for (const t of myTasks) {
+      if (t.status === DAILY_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
+      if (t.status === DAILY_TASK_STATUSES.COMPLETED) completed += 1;
+      if (
+        t.dueDate &&
+        t.dueDate < todayIso &&
+        t.status !== DAILY_TASK_STATUSES.COMPLETED &&
+        t.status !== DAILY_TASK_STATUSES.CANCELLED
+      ) {
+        overdue += 1;
+      }
+    }
+    return { inProgress, overdue, completed };
+  }, [myTasks, todayIso]);
+
+  const monthCells = useMemo(() => buildMonthGrid(calYear, calMonth), [calYear, calMonth]);
+
+  const tasksByDate = useMemo(() => {
+    const map = new Map();
+    for (const t of myTasks) {
+      const key = t.dueDate || t.createdDate;
+      if (!key) continue;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(t);
+    }
+    return map;
+  }, [myTasks]);
+
+  const shiftMonth = (delta) => {
+    const d = new Date(Date.UTC(calYear, calMonth - 1 + delta, 1));
+    setCalYear(d.getUTCFullYear());
+    setCalMonth(d.getUTCMonth() + 1);
+  };
+
+  const jumpToday = () => {
+    const [y, m] = todayIso.split('-').map(Number);
+    setCalYear(y);
+    setCalMonth(m);
+  };
+
+  const openTaskModal = (task) => {
+    setEditingTask(task);
+    setEditStatus(task.status || DAILY_TASK_STATUSES.IN_PROGRESS);
+    setEditNote(task.resultNote || '');
+  };
+
+  const handleSaveModal = async (e) => {
+    e.preventDefault();
+    if (!editingTask || !onUpdateTask) return;
+    await onUpdateTask(editingTask.id, { status: editStatus, resultNote: editNote });
+    setEditingTask(null);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">Việc hàng ngày của tôi</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {stats.inProgress} việc đang làm · {stats.overdue} trễ hạn · {stats.completed} đã xong
+          </p>
+        </div>
+
+        {/* 2 Tabs: Danh sách | Lịch */}
+        <div role="tablist" aria-label="Chế độ xem việc của tôi" className="flex items-center gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'list'}
+            onClick={() => setActiveTab('list')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+              activeTab === 'list'
+                ? 'bg-white border-slate-300 text-slate-900 shadow-xs'
+                : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            Danh sách
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'calendar'}
+            onClick={() => setActiveTab('calendar')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+              activeTab === 'calendar'
+                ? 'bg-white border-slate-300 text-slate-900 shadow-xs'
+                : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <CalendarIcon className="w-3.5 h-3.5" />
+            Lịch
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      {activeTab === 'list' ? (
+        myTasks.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-2">
+            <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto text-slate-500">
+              <UserCheck className="w-5 h-5" />
+            </div>
+            <p className="text-xs font-medium text-slate-600">Bạn không có việc hàng ngày nào đang được giao.</p>
+          </div>
+        ) : (
+          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+            {myTasks.map((task) => {
+              const isUrgent = task.priority === DAILY_TASK_PRIORITIES.URGENT;
+              const stCls = STATUS_BADGE[task.status] || STATUS_BADGE.backlog;
+              return (
+                <div key={task.id} className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70">
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openTaskModal(task)}
+                        className="text-xs font-bold text-slate-900 hover:text-blue-700 text-left cursor-pointer hover:underline"
+                      >
+                        {task.title}
+                      </button>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                          isUrgent ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-sky-50 text-sky-700 border-sky-200'
+                        }`}
+                      >
+                        {isUrgent && <AlertCircle className="w-3 h-3" />}
+                        {DAILY_TASK_PRIORITY_LABELS[task.priority] || 'Trung bình'}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${stCls}`}>
+                        {DAILY_TASK_STATUS_LABELS[task.status] || task.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 flex flex-wrap gap-3">
+                      <span>Ngày tạo: {task.createdDate}</span>
+                      {task.dueDate && <span>Ngày kết thúc: {task.dueDate}</span>}
+                    </div>
+                  </div>
+
+                  {onUpdateTask && (
+                    <div className="flex items-center gap-2">
+                      <select
+                        aria-label={`Trạng thái ${task.title}`}
+                        value={task.status}
+                        onChange={(e) => onUpdateTask(task.id, { status: e.target.value })}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                      >
+                        <option value={DAILY_TASK_STATUSES.BACKLOG}>Tồn đọng</option>
+                        <option value={DAILY_TASK_STATUSES.IN_PROGRESS}>Đang làm</option>
+                        <option value={DAILY_TASK_STATUSES.COMPLETED}>Hoàn thành</option>
+                        <option value={DAILY_TASK_STATUSES.CANCELLED}>Hủy</option>
+                      </select>
+                      {task.status !== DAILY_TASK_STATUSES.COMPLETED && (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateTask(task.id, { status: DAILY_TASK_STATUSES.COMPLETED })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Xong
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        /* Calendar View (T2 -> CN) */
+        <div data-testid="my-daily-calendar" className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Tháng trước"
+              onClick={() => shiftMonth(-1)}
+              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-sm font-bold text-slate-900 min-w-[115px] text-center">
+              Tháng {calMonth} {calYear}
+            </span>
+            <button
+              type="button"
+              aria-label="Tháng sau"
+              onClick={() => shiftMonth(1)}
+              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={jumpToday}
+              className="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer ml-1"
+            >
+              Hôm nay
+            </button>
+          </div>
+
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="grid grid-cols-7 bg-slate-50 border-b border-slate-200">
+              {WEEKDAYS.map((wd) => (
+                <div key={wd} className="py-2 text-center text-[11px] font-bold text-slate-600 border-r last:border-r-0 border-slate-200">
+                  {wd}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7">
+              {monthCells.map((cell, idx) => {
+                if (!cell) {
+                  return <div key={`blank-${idx}`} className="min-h-[92px] bg-slate-50/40 border-r border-b border-slate-200 last:border-r-0" />;
+                }
+                const dayTasks = tasksByDate.get(cell.iso) || [];
+                const isToday = cell.iso === todayIso;
+                return (
+                  <div
+                    key={cell.iso}
+                    className="min-h-[92px] p-1.5 border-r border-b border-slate-200 bg-white flex flex-col gap-1"
+                  >
+                    <div className="flex justify-end">
+                      <span
+                        className={`w-6 h-6 rounded-full text-[11px] font-semibold flex items-center justify-center ${
+                          isToday ? 'bg-blue-600 text-white font-bold' : 'text-slate-500'
+                        }`}
+                      >
+                        {cell.day}
+                      </span>
+                    </div>
+                    <div className="space-y-1 overflow-y-auto max-h-[65px]">
+                      {dayTasks.map((t) => {
+                        const isUrgent = t.priority === DAILY_TASK_PRIORITIES.URGENT;
+                        const isDone = t.status === DAILY_TASK_STATUSES.COMPLETED;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => openTaskModal(t)}
+                            className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-semibold truncate cursor-pointer border ${
+                              isDone
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 line-through'
+                                : isUrgent
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                  : 'bg-blue-50 text-blue-800 border-blue-200'
+                            }`}
+                            title={t.title}
+                          >
+                            {t.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Update Task from My List / Calendar */}
+      {editingTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <form onSubmit={handleSaveModal} className="w-full max-w-md bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">{editingTask.title}</h3>
+              <button type="button" onClick={() => setEditingTask(null)} className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">Trạng thái</label>
+              <select
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+              >
+                <option value={DAILY_TASK_STATUSES.BACKLOG}>Tồn đọng</option>
+                <option value={DAILY_TASK_STATUSES.IN_PROGRESS}>Đang làm</option>
+                <option value={DAILY_TASK_STATUSES.COMPLETED}>Hoàn thành</option>
+                <option value={DAILY_TASK_STATUSES.CANCELLED}>Hủy</option>
+              </select>
+            </div>
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">Kết quả / Ghi chú</label>
+              <textarea
+                rows={3}
+                value={editNote}
+                onChange={(e) => setEditNote(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingTask(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Đóng</button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu cập nhật</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

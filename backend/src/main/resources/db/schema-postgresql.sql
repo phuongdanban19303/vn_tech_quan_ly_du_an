@@ -264,3 +264,25 @@ CREATE TABLE IF NOT EXISTS project_tasks (
 CREATE INDEX IF NOT EXISTS idx_project_tasks_project_step ON project_tasks (project_id, step_code);
 CREATE INDEX IF NOT EXISTS idx_project_tasks_bid_step ON project_tasks (bid_package_id, step_code);
 CREATE INDEX IF NOT EXISTS idx_project_tasks_assignee ON project_tasks (assignee_id);
+
+CREATE TABLE IF NOT EXISTS daily_tasks (
+    id VARCHAR(64) PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    assignee_id VARCHAR(64) REFERENCES users (id) ON DELETE SET NULL,
+    priority VARCHAR(32) NOT NULL DEFAULT 'medium'
+        CHECK (priority IN ('urgent', 'medium')),
+    status VARCHAR(32) NOT NULL DEFAULT 'backlog'
+        CHECK (status IN ('backlog', 'in_progress', 'completed', 'cancelled')),
+    created_date VARCHAR(32) NOT NULL,
+    due_date VARCHAR(32),
+    claimed_at VARCHAR(64),
+    completed_at VARCHAR(64),
+    result_note TEXT NOT NULL DEFAULT '',
+    attachments_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_by VARCHAR(64) REFERENCES users (id) ON DELETE SET NULL,
+    created_at VARCHAR(64) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_daily_tasks_status ON daily_tasks (status);
+CREATE INDEX IF NOT EXISTS idx_daily_tasks_assignee ON daily_tasks (assignee_id);
+CREATE INDEX IF NOT EXISTS idx_daily_tasks_created_date ON daily_tasks (created_date);

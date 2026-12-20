@@ -22,6 +22,11 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     // SPEC-016: Chỉ có 1 mục Kế hoạch & Giao việc duy nhất ở Sidebar trên (không nhân đôi ở nhóm Triển khai)
     expect(screen.getAllByRole('button', { name: /Kế hoạch & Giao việc/i })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Bảng việc chung/i })).not.toBeInTheDocument();
+
+    // SPEC-018: Có nhóm Công việc Hàng ngày với 3 menu Sidebar
+    expect(screen.getByRole('button', { name: /Giao và nhận việc hàng ngày/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Việc hàng ngày của tôi/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tổng quan công việc hàng ngày/i })).toBeInTheDocument();
   });
 
   it('Nhân viên chỉ thấy dự án được phân, ẩn menu quản trị và chỉ thao tác trên task của mình', () => {

@@ -14,7 +14,17 @@
 
 export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'fulfillment', 'locations']);
 export const LEADER_ONLY_TABS = new Set(['portfolio', 'products', 'partners', 'users']);
-export const GLOBAL_TABS = new Set(['tasks', 'portfolio', 'bidding', 'products', 'partners', 'users']);
+export const GLOBAL_TABS = new Set([
+  'tasks',
+  'portfolio',
+  'bidding',
+  'daily_tasks',
+  'my_daily_tasks',
+  'daily_overview',
+  'products',
+  'partners',
+  'users'
+]);
 
 function safeDecode(segment) {
   try {
@@ -44,6 +54,15 @@ export function parseRoute(rawPath) {
   const parts = clean.split('/').filter(Boolean);
   if (parts.length === 1 && (parts[0] === 'my-tasks' || parts[0] === 'my_tasks' || parts[0] === 'tasks')) {
     return { tab: 'tasks', projectId: '' };
+  }
+  if (parts.length === 1 && (parts[0] === 'daily-tasks' || parts[0] === 'daily_tasks')) {
+    return { tab: 'daily_tasks', projectId: '' };
+  }
+  if (parts.length === 1 && (parts[0] === 'my-daily-tasks' || parts[0] === 'my_daily_tasks')) {
+    return { tab: 'my_daily_tasks', projectId: '' };
+  }
+  if (parts.length === 1 && (parts[0] === 'daily-overview' || parts[0] === 'daily_overview')) {
+    return { tab: 'daily_overview', projectId: '' };
   }
   if (parts.length === 1 && GLOBAL_TABS.has(parts[0])) {
     return { tab: parts[0], projectId: '' };
@@ -81,6 +100,9 @@ export function buildRoutePath({ tab, projectId = '' }) {
   if (tab === 'my_tasks' || tab === 'tasks') {
     return '/tasks';
   }
+  if (tab === 'daily_tasks') return '/daily-tasks';
+  if (tab === 'my_daily_tasks') return '/my-daily-tasks';
+  if (tab === 'daily_overview') return '/daily-overview';
   if (GLOBAL_TABS.has(tab)) {
     return `/${tab}`;
   }

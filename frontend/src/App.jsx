@@ -35,10 +35,26 @@ import PartnersPage from './pages/PartnersPage.jsx';
 import UsersPage from './pages/UsersPage.jsx';
 import BiddingPage from './pages/BiddingPage.jsx';
 import ProjectTasksPage from './pages/ProjectTasksPage.jsx';
+import DailyTasksPage from './pages/DailyTasksPage.jsx';
+import MyDailyTasksPage from './pages/MyDailyTasksPage.jsx';
+import DailyOverviewPage from './pages/DailyOverviewPage.jsx';
 
 const ACTIVE_TAB_STORAGE_KEY = 'yb04_active_tab_v1';
 const ACTIVE_PROJECT_STORAGE_KEY = 'yb04_active_project_v1';
-const VALID_TABS = new Set(['portfolio', 'bidding', 'dashboard', 'tasks', 'fulfillment', 'locations', 'products', 'partners', 'users']);
+const VALID_TABS = new Set([
+  'portfolio',
+  'bidding',
+  'daily_tasks',
+  'my_daily_tasks',
+  'daily_overview',
+  'dashboard',
+  'tasks',
+  'fulfillment',
+  'locations',
+  'products',
+  'partners',
+  'users'
+]);
 
 function normalizeRouteTab(tab) {
   return tab === 'my_tasks' ? 'tasks' : tab;
@@ -209,6 +225,12 @@ export default function App() {
         } finally {
           setWorkspaceLoading(false);
         }
+        return;
+      }
+      if (tab === 'daily_tasks' || tab === 'my_daily_tasks' || tab === 'daily_overview') {
+        const dailyTasks = await backendAdapter.fetchDailyTasks();
+        store.mergeSlice({ dailyTasks });
+        refresh();
         return;
       }
       if (tab === 'portfolio') {
@@ -993,6 +1015,74 @@ export default function App() {
                 setFulfillmentJump({ step: stepNum, stamp: Date.now() });
                 setActiveTab('fulfillment');
               }}
+            />
+          )}
+
+          {effectiveTab === 'daily_tasks' && (
+            <DailyTasksPage
+              tasks={state.dailyTasks || []}
+              users={state.users}
+              searchQuery={searchQuery}
+              onRefreshTasks={() => loadRouteData('daily_tasks', '')}
+              onCreateTask={(input) =>
+                runAction(
+                  () => (backendMode === 'live' ? backendAdapter.createDailyTask(input) : store.addDailyTask(input)),
+                  'Đã tạo công việc hàng ngày.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('daily_tasks', '');
+                  return res;
+                })
+              }
+              onUpdateTask={(taskId, patch) =>
+                runAction(
+                  () => (backendMode === 'live' ? backendAdapter.updateDailyTask(taskId, patch) : store.editDailyTask(taskId, patch)),
+                  'Đã cập nhật công việc hàng ngày.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('daily_tasks', '');
+                  return res;
+                })
+              }
+              onClaimTask={(taskId) =>
+                runAction(
+                  () => (backendMode === 'live' ? backendAdapter.claimDailyTask(taskId) : store.claimDailyTask(taskId)),
+                  'Bạn đã nhận công việc hàng ngày này.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('daily_tasks', '');
+                  return res;
+                })
+              }
+              onDeleteTask={(taskId) =>
+                runAction(
+                  () => (backendMode === 'live' ? backendAdapter.deleteDailyTask(taskId) : store.removeDailyTask(taskId)),
+                  'Đã xóa công việc hàng ngày.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('daily_tasks', '');
+                  return res;
+                })
+              }
+            />
+          )}
+
+          {effectiveTab === 'my_daily_tasks' && (
+            <MyDailyTasksPage
+              tasks={state.dailyTasks || []}
+              onUpdateTask={(taskId, patch) =>
+                runAction(
+                  () => (backendMode === 'live' ? backendAdapter.updateDailyTask(taskId, patch) : store.editDailyTask(taskId, patch)),
+                  'Đã cập nhật công việc hàng ngày.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('my_daily_tasks', '');
+                  return res;
+                })
+              }
+            />
+          )}
+
+          {effectiveTab === 'daily_overview' && (
+            <DailyOverviewPage
+              tasks={state.dailyTasks || []}
+              users={state.users}
+              onOpenDailyTasks={() => setActiveTab('daily_tasks')}
             />
           )}
 

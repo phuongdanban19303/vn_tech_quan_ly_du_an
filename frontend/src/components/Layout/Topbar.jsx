@@ -5,6 +5,9 @@ import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
   bidding: 'Quy trình Đấu thầu & Nhận Dự án (4 Bước)',
+  daily_tasks: 'Giao và nhận việc hàng ngày (Ngoài Dự án)',
+  my_daily_tasks: 'Việc hàng ngày của tôi',
+  daily_overview: 'Tổng quan công việc hàng ngày',
   dashboard: 'Tổng quan Dự án',
   tasks: 'Kế hoạch & Giao việc (Đấu thầu & Triển khai)',
   fulfillment: 'Quy trình Cấp hàng & Thi công (5 Bước)',
@@ -41,6 +44,8 @@ export default function Topbar({
           <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
             {activeTab === 'tasks' || activeTab === 'portfolio' || activeTab === 'bidding' ? (
               <span>Toàn Công ty &amp; Tiền Dự án</span>
+            ) : ['daily_tasks', 'my_daily_tasks', 'daily_overview'].includes(activeTab) ? (
+              <span>Công việc Hàng ngày</span>
             ) : ['products', 'partners', 'users'].includes(activeTab) ? (
               <span>Danh mục Nền</span>
             ) : (
