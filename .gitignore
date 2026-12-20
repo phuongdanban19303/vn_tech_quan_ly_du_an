@@ -1,6 +1,10 @@
 # Dependencies
 node_modules/
 
+# Maven / Java build artifacts
+target/
+backend/target/
+
 # Environment & Secrets
 .env
 .env.local
