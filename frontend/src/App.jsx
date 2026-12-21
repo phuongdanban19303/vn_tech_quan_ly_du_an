@@ -38,6 +38,7 @@ import ProjectTasksPage from './pages/ProjectTasksPage.jsx';
 import DailyTasksPage from './pages/DailyTasksPage.jsx';
 import MyDailyTasksPage from './pages/MyDailyTasksPage.jsx';
 import DailyOverviewPage from './pages/DailyOverviewPage.jsx';
+import ProjectDocumentsPage from './pages/ProjectDocumentsPage.jsx';
 
 const ACTIVE_TAB_STORAGE_KEY = 'yb04_active_tab_v1';
 const ACTIVE_PROJECT_STORAGE_KEY = 'yb04_active_project_v1';
@@ -146,6 +147,8 @@ export default function App() {
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [workspaceTasksData, setWorkspaceTasksData] = useState(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [projectDocuments, setProjectDocuments] = useState([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
   const [biddingJump, setBiddingJump] = useState({ bidId: null, step: null, stamp: 0 });
   const [fulfillmentJump, setFulfillmentJump] = useState({ step: 1, stamp: 0 });
   const [newProjectForm, setNewProjectForm] = useState({
@@ -231,6 +234,21 @@ export default function App() {
         const dailyTasks = await backendAdapter.fetchDailyTasks();
         store.mergeSlice({ dailyTasks });
         refresh();
+        return;
+      }
+      if (tab === 'documents') {
+        setDocumentsLoading(true);
+        try {
+          const [docs, bids] = await Promise.all([
+            backendAdapter.fetchProjectDocuments(),
+            backendAdapter.fetchBidPackages()
+          ]);
+          setProjectDocuments(Array.isArray(docs) ? docs : []);
+          store.mergeSlice({ bidPackages: bids });
+          refresh();
+        } finally {
+          setDocumentsLoading(false);
+        }
         return;
       }
       if (tab === 'portfolio') {
@@ -1086,6 +1104,71 @@ export default function App() {
             />
           )}
 
+          {effectiveTab === 'documents' && (
+            <ProjectDocumentsPage
+              documents={projectDocuments}
+              projects={unifiedWorkspaceProjects}
+              bidPackages={unifiedWorkspaceBids}
+              users={state.users}
+              searchQuery={searchQuery}
+              loading={documentsLoading}
+              onRefreshDocuments={() => loadRouteData('documents', '')}
+              onCreateDocument={async (input) => {
+                if (backendMode === 'live') {
+                  const created = await backendAdapter.createProjectDocument(input);
+                  setProjectDocuments((prev) => [...prev, created]);
+                  notify('Đã thêm đầu mục tài liệu.');
+                  return created;
+                }
+                const localDoc = { id: `doc-${Date.now()}`, ...input, createdAt: new Date().toISOString() };
+                setProjectDocuments((prev) => [...prev, localDoc]);
+                notify('Đã thêm đầu mục tài liệu.');
+                return localDoc;
+              }}
+              onUpdateDocument={async (docId, patch) => {
+                if (backendMode === 'live') {
+                  const updated = await backendAdapter.updateProjectDocument(docId, patch);
+                  setProjectDocuments((prev) => prev.map((d) => (d.id === docId ? updated : d)));
+                  notify('Đã cập nhật tài liệu.');
+                  return updated;
+                }
+                setProjectDocuments((prev) => prev.map((d) => (d.id === docId ? { ...d, ...patch } : d)));
+                notify('Đã cập nhật tài liệu.');
+                return null;
+              }}
+              onDeleteDocument={async (docId) => {
+                if (backendMode === 'live') {
+                  await backendAdapter.deleteProjectDocument(docId);
+                }
+                setProjectDocuments((prev) => prev.filter((d) => d.id !== docId));
+                notify('Đã xóa đầu mục tài liệu.');
+              }}
+              onJumpToLocation={(doc) => {
+                if (!doc) return;
+                const stepStr = String(doc.stepCode || '').toUpperCase();
+                if (stepStr.startsWith('DT_') || (doc.bidPackageId && !doc.projectId)) {
+                  const bidMatch = stepStr.match(/^DT_B([1-4])$/);
+                  const bidId = doc.bidPackageId || unifiedWorkspaceBids[0]?.id || null;
+                  if (bidId) {
+                    setBiddingJump({ bidId, step: bidMatch ? Number(bidMatch[1]) : null, stamp: Date.now() });
+                    setActiveTab('bidding');
+                  }
+                  return;
+                }
+                if (doc.projectId) {
+                  setActiveProjectId(doc.projectId);
+                  const execMatch = stepStr.match(/^B([1-5])$/);
+                  if (execMatch) {
+                    setFulfillmentJump({ step: Number(execMatch[1]), stamp: Date.now() });
+                    setActiveTab('fulfillment');
+                  } else {
+                    setActiveTab('dashboard');
+                  }
+                }
+              }}
+            />
+          )}
+
           {effectiveTab === 'portfolio' && leaderMode && (
             <PortfolioReportPage
               getPortfolioReport={handleGetPortfolioReport}
@@ -1481,6 +1564,27 @@ export default function App() {
                 const res = store.bulkAddUsers(rows);
                 refresh();
                 notify(`Đã import ${res.added} nhân sự${res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : ''}.`);
+              }}
+              isLeader={leaderMode}
+              onFetchTelegramStatus={() => (
+                backendMode === 'live'
+                  ? backendAdapter.fetchTelegramStatus()
+                  : Promise.resolve({
+                      enabled: false,
+                      ready: false,
+                      tokenConfigured: false,
+                      groupConfigured: false,
+                      groupChatId: '',
+                      linkedUsersCount: state.users.filter((u) => u.telegramUsername).length,
+                      chatLinkedCount: 0,
+                      totalActiveUsers: state.users.length
+                    })
+              )}
+              onSendTelegramTest={(message) => {
+                if (backendMode !== 'live') {
+                  throw new Error('Cần kết nối Backend Live để gửi tin nhắn Telegram thật.');
+                }
+                return backendAdapter.sendTelegramTestMessage(message);
               }}
             />
           )}

@@ -12,12 +12,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UsersService {
     private static final Set<String> SYSTEM_ROLES = Set.of(AuthService.ROLE_LEADER, AuthService.ROLE_STAFF);
+    private static final Pattern TELEGRAM_USERNAME_PATTERN = Pattern.compile("^[a-z0-9_]{5,32}$");
     private final UserRepository userRepository;
 
     public UsersService(UserRepository userRepository) {
@@ -74,6 +76,8 @@ public class UsersService {
         entity.setSystemRole(systemRole);
         entity.setPasswordHash(AuthService.hashPassword(rawPassword));
         entity.setActive(body.get("active") == null ? true : Boolean.TRUE.equals(body.get("active")));
+        entity.setTelegramUsername(normalizeTelegramUsername(asString(body.get("telegramUsername"))));
+        entity.setTelegramChatId(ValidationUtils.optionalString(asString(body.get("telegramChatId"))));
         return userRepository.save(entity);
     }
 
@@ -130,7 +134,35 @@ public class UsersService {
         if (body.containsKey("active") && body.get("active") != null) {
             current.setActive(Boolean.TRUE.equals(body.get("active")));
         }
+        if (body.containsKey("telegramUsername")) {
+            String normalizedTg = normalizeTelegramUsername(asString(body.get("telegramUsername")));
+            if (!normalizedTg.equals(current.getTelegramUsername())) {
+                current.setTelegramChatId("");
+            }
+            current.setTelegramUsername(normalizedTg);
+        }
         return userRepository.save(current);
+    }
+
+    public static String normalizeTelegramUsername(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String cleaned = raw.trim();
+        while (cleaned.startsWith("@")) {
+            cleaned = cleaned.substring(1).trim();
+        }
+        if (cleaned.isEmpty()) {
+            return "";
+        }
+        String lower = cleaned.toLowerCase(Locale.ROOT);
+        if (!TELEGRAM_USERNAME_PATTERN.matcher(lower).matches()) {
+            throw DomainException.badRequest(
+                    ErrorCode.INVALID_INPUT,
+                    "Username Telegram không hợp lệ (cần 5–32 ký tự chữ thường, số hoặc dấu gạch dưới)."
+            );
+        }
+        return lower;
     }
 
     @Transactional

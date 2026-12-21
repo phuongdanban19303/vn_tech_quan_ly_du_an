@@ -6,6 +6,7 @@ import {
   requireObject
 } from './errors.js';
 import { SYSTEM_ROLES, validateSystemRole } from './auth-rbac.js';
+import { normalizeTelegramUsername } from './telegram-bot.js';
 
 export const JOB_TITLE_SUGGESTIONS = Object.freeze([
   'Quản lý dự án',
@@ -65,6 +66,8 @@ export function createUser(input, existingUsers = []) {
   const password = data.password !== undefined && data.password !== null && String(data.password).trim() !== ''
     ? String(data.password).trim()
     : '123456';
+  const telegramUsername = normalizeTelegramUsername(data.telegramUsername || '');
+  const telegramChatId = optionalString(data.telegramChatId, 'Telegram Chat ID');
 
   const id = data.id
     ? requireNonEmptyString(data.id, 'Mã nhân sự')
@@ -74,7 +77,7 @@ export function createUser(input, existingUsers = []) {
     throw new DomainError(ERROR_CODES.DUPLICATE_CODE, 409, `Mã nhân sự "${id}" đã tồn tại.`);
   }
 
-  return { id, fullName, phone, email, department, active, systemRole, username, password };
+  return { id, fullName, phone, email, department, active, systemRole, username, password, telegramUsername, telegramChatId };
 }
 
 /**
@@ -111,7 +114,13 @@ export function updateUser(userId, patch, existingUsers = []) {
       : (current.username || current.email || current.id),
     password: updates.password !== undefined && String(updates.password).trim() !== ''
       ? String(updates.password).trim()
-      : (current.password || '123456')
+      : (current.password || '123456'),
+    telegramUsername: updates.telegramUsername !== undefined
+      ? normalizeTelegramUsername(updates.telegramUsername)
+      : (current.telegramUsername || ''),
+    telegramChatId: updates.telegramChatId !== undefined
+      ? optionalString(updates.telegramChatId, 'Telegram Chat ID')
+      : (current.telegramChatId || '')
   };
 }
 

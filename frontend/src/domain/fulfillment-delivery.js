@@ -279,10 +279,6 @@ export function createDeliveryBatch(
     ? assertEnumValue(data.status, VALID_DELIVERY_STATUSES, 'Trạng thái giao nhận')
     : DELIVERY_STATUSES.SCHEDULED;
 
-  if (status === DELIVERY_STATUSES.DELIVERED) {
-    assertReceiptFilesPresent(handoverReceiptFiles);
-  }
-
   const id = data.id
     ? requireNonEmptyString(data.id, 'ID đợt giao nhận')
     : `del-${Date.now()}-${existingDeliveries.length + 1}`;
@@ -401,10 +397,6 @@ export function updateDeliveryBatch(delivery, patch, { users = [], locations = [
   const status = updates.status !== undefined
     ? assertEnumValue(updates.status, VALID_DELIVERY_STATUSES, 'Trạng thái giao nhận')
     : current.status;
-
-  if (status === DELIVERY_STATUSES.DELIVERED) {
-    assertReceiptFilesPresent(current.handoverReceiptFiles);
-  }
 
   return {
     ...current,

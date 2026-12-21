@@ -9,6 +9,7 @@ import com.yb04.backend.entity.ProjectTaskEntity;
 import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
 import com.yb04.backend.module.projects.ProjectsService;
+import com.yb04.backend.module.telegram.TelegramBotService;
 import com.yb04.backend.module.users.UsersService;
 import com.yb04.backend.repository.BidPackageRepository;
 import com.yb04.backend.repository.ProjectRepository;
@@ -24,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,6 +82,7 @@ public class ProjectTasksService {
     private final BidPackageRepository bidPackageRepository;
     private final UsersService usersService;
     private final AuthService authService;
+    private final ObjectProvider<TelegramBotService> telegramBotServiceProvider;
 
     public ProjectTasksService(
             ProjectTaskRepository taskRepository,
@@ -87,7 +90,8 @@ public class ProjectTasksService {
             ProjectRepository projectRepository,
             BidPackageRepository bidPackageRepository,
             UsersService usersService,
-            AuthService authService
+            AuthService authService,
+            ObjectProvider<TelegramBotService> telegramBotServiceProvider
     ) {
         this.taskRepository = taskRepository;
         this.projectsService = projectsService;
@@ -95,6 +99,7 @@ public class ProjectTasksService {
         this.bidPackageRepository = bidPackageRepository;
         this.usersService = usersService;
         this.authService = authService;
+        this.telegramBotServiceProvider = telegramBotServiceProvider;
     }
 
     public static List<ProjectTaskEntity> buildDefaultTasks(String projectId, String createdBy) {
@@ -652,6 +657,7 @@ public class ProjectTasksService {
         if (assigneeId != null && projectId != null) {
             projectsService.ensureProjectMember(projectId, assigneeId);
         }
+        notifyTelegram(saved, authService.getCurrentActor(), "ĐẦU VIỆC DỰ ÁN MỚI");
         return saved;
     }
 
@@ -663,6 +669,7 @@ public class ProjectTasksService {
 
         UserEntity actor = authService.getCurrentActor();
         boolean isLeader = actor == null || authService.isLeader(actor);
+        String previousAssigneeId = current.getAssigneeId();
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
 
         if (isLeader) {
@@ -724,7 +731,11 @@ public class ProjectTasksService {
         if (body.containsKey("attachments") && body.get("attachments") instanceof List<?> rawList) {
             current.setAttachments(castMapList(rawList));
         }
-        return taskRepository.save(current);
+        ProjectTaskEntity saved = taskRepository.save(current);
+        if (saved.getAssigneeId() != null && !saved.getAssigneeId().equals(previousAssigneeId)) {
+            notifyTelegram(saved, actor, "GIAO / CHUYỂN ĐẦU VIỆC DỰ ÁN");
+        }
+        return saved;
     }
 
     private ProjectTaskEntity claimTaskEntity(ProjectTaskEntity current, String linkedProjectId) {
@@ -745,7 +756,15 @@ public class ProjectTasksService {
         if (linkedProjectId != null) {
             projectsService.ensureProjectMember(linkedProjectId, actor.getId());
         }
+        notifyTelegram(saved, actor, "NHÂN SỰ ĐÃ NHẬN ĐẦU VIỆC DỰ ÁN");
         return saved;
+    }
+
+    private void notifyTelegram(ProjectTaskEntity task, UserEntity actor, String actionLabel) {
+        TelegramBotService bot = telegramBotServiceProvider != null ? telegramBotServiceProvider.getIfAvailable() : null;
+        if (bot != null) {
+            bot.notifyProjectTaskCreatedOrAssigned(task, actor, actionLabel);
+        }
     }
 
     private Map<String, Object> toWorkspaceTaskDto(

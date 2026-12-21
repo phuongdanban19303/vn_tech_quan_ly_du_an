@@ -13,12 +13,14 @@ import {
   X,
   ClipboardCheck,
   UserCheck,
-  PieChart
+  PieChart,
+  FileText
 } from 'lucide-react';
 
 const COMPANY_NAV = [
   { id: 'bidding', label: 'Đấu thầu & Nhận dự án', icon: Gavel },
   { id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo },
+  { id: 'documents', label: 'Quản lý Tài liệu Dự án', icon: FileText },
   { id: 'portfolio', label: 'Báo cáo tổng Các dự án', icon: BarChart3 }
 ];
 

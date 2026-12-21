@@ -34,6 +34,7 @@ public class SchemaCompatibilityRunner implements ApplicationRunner {
             return;
         }
         migrateProjectTasksLifecycleColumns();
+        migrateUsersTelegramColumns();
     }
 
     private boolean isPostgreSql() {
@@ -95,6 +96,11 @@ public class SchemaCompatibilityRunner implements ApplicationRunner {
                 """));
         runStep("backfill PRE_PROJECT phase", () -> jdbcTemplate.execute("UPDATE project_tasks SET phase = 'PRE_PROJECT' WHERE step_code LIKE 'DT_%' AND phase <> 'PRE_PROJECT'"));
         runStep("create bid_step index", () -> jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_project_tasks_bid_step ON project_tasks (bid_package_id, step_code)"));
+    }
+
+    private void migrateUsersTelegramColumns() {
+        runStep("add users.telegram_username", () -> jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_username VARCHAR(64) NOT NULL DEFAULT ''"));
+        runStep("add users.telegram_chat_id", () -> jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id VARCHAR(64) NOT NULL DEFAULT ''"));
     }
 
     private void runStep(String label, Runnable sqlStep) {

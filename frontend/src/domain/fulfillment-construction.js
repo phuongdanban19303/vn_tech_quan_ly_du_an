@@ -179,14 +179,6 @@ function assertStatusTransitionRules({ constructionStatus, usesExternalWorkers, 
     return;
   }
 
-  if (usesExternalWorkers && (!Array.isArray(paymentCommitmentFiles) || paymentCommitmentFiles.length === 0)) {
-    throw new DomainError(
-      ERROR_CODES.MISSING_NCTM_COMMITMENT,
-      400,
-      'Phiếu sử dụng Nhân công thuê ngoài (NCTM) bắt buộc đính kèm file Văn bản Cam kết thanh toán trước khi chốt Đã xong.'
-    );
-  }
-
   if (!completedAt || !handoverConfirmed) {
     throw new DomainError(
       ERROR_CODES.INVALID_INPUT,

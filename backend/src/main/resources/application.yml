@@ -2,6 +2,10 @@ server:
   port: ${PORT:3001}
 
 spring:
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
   application:
     name: yb04-project-backend
   datasource:
@@ -36,3 +40,9 @@ app:
     username: ${ADMIN_USERNAME:admin}
     full-name: ${ADMIN_FULL_NAME:Leader Quản trị Hệ thống}
     password: ${ADMIN_PASSWORD:123456}
+  telegram:
+    enabled: ${TELEGRAM_ENABLED:false}
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    group-chat-id: ${TELEGRAM_GROUP_CHAT_ID:}
+    daily-digest-cron: ${TELEGRAM_DAILY_DIGEST_CRON:0 0 8 * * MON-SAT}
+    poll-timeout-seconds: ${TELEGRAM_POLL_TIMEOUT_SECONDS:25}

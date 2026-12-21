@@ -15,6 +15,7 @@ import com.yb04.backend.entity.ProjectAllocationEntity;
 import com.yb04.backend.entity.ProjectEntity;
 import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
+import com.yb04.backend.module.documents.ProjectDocumentsService;
 import com.yb04.backend.module.locations.LocationsService;
 import com.yb04.backend.module.partners.PartnersService;
 import com.yb04.backend.module.products.ProductsService;
@@ -46,7 +47,8 @@ public class FulfillmentService {
     private static final Set<String> FULFILLMENT_EXT = Set.of(".pdf", ".doc", ".docx", ".xlsx", ".xls", ".png", ".jpg", ".jpeg", ".zip");
     private static final Set<String> PROCUREMENT_ROLES = Set.of("NGUOI_MUA_HANG", "KE_TOAN_MUA_HANG");
     private static final Set<String> PROCUREMENT_STATUSES = Set.of("ordered", "in_transit", "received");
-    private static final Set<String> PROCUREMENT_DOC_TYPES = Set.of("HD_VAO", "CO_CQ", "GTCNXX");
+    private static final Set<String> PROCUREMENT_DOC_TYPES = Set.of("HD_VAO", "CO_CQ", "GTCNXX", "CO", "CQ", "BAO_HANH", "KHAC");
+    private static final Set<String> TAX_TYPES = Set.of("VAT", "TRUC_TIEP", "KHONG_CO");
     private static final Set<String> ORIGIN_SCOPES = Set.of("IMPORTED", "DOMESTIC_VN", "MIXED");
     private static final Set<String> DELIVERY_DESTINATION_TYPES = Set.of("DIRECT_TO_SITE", "COMPANY_WAREHOUSE", "OTHER_HUB");
     private static final String DEFAULT_COMPANY_WAREHOUSE_LABEL = "Kho chính Công ty";
@@ -71,6 +73,7 @@ public class FulfillmentService {
     private final ConstructionTaskRepository constructionRepository;
     private final AcceptanceDossierRepository acceptanceRepository;
     private final ProjectTaskRepository projectTaskRepository;
+    private final ProjectDocumentsService projectDocumentsService;
 
     public FulfillmentService(
             ProjectsService projectsService,
@@ -86,7 +89,8 @@ public class FulfillmentService {
             DeliveryBatchRepository deliveryRepository,
             ConstructionTaskRepository constructionRepository,
             AcceptanceDossierRepository acceptanceRepository,
-            ProjectTaskRepository projectTaskRepository
+            ProjectTaskRepository projectTaskRepository,
+            ProjectDocumentsService projectDocumentsService
     ) {
         this.projectsService = projectsService;
         this.usersService = usersService;
@@ -102,6 +106,7 @@ public class FulfillmentService {
         this.constructionRepository = constructionRepository;
         this.acceptanceRepository = acceptanceRepository;
         this.projectTaskRepository = projectTaskRepository;
+        this.projectDocumentsService = projectDocumentsService;
     }
 
     // ==================== AGGREGATED WORKSPACE (1-CALL SCREEN LOAD) ====================
@@ -297,11 +302,14 @@ public class FulfillmentService {
         Map<String, Object> itemListFile = copyOptionalMap(body.get("itemListFile"));
 
         List<Map<String, Object>> docs = copyList(body.get("documents"));
+        String taxType = body.get("taxType") != null && !asString(body.get("taxType")).isBlank()
+                ? ValidationUtils.requireEnum(asString(body.get("taxType")).toUpperCase(Locale.ROOT), TAX_TYPES, "Loại thuế NCC")
+                : "VAT";
+        List<String> expectedDocTypes = normalizeExpectedDocTypes(body.get("expectedDocTypes"));
         String status = body.get("status") != null && !asString(body.get("status")).isBlank()
                 ? ValidationUtils.requireEnum(asString(body.get("status")), PROCUREMENT_STATUSES, "Trạng thái nhập mua")
                 : "ordered";
         if ("received".equals(status)) {
-            assertProcurementDocsComplete(items, originScope, docs);
             ValidationUtils.requireNonEmpty(receivedAt, "Ngày nhập hàng thực tế");
         }
 
@@ -337,10 +345,14 @@ public class FulfillmentService {
         entity.setItems(items);
         entity.setTotalAmount(totalAmount);
         entity.setDocuments(docs);
+        entity.setTaxType(taxType);
+        entity.setExpectedDocTypes(expectedDocTypes);
+        entity.setHasWarranty(Boolean.TRUE.equals(body.get("hasWarranty")));
         entity.setStatus(status);
         entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         ProcurementBatchEntity saved = procurementRepository.save(entity);
         projectsService.ensureProjectMember(projectId, assigneeId);
+        projectDocumentsService.syncFromProcurementBatch(saved, assigneeId);
         return saved;
     }
 
@@ -437,19 +449,28 @@ public class FulfillmentService {
             batch.setDestinationContactName(dest.get("destinationContactName"));
             batch.setDestinationContactPhone(dest.get("destinationContactPhone"));
         }
+        if (body.containsKey("taxType") && body.get("taxType") != null && !asString(body.get("taxType")).isBlank()) {
+            batch.setTaxType(ValidationUtils.requireEnum(asString(body.get("taxType")).toUpperCase(Locale.ROOT), TAX_TYPES, "Loại thuế NCC"));
+        }
+        if (body.containsKey("expectedDocTypes")) {
+            batch.setExpectedDocTypes(normalizeExpectedDocTypes(body.get("expectedDocTypes")));
+        }
+        if (body.containsKey("hasWarranty")) {
+            batch.setHasWarranty(Boolean.TRUE.equals(body.get("hasWarranty")));
+        }
         if (body.containsKey("note")) {
             batch.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
         }
         if (body.containsKey("status")) {
             String nextStatus = ValidationUtils.requireEnum(asString(body.get("status")), PROCUREMENT_STATUSES, "Trạng thái nhập mua");
             if ("received".equals(nextStatus)) {
-                assertProcurementDocsComplete(batch.getItems(), batch.getOriginScope(), batch.getDocuments());
                 ValidationUtils.requireNonEmpty(batch.getReceivedAt(), "Ngày nhập hàng thực tế");
             }
             batch.setStatus(nextStatus);
         }
         ProcurementBatchEntity saved = procurementRepository.save(batch);
         projectsService.ensureProjectMember(projectId, batch.getAssigneeId());
+        projectDocumentsService.syncFromProcurementBatch(saved, batch.getAssigneeId());
         return saved;
     }
 
@@ -531,9 +552,6 @@ public class FulfillmentService {
         String status = body.get("status") != null && !asString(body.get("status")).isBlank()
                 ? ValidationUtils.requireEnum(asString(body.get("status")), DELIVERY_STATUSES, "Trạng thái giao nhận")
                 : "scheduled";
-        if ("delivered".equals(status) && receipts.isEmpty()) {
-            throw DomainException.badRequest(ErrorCode.MISSING_REQUIRED_FILE, "Bắt buộc đính kèm ít nhất 1 file Biên bản giao nhận.");
-        }
 
         Map<String, Object> primaryContact = location.getContacts() != null && !location.getContacts().isEmpty()
                 ? location.getContacts().get(0)
@@ -659,9 +677,6 @@ public class FulfillmentService {
         }
         if (body.containsKey("status")) {
             String nextStatus = ValidationUtils.requireEnum(asString(body.get("status")), DELIVERY_STATUSES, "Trạng thái giao nhận");
-            if ("delivered".equals(nextStatus) && copyList(batch.getHandoverReceiptFiles()).isEmpty()) {
-                throw DomainException.badRequest(ErrorCode.MISSING_REQUIRED_FILE, "Bắt buộc có file Biên bản giao nhận trước khi chốt Đã giao nhận.");
-            }
             batch.setStatus(nextStatus);
         }
 
@@ -1549,6 +1564,22 @@ public class FulfillmentService {
         return out;
     }
 
+    private List<String> normalizeExpectedDocTypes(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return new ArrayList<>();
+        }
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Object item : list) {
+            if (item == null) continue;
+            String code = String.valueOf(item).trim().toUpperCase(Locale.ROOT);
+            if (!code.isEmpty() && PROCUREMENT_DOC_TYPES.contains(code) && seen.add(code)) {
+                out.add(code);
+            }
+        }
+        return out;
+    }
+
     private void assertProcurementDocsComplete(List<Map<String, Object>> items, String originScope, List<Map<String, Object>> docs) {
         Set<String> required = new HashSet<>();
         required.add("HD_VAO");
@@ -1736,9 +1767,6 @@ public class FulfillmentService {
         }
         if (!"da_xong".equals(status)) {
             return;
-        }
-        if (usesExternal && (commitments == null || commitments.isEmpty())) {
-            throw DomainException.badRequest(ErrorCode.MISSING_NCTM_COMMITMENT, "Dùng NCTM bắt buộc đính kèm Văn bản Cam kết thanh toán trước khi chốt Đã xong.");
         }
         if (completedAt == null || completedAt.isBlank() || !handoverConfirmed) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Chốt Đã xong bắt buộc có ngày hoàn thành (completedAt) và xác nhận bàn giao (handoverConfirmed).");
