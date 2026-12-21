@@ -6,6 +6,7 @@ import com.yb04.backend.common.ValidationUtils;
 import com.yb04.backend.entity.DailyTaskEntity;
 import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
+import com.yb04.backend.module.telegram.TelegramBotService;
 import com.yb04.backend.module.users.UsersService;
 import com.yb04.backend.repository.DailyTaskRepository;
 import java.time.DayOfWeek;
@@ -21,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,15 +35,18 @@ public class DailyTasksService {
     private final DailyTaskRepository dailyTaskRepository;
     private final UsersService usersService;
     private final AuthService authService;
+    private final ObjectProvider<TelegramBotService> telegramBotServiceProvider;
 
     public DailyTasksService(
             DailyTaskRepository dailyTaskRepository,
             UsersService usersService,
-            AuthService authService
+            AuthService authService,
+            ObjectProvider<TelegramBotService> telegramBotServiceProvider
     ) {
         this.dailyTaskRepository = dailyTaskRepository;
         this.usersService = usersService;
         this.authService = authService;
+        this.telegramBotServiceProvider = telegramBotServiceProvider;
     }
 
     public List<DailyTaskEntity> list(
@@ -109,7 +114,9 @@ public class DailyTasksService {
         }
         entity.setCreatedBy(actor.getId());
         entity.setCreatedAt(now);
-        return dailyTaskRepository.save(entity);
+        DailyTaskEntity saved = dailyTaskRepository.save(entity);
+        notifyTelegram(saved, actor, "CÔNG VIỆC HÀNG NGÀY MỚI");
+        return saved;
     }
 
     @Transactional
@@ -128,7 +135,9 @@ public class DailyTasksService {
         if ("backlog".equals(current.getStatus())) {
             current.setStatus("in_progress");
         }
-        return dailyTaskRepository.save(current);
+        DailyTaskEntity saved = dailyTaskRepository.save(current);
+        notifyTelegram(saved, actor, "NHÂN SỰ ĐÃ NHẬN VIỆC HÀNG NGÀY");
+        return saved;
     }
 
     @Transactional
@@ -151,6 +160,7 @@ public class DailyTasksService {
         }
 
         boolean canEditMeta = isLeader || actor.getId().equals(current.getCreatedBy());
+        String previousAssigneeId = current.getAssigneeId();
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
 
         if (canEditMeta) {
@@ -199,7 +209,18 @@ public class DailyTasksService {
             current.setAttachments(castMapList(rawList));
         }
 
-        return dailyTaskRepository.save(current);
+        DailyTaskEntity saved = dailyTaskRepository.save(current);
+        if (saved.getAssigneeId() != null && !saved.getAssigneeId().equals(previousAssigneeId)) {
+            notifyTelegram(saved, actor, "GIAO / CHUYỂN VIỆC HÀNG NGÀY");
+        }
+        return saved;
+    }
+
+    private void notifyTelegram(DailyTaskEntity task, UserEntity actor, String actionLabel) {
+        TelegramBotService bot = telegramBotServiceProvider != null ? telegramBotServiceProvider.getIfAvailable() : null;
+        if (bot != null) {
+            bot.notifyDailyTaskCreatedOrAssigned(task, actor, actionLabel);
+        }
     }
 
     @Transactional

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus, ShieldCheck, FileSpreadsheet, Pencil, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Plus, ShieldCheck, FileSpreadsheet, Pencil, X, Send, MessageSquare } from 'lucide-react';
 import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 import { SYSTEM_ROLES, SYSTEM_ROLE_LABELS } from '../domain/auth-rbac.js';
@@ -9,6 +9,7 @@ const EMPTY_FORM = {
   fullName: '',
   phone: '',
   email: '',
+  telegramUsername: '',
   systemRole: SYSTEM_ROLES.STAFF,
   password: ''
 };
@@ -21,10 +22,13 @@ export default function UsersPage({
   constructions = [],
   acceptances = [],
   projectTasks = [],
+  isLeader = true,
   onAddUser,
   onUpdateUser,
   onUpdateUserRole,
-  onBulkImportUsers
+  onBulkImportUsers,
+  onFetchTelegramStatus,
+  onSendTelegramTest
 }) {
   const { toast } = useToast();
   const [showModal, setShowModal] = useState(false);
@@ -32,6 +36,41 @@ export default function UsersPage({
   const [showImport, setShowImport] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
+  const [tgStatus, setTgStatus] = useState(null);
+  const [tgLoading, setTgLoading] = useState(false);
+  const [tgTestMessage, setTgTestMessage] = useState('');
+  const [tgSending, setTgSending] = useState(false);
+
+  useEffect(() => {
+    if (!isLeader || !onFetchTelegramStatus) return;
+    let cancelled = false;
+    setTgLoading(true);
+    Promise.resolve(onFetchTelegramStatus())
+      .then((res) => {
+        if (!cancelled) setTgStatus(res || null);
+      })
+      .catch(() => {
+        if (!cancelled) setTgStatus(null);
+      })
+      .finally(() => {
+        if (!cancelled) setTgLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [isLeader, onFetchTelegramStatus]);
+
+  const handleSendTelegramTest = async () => {
+    if (!onSendTelegramTest) return;
+    setTgSending(true);
+    try {
+      await onSendTelegramTest(tgTestMessage.trim());
+      toast.success('Đã gửi tin nhắn thử nghiệm tới Group Telegram!');
+      setTgTestMessage('');
+    } catch (err) {
+      toast.error(err.message || 'Không gửi được tin nhắn Telegram.');
+    } finally {
+      setTgSending(false);
+    }
+  };
 
   const openCreateModal = () => {
     setEditingUser(null);
@@ -46,6 +85,7 @@ export default function UsersPage({
       fullName: user.fullName || '',
       phone: user.phone || '',
       email: user.email || '',
+      telegramUsername: user.telegramUsername || '',
       systemRole: user.systemRole || SYSTEM_ROLES.STAFF,
       password: ''
     });
@@ -62,6 +102,7 @@ export default function UsersPage({
           fullName: form.fullName,
           phone: form.phone,
           email: form.email,
+          telegramUsername: form.telegramUsername,
           systemRole: form.systemRole
         };
         if (form.password.trim()) {
@@ -162,8 +203,18 @@ export default function UsersPage({
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-bold text-slate-900">{u.fullName}</h3>
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {u.phone || '—'} • {u.email || u.username || '—'}
+                  <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span>{u.phone || '—'} • {u.email || u.username || '—'}</span>
+                    {u.telegramUsername && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-medium">
+                        @{u.telegramUsername}
+                      </span>
+                    )}
+                    {u.telegramChatId && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium">
+                        Đã liên kết Bot
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -282,6 +333,18 @@ export default function UsersPage({
             </div>
 
             <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">@username Telegram (Nhận thông báo &amp; hỏi Bot)</label>
+              <input
+                type="text"
+                aria-label="Username Telegram"
+                value={form.telegramUsername}
+                onChange={(e) => setForm({ ...form, telegramUsername: e.target.value })}
+                placeholder="vd: nam_yb04 (không bắt buộc)"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+              />
+            </div>
+
+            <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 {editingUser ? 'Mật khẩu mới (để trống nếu giữ nguyên)' : 'Mật khẩu khởi tạo (mặc định 123456)'}
               </label>
@@ -299,6 +362,74 @@ export default function UsersPage({
               <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu nhân sự</button>
             </div>
           </form>
+        </div>
+      )}
+
+      {isLeader && (onFetchTelegramStatus || onSendTelegramTest) && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-sky-600 shrink-0" />
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Kênh Telegram Công ty &amp; Bot Thông báo (Miễn phí)</h3>
+                <p className="text-xs text-slate-500">
+                  Bot tự đẩy thông báo khi có việc mới, tổng hợp sáng (08:00 T2–T7) và trả lời lệnh <code>/tondong</code>, <code>/viectoi</code>, <code>/quahan</code>, <code>/homnay</code>.
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                tgStatus?.ready
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              {tgLoading ? 'Đang kiểm tra...' : (tgStatus?.ready ? 'Bot đang bật' : 'Chưa bật Bot')}
+            </span>
+          </div>
+
+          {tgStatus && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                <div className="text-[11px] text-slate-500">Token Bot</div>
+                <div className="font-semibold text-slate-800">{tgStatus.tokenConfigured ? 'Đã cấu hình' : 'Chưa có'}</div>
+              </div>
+              <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                <div className="text-[11px] text-slate-500">Group Chat ID</div>
+                <div className="font-semibold text-slate-800 truncate">{tgStatus.groupChatId || 'Chưa cấu hình'}</div>
+              </div>
+              <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                <div className="text-[11px] text-slate-500">Nhân sự có @username</div>
+                <div className="font-semibold text-slate-800">{tgStatus.linkedUsersCount ?? 0}/{tgStatus.totalActiveUsers ?? 0}</div>
+              </div>
+              <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                <div className="text-[11px] text-slate-500">Đã chat /start</div>
+                <div className="font-semibold text-slate-800">{tgStatus.chatLinkedCount ?? 0} người</div>
+              </div>
+            </div>
+          )}
+
+          {onSendTelegramTest && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                type="text"
+                aria-label="Nội dung tin nhắn thử nghiệm Telegram"
+                value={tgTestMessage}
+                onChange={(e) => setTgTestMessage(e.target.value)}
+                placeholder="Nhập nội dung test (hoặc để trống dùng tin nhắn mặc định)..."
+                className="flex-1 min-w-[220px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                disabled={tgSending}
+                onClick={handleSendTelegramTest}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {tgSending ? 'Đang gửi...' : 'Gửi tin nhắn thử tới Group'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
