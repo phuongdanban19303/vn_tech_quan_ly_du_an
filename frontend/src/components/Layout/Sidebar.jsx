@@ -68,9 +68,9 @@ export default function Sidebar({
         <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-blue-400">
-              Project Workspace
+              VN Tech Workspace
             </div>
-            <div className="text-sm font-bold text-white">Quản lý Triển khai TB</div>
+            <div className="text-sm font-bold text-white">Quản lý Công việc &amp; Dự án</div>
           </div>
           <button
             type="button"

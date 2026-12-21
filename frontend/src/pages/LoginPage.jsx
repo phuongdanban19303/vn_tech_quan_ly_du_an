@@ -86,7 +86,7 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
             <span className="w-6 h-6 rounded-full bg-blue-500/30 flex items-center justify-center text-blue-200">
               <Building2 className="w-3.5 h-3.5" />
             </span>
-            Hệ thống Quản lý Dự án Yên Bài 04
+            VN Tech — Quản lý Công việc &amp; Dự án
           </div>
 
           <div className="space-y-3">
