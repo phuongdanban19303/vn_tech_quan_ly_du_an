@@ -25,9 +25,10 @@ const COMPANY_NAV = [
 ];
 
 const DAILY_NAV = [
+  { id: 'daily_overview', label: 'Tổng quan công việc hàng ngày', icon: PieChart },
   { id: 'daily_tasks', label: 'Giao và nhận việc hàng ngày', icon: ClipboardCheck },
   { id: 'my_daily_tasks', label: 'Việc hàng ngày của tôi', icon: UserCheck },
-  { id: 'daily_overview', label: 'Tổng quan công việc hàng ngày', icon: PieChart }
+  { id: 'daily_documents', label: 'Quản lý tài liệu hàng ngày', icon: FileText }
 ];
 
 const PROJECT_NAV = [

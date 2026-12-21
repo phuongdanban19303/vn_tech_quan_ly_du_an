@@ -38,6 +38,7 @@ import ProjectTasksPage from './pages/ProjectTasksPage.jsx';
 import DailyTasksPage from './pages/DailyTasksPage.jsx';
 import MyDailyTasksPage from './pages/MyDailyTasksPage.jsx';
 import DailyOverviewPage from './pages/DailyOverviewPage.jsx';
+import DailyDocumentsPage from './pages/DailyDocumentsPage.jsx';
 import ProjectDocumentsPage from './pages/ProjectDocumentsPage.jsx';
 
 const ACTIVE_TAB_STORAGE_KEY = 'yb04_active_tab_v1';
@@ -230,7 +231,7 @@ export default function App() {
         }
         return;
       }
-      if (tab === 'daily_tasks' || tab === 'my_daily_tasks' || tab === 'daily_overview') {
+      if (tab === 'daily_tasks' || tab === 'my_daily_tasks' || tab === 'daily_overview' || tab === 'daily_documents') {
         const dailyTasks = await backendAdapter.fetchDailyTasks();
         store.mergeSlice({ dailyTasks });
         refresh();
@@ -1100,6 +1101,25 @@ export default function App() {
             <DailyOverviewPage
               tasks={state.dailyTasks || []}
               users={state.users}
+              onOpenDailyTasks={() => setActiveTab('daily_tasks')}
+            />
+          )}
+
+          {effectiveTab === 'daily_documents' && (
+            <DailyDocumentsPage
+              tasks={state.dailyTasks || []}
+              users={state.users}
+              searchQuery={searchQuery}
+              onRefreshTasks={() => loadRouteData('daily_documents', '')}
+              onUpdateTask={(taskId, patch) =>
+                runAction(
+                  () => (backendMode === 'live' ? backendAdapter.updateDailyTask(taskId, patch) : store.editDailyTask(taskId, patch)),
+                  'Đã cập nhật tài liệu công việc hàng ngày.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('daily_documents', '');
+                  return res;
+                })
+              }
               onOpenDailyTasks={() => setActiveTab('daily_tasks')}
             />
           )}

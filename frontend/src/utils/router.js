@@ -22,6 +22,7 @@ export const GLOBAL_TABS = new Set([
   'daily_tasks',
   'my_daily_tasks',
   'daily_overview',
+  'daily_documents',
   'products',
   'partners',
   'users'
@@ -65,6 +66,9 @@ export function parseRoute(rawPath) {
   if (parts.length === 1 && (parts[0] === 'daily-overview' || parts[0] === 'daily_overview')) {
     return { tab: 'daily_overview', projectId: '' };
   }
+  if (parts.length === 1 && (parts[0] === 'daily-documents' || parts[0] === 'daily_documents')) {
+    return { tab: 'daily_documents', projectId: '' };
+  }
   if (parts.length === 1 && GLOBAL_TABS.has(parts[0])) {
     return { tab: parts[0], projectId: '' };
   }
@@ -104,6 +108,7 @@ export function buildRoutePath({ tab, projectId = '' }) {
   if (tab === 'daily_tasks') return '/daily-tasks';
   if (tab === 'my_daily_tasks') return '/my-daily-tasks';
   if (tab === 'daily_overview') return '/daily-overview';
+  if (tab === 'daily_documents') return '/daily-documents';
   if (GLOBAL_TABS.has(tab)) {
     return `/${tab}`;
   }

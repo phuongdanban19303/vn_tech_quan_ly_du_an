@@ -8,6 +8,7 @@ const TAB_TITLES = {
   daily_tasks: 'Giao và nhận việc hàng ngày (Ngoài Dự án)',
   my_daily_tasks: 'Việc hàng ngày của tôi',
   daily_overview: 'Tổng quan công việc hàng ngày',
+  daily_documents: 'Quản lý Tài liệu Công việc Hàng ngày',
   dashboard: 'Tổng quan Dự án',
   tasks: 'Kế hoạch & Giao việc (Đấu thầu & Triển khai)',
   documents: 'Quản lý Tài liệu & Hồ sơ Dự án',
