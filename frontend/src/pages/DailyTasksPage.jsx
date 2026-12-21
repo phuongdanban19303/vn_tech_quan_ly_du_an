@@ -1,0 +1,789 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Archive,
+  Calendar,
+  CheckCircle2,
+  FilePlus2,
+  Hand,
+  Kanban,
+  LayoutList,
+  ListTodo,
+  Paperclip,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext.jsx';
+import { useFileViewer } from '../contexts/FileViewerContext.jsx';
+import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
+import {
+  DAILY_TASK_PRIORITIES,
+  DAILY_TASK_PRIORITY_LABELS,
+  DAILY_TASK_STATUSES,
+  DAILY_TASK_STATUS_LABELS,
+  canEditDailyTask,
+  getTodayIsoVn
+} from '../domain/daily-tasks.js';
+import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
+import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
+
+const STATUS_BADGE = {
+  backlog: 'bg-slate-100 text-slate-700 border-slate-200',
+  in_progress: 'bg-amber-50 text-amber-800 border-amber-200',
+  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  cancelled: 'bg-rose-50 text-rose-700 border-rose-200'
+};
+
+export default function DailyTasksPage({
+  tasks = [],
+  users = [],
+  loading = false,
+  searchQuery = '',
+  onRefreshTasks,
+  onCreateTask,
+  onUpdateTask,
+  onClaimTask,
+  onDeleteTask
+}) {
+  const { currentUser } = useAuth();
+  const { openFile } = useFileViewer();
+  const isLeader = checkIsLeader(currentUser);
+  const activeUsers = useMemo(() => users.filter((u) => u && u.active !== false), [users]);
+  const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
+  const todayIso = getTodayIsoVn();
+
+  // 4 tabs: all | kanban | backlog | completed
+  const [activeSubTab, setActiveSubTab] = useState('all');
+  const [scopeFilter, setScopeFilter] = useState('all'); // all | open | mine
+  const [priorityFilter, setPriorityFilter] = useState('all'); // all | urgent | medium
+  const [assigneeFilter, setAssigneeFilter] = useState('all');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    title: '',
+    description: '',
+    assigneeId: '',
+    priority: DAILY_TASK_PRIORITIES.MEDIUM,
+    status: DAILY_TASK_STATUSES.BACKLOG,
+    createdDate: todayIso,
+    dueDate: ''
+  });
+
+  const [editingTask, setEditingTask] = useState(null);
+  const [editForm, setEditForm] = useState({
+    title: '',
+    description: '',
+    assigneeId: '',
+    priority: DAILY_TASK_PRIORITIES.MEDIUM,
+    status: DAILY_TASK_STATUSES.BACKLOG,
+    createdDate: todayIso,
+    dueDate: '',
+    resultNote: '',
+    attachments: []
+  });
+
+  const counts = useMemo(() => {
+    let backlog = 0;
+    let inProgress = 0;
+    let completed = 0;
+    let cancelled = 0;
+    let open = 0;
+    let mine = 0;
+    for (const t of tasks) {
+      if (!t) continue;
+      if (t.status === DAILY_TASK_STATUSES.BACKLOG) backlog += 1;
+      else if (t.status === DAILY_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
+      else if (t.status === DAILY_TASK_STATUSES.COMPLETED) completed += 1;
+      else if (t.status === DAILY_TASK_STATUSES.CANCELLED) cancelled += 1;
+      if (!t.assigneeId) open += 1;
+      if (currentUser && t.assigneeId === currentUser.id) mine += 1;
+    }
+    return { total: tasks.length, backlog, inProgress, completed, cancelled, open, mine };
+  }, [tasks, currentUser]);
+
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tasks.filter((t) => {
+      if (!t) return false;
+      if (activeSubTab === 'backlog' && t.status !== DAILY_TASK_STATUSES.BACKLOG) return false;
+      if (activeSubTab === 'completed' && t.status !== DAILY_TASK_STATUSES.COMPLETED) return false;
+      if (scopeFilter === 'open' && t.assigneeId) return false;
+      if (scopeFilter === 'mine' && (!currentUser || t.assigneeId !== currentUser.id)) return false;
+      if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+      if (assigneeFilter !== 'all' && t.assigneeId !== assigneeFilter) return false;
+      if (q) {
+        const ownerName = t.assigneeId ? (userMap.get(t.assigneeId)?.fullName || '') : '';
+        const text = [t.title, t.description, t.resultNote, ownerName].filter(Boolean).join(' ').toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [tasks, activeSubTab, scopeFilter, priorityFilter, assigneeFilter, searchQuery, currentUser, userMap]);
+
+  const runSafe = async (fn) => {
+    setErrorMsg('');
+    try {
+      await fn();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Thao tác công việc hàng ngày thất bại.');
+    }
+  };
+
+  const openCreateWithStatus = (defaultStatus = DAILY_TASK_STATUSES.BACKLOG) => {
+    setErrorMsg('');
+    setCreateForm({
+      title: '',
+      description: '',
+      assigneeId: '',
+      priority: DAILY_TASK_PRIORITIES.MEDIUM,
+      status: defaultStatus,
+      createdDate: getTodayIsoVn(),
+      dueDate: ''
+    });
+    setShowCreateModal(true);
+  };
+
+  const handleOpenEdit = (task) => {
+    setEditingTask(task);
+    setEditForm({
+      title: task.title || '',
+      description: task.description || '',
+      assigneeId: task.assigneeId || '',
+      priority: task.priority || DAILY_TASK_PRIORITIES.MEDIUM,
+      status: task.status || DAILY_TASK_STATUSES.BACKLOG,
+      createdDate: task.createdDate || todayIso,
+      dueDate: task.dueDate || '',
+      resultNote: task.resultNote || '',
+      attachments: Array.isArray(task.attachments) ? [...task.attachments] : []
+    });
+    setErrorMsg('');
+  };
+
+  const handleUploadAttachment = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const attachment = await prepareUploadedFilePayload(file, {
+        uploadedBy: currentUser?.id || '',
+        uploadedByName: currentUser?.fullName || ''
+      });
+      setEditForm((prev) => ({
+        ...prev,
+        attachments: [...(prev.attachments || []), { ...attachment, id: attachment.fileId || `att-${Date.now()}` }]
+      }));
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể tải tệp đính kèm.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveCreate = async (e) => {
+    e.preventDefault();
+    await runSafe(async () => {
+      await onCreateTask({
+        title: createForm.title,
+        description: createForm.description,
+        assigneeId: createForm.assigneeId || null,
+        priority: createForm.priority,
+        status: createForm.status,
+        createdDate: createForm.createdDate,
+        dueDate: createForm.dueDate || null
+      });
+      setShowCreateModal(false);
+    });
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editingTask) return;
+    await runSafe(async () => {
+      const patch = isLeader || editingTask.createdBy === currentUser?.id
+        ? {
+            title: editForm.title,
+            description: editForm.description,
+            ...(isLeader ? { assigneeId: editForm.assigneeId || null } : {}),
+            priority: editForm.priority,
+            status: editForm.status,
+            createdDate: editForm.createdDate,
+            dueDate: editForm.dueDate || null,
+            resultNote: editForm.resultNote,
+            attachments: editForm.attachments
+          }
+        : {
+            status: editForm.status,
+            resultNote: editForm.resultNote,
+            attachments: editForm.attachments
+          };
+      await onUpdateTask(editingTask.id, patch);
+      setEditingTask(null);
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng việc hàng ngày</div>
+          <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">{counts.total} việc</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Đang tồn đọng</div>
+          <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">{counts.backlog} việc</div>
+        </div>
+        <div className="bg-white border border-amber-200 bg-amber-50/40 rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Đang thực hiện</div>
+          <div className="text-lg font-bold text-amber-800 mt-0.5 tabular-nums">{counts.inProgress} việc</div>
+        </div>
+        <div className="bg-white border border-emerald-200 bg-emerald-50/40 rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Hoàn thành / Hủy</div>
+          <div className="text-lg font-bold text-emerald-800 mt-0.5 tabular-nums">
+            {counts.completed} xong · {counts.cancelled} hủy
+          </div>
+        </div>
+      </div>
+
+      {/* Header + 4 Tabs + Filters */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <ListTodo className="w-4 h-4 text-blue-600" />
+              Giao và nhận việc hàng ngày (Ngoài Dự án)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Quản lý các đầu việc phát sinh hàng ngày ngoài phạm vi dự án. Hỗ trợ 2 mức độ (Khẩn cấp / Trung bình) và 4 trạng thái.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onRefreshTasks && (
+              <button
+                type="button"
+                onClick={onRefreshTasks}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Làm mới
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openCreateWithStatus(DAILY_TASK_STATUSES.BACKLOG)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Thêm việc hàng ngày
+            </button>
+          </div>
+        </div>
+
+        {/* 4 Main Tabs */}
+        <div role="tablist" aria-label="Chế độ xem việc hàng ngày" className="flex flex-wrap items-center gap-6 border-b border-slate-200 -mx-4 px-4">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'all'}
+            onClick={() => setActiveSubTab('all')}
+            className={`inline-flex items-center gap-1.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+              activeSubTab === 'all'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <LayoutList className="w-4 h-4" />
+            Tất cả công việc
+            <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px]">{counts.total}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'kanban'}
+            onClick={() => setActiveSubTab('kanban')}
+            className={`inline-flex items-center gap-1.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+              activeSubTab === 'kanban'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Kanban className="w-4 h-4" />
+            Bảng Kanban
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'backlog'}
+            onClick={() => setActiveSubTab('backlog')}
+            className={`inline-flex items-center gap-1.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+              activeSubTab === 'backlog'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Archive className="w-4 h-4" />
+            Tồn đọng
+            <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px]">{counts.backlog}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'completed'}
+            onClick={() => setActiveSubTab('completed')}
+            className={`inline-flex items-center gap-1.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+              activeSubTab === 'completed'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            Hoàn thành
+            <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px]">{counts.completed}</span>
+          </button>
+        </div>
+
+        {/* Filter Chips */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setScopeFilter('all')}
+              className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer ${
+                scopeFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              Tất cả ({counts.total})
+            </button>
+            <button
+              type="button"
+              onClick={() => setScopeFilter('open')}
+              className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer ${
+                scopeFilter === 'open' ? 'bg-amber-600 text-white' : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+              }`}
+            >
+              Chờ nhận việc ({counts.open})
+            </button>
+            <button
+              type="button"
+              onClick={() => setScopeFilter('mine')}
+              className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer ${
+                scopeFilter === 'mine' ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+              }`}
+            >
+              Việc của tôi ({counts.mine})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Lọc theo mức độ"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+            >
+              <option value="all">Tất cả mức độ</option>
+              <option value={DAILY_TASK_PRIORITIES.URGENT}>Khẩn cấp</option>
+              <option value={DAILY_TASK_PRIORITIES.MEDIUM}>Trung bình</option>
+            </select>
+
+            <select
+              aria-label="Lọc theo người thực hiện"
+              value={assigneeFilter}
+              onChange={(e) => setAssigneeFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+            >
+              <option value="all">Tất cả nhân sự</option>
+              {activeUsers.map((u) => (
+                <option key={u.id} value={u.id}>{u.fullName}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Body View */}
+      {activeSubTab === 'kanban' ? (
+        <DailyTaskKanbanBoard
+          tasks={filteredTasks}
+          userMap={userMap}
+          currentUser={currentUser}
+          onInspectOrEdit={(task) => handleOpenEdit(task)}
+          onClaimTask={onClaimTask ? (task) => runSafe(() => onClaimTask(task.id)) : null}
+          onMoveStatus={(task, nextStatus) => runSafe(() => onUpdateTask(task.id, { status: nextStatus }))}
+          onQuickAdd={(colStatus) => openCreateWithStatus(colStatus)}
+        />
+      ) : filteredTasks.length === 0 ? (
+        <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
+          Không có công việc hàng ngày nào khớp bộ lọc hiện tại.
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+          {filteredTasks.map((task) => {
+            const assignee = task.assigneeId ? userMap.get(task.assigneeId) : null;
+            const editable = canEditDailyTask(currentUser, task);
+            const isUrgent = task.priority === DAILY_TASK_PRIORITIES.URGENT;
+            const stCls = STATUS_BADGE[task.status] || STATUS_BADGE.backlog;
+
+            return (
+              <div key={task.id} className="p-4 flex flex-wrap items-start justify-between gap-3 hover:bg-slate-50/70">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(task)}
+                      className="text-xs font-bold text-slate-900 hover:text-blue-700 text-left cursor-pointer hover:underline"
+                    >
+                      {task.title}
+                    </button>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
+                        isUrgent ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-sky-50 text-sky-700 border-sky-200'
+                      }`}
+                    >
+                      {isUrgent && <AlertCircle className="w-3 h-3" />}
+                      {DAILY_TASK_PRIORITY_LABELS[task.priority] || 'Trung bình'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${stCls}`}>
+                      {DAILY_TASK_STATUS_LABELS[task.status] || task.status}
+                    </span>
+                  </div>
+
+                  {task.description && <p className="text-xs text-slate-600">{task.description}</p>}
+
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="w-3 h-3" /> Ngày tạo: {task.createdDate}
+                    </span>
+                    {task.dueDate && (
+                      <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                        Hạn kết thúc: {task.dueDate}
+                      </span>
+                    )}
+                    <span>
+                      Thực hiện: <strong className="text-slate-700">{assignee ? assignee.fullName : 'Chờ nhận việc'}</strong>
+                    </span>
+                  </div>
+
+                  {task.resultNote && (
+                    <div className="text-xs text-emerald-800 bg-emerald-50/60 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                      <strong>Kết quả:</strong> {task.resultNote}
+                    </div>
+                  )}
+
+                  {Array.isArray(task.attachments) && task.attachments.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {task.attachments.map((att, idx) => (
+                        <button
+                          key={att.id || att.fileId || idx}
+                          type="button"
+                          onClick={() => openFile(att)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-50 border border-slate-200 text-[11px] text-slate-700 cursor-pointer"
+                        >
+                          <Paperclip className="w-3 h-3" />
+                          {att.fileName || att.originalFileName || 'Tài liệu'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!task.assigneeId && onClaimTask && (
+                    <button
+                      type="button"
+                      onClick={() => runSafe(() => onClaimTask(task.id))}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Hand className="w-3.5 h-3.5" />
+                      Nhận việc
+                    </button>
+                  )}
+                  {editable && (
+                    <select
+                      aria-label={`Trạng thái ${task.title}`}
+                      value={task.status}
+                      onChange={(e) => runSafe(() => onUpdateTask(task.id, { status: e.target.value }))}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700"
+                    >
+                      <option value={DAILY_TASK_STATUSES.BACKLOG}>Tồn đọng</option>
+                      <option value={DAILY_TASK_STATUSES.IN_PROGRESS}>Đang làm</option>
+                      <option value={DAILY_TASK_STATUSES.COMPLETED}>Hoàn thành</option>
+                      <option value={DAILY_TASK_STATUSES.CANCELLED}>Hủy</option>
+                    </select>
+                  )}
+                  {editable && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(task)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Chi tiết
+                    </button>
+                  )}
+                  {(isLeader || (!task.assigneeId && task.createdBy === currentUser?.id)) && onDeleteTask && (
+                    <button
+                      type="button"
+                      aria-label={`Xóa việc ${task.title}`}
+                      onClick={() => runSafe(() => onDeleteTask(task.id))}
+                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal: Create Daily Task */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <form onSubmit={handleSaveCreate} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Thêm Công việc Hàng ngày</h3>
+              <button type="button" onClick={() => setShowCreateModal(false)} className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">Tên công việc *</label>
+              <input
+                type="text"
+                required
+                value={createForm.title}
+                onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
+                placeholder="VD: Kiểm tra công nợ nhà cung cấp tuần này..."
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+            </div>
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">Mô tả / Yêu cầu</label>
+              <textarea
+                rows={2}
+                value={createForm.description}
+                onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mức độ</label>
+                <select
+                  aria-label="Mức độ công việc"
+                  value={createForm.priority}
+                  onChange={(e) => setCreateForm({ ...createForm, priority: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                >
+                  <option value={DAILY_TASK_PRIORITIES.MEDIUM}>Trung bình</option>
+                  <option value={DAILY_TASK_PRIORITIES.URGENT}>Khẩn cấp</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Trạng thái</label>
+                <select
+                  aria-label="Trạng thái công việc"
+                  value={createForm.status}
+                  onChange={(e) => setCreateForm({ ...createForm, status: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                >
+                  <option value={DAILY_TASK_STATUSES.BACKLOG}>Tồn đọng</option>
+                  <option value={DAILY_TASK_STATUSES.IN_PROGRESS}>Đang làm</option>
+                  <option value={DAILY_TASK_STATUSES.COMPLETED}>Hoàn thành</option>
+                  <option value={DAILY_TASK_STATUSES.CANCELLED}>Hủy</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Người thực hiện</label>
+                <select
+                  aria-label="Người thực hiện"
+                  value={createForm.assigneeId}
+                  onChange={(e) => setCreateForm({ ...createForm, assigneeId: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-2 bg-white"
+                >
+                  <option value="">-- Chờ nhận việc --</option>
+                  {activeUsers.map((u) => (
+                    <option key={u.id} value={u.id}>{u.fullName}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày tạo</label>
+                <input
+                  type="date"
+                  aria-label="Ngày tạo"
+                  value={createForm.createdDate}
+                  onChange={(e) => setCreateForm({ ...createForm, createdDate: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày kết thúc</label>
+                <input
+                  type="date"
+                  aria-label="Ngày kết thúc"
+                  value={createForm.dueDate}
+                  onChange={(e) => setCreateForm({ ...createForm, dueDate: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowCreateModal(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu việc</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Edit / Inspect Daily Task */}
+      {editingTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 overflow-y-auto">
+          <form onSubmit={handleSaveEdit} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 my-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Chi tiết &amp; Cập nhật Công việc</h3>
+              <button type="button" onClick={() => setEditingTask(null)} className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">Tên công việc *</label>
+              <input
+                type="text"
+                required
+                disabled={!isLeader && editingTask.createdBy !== currentUser?.id}
+                value={editForm.title}
+                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 disabled:bg-slate-50"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mức độ</label>
+                <select
+                  disabled={!isLeader && editingTask.createdBy !== currentUser?.id}
+                  value={editForm.priority}
+                  onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white disabled:bg-slate-50"
+                >
+                  <option value={DAILY_TASK_PRIORITIES.MEDIUM}>Trung bình</option>
+                  <option value={DAILY_TASK_PRIORITIES.URGENT}>Khẩn cấp</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Trạng thái</label>
+                <select
+                  value={editForm.status}
+                  onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                >
+                  <option value={DAILY_TASK_STATUSES.BACKLOG}>Tồn đọng</option>
+                  <option value={DAILY_TASK_STATUSES.IN_PROGRESS}>Đang làm</option>
+                  <option value={DAILY_TASK_STATUSES.COMPLETED}>Hoàn thành</option>
+                  <option value={DAILY_TASK_STATUSES.CANCELLED}>Hủy</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Người thực hiện</label>
+                <select
+                  disabled={!isLeader}
+                  value={editForm.assigneeId}
+                  onChange={(e) => setEditForm({ ...editForm, assigneeId: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-2 bg-white disabled:bg-slate-50"
+                >
+                  <option value="">-- Chờ nhận --</option>
+                  {activeUsers.map((u) => (
+                    <option key={u.id} value={u.id}>{u.fullName}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày tạo</label>
+                <input
+                  type="date"
+                  disabled={!isLeader && editingTask.createdBy !== currentUser?.id}
+                  value={editForm.createdDate}
+                  onChange={(e) => setEditForm({ ...editForm, createdDate: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-2 disabled:bg-slate-50"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày kết thúc</label>
+                <input
+                  type="date"
+                  disabled={!isLeader && editingTask.createdBy !== currentUser?.id}
+                  value={editForm.dueDate}
+                  onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-2 disabled:bg-slate-50"
+                />
+              </div>
+            </div>
+
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">Kết quả thực hiện / Ghi chú</label>
+              <textarea
+                rows={2}
+                value={editForm.resultNote}
+                onChange={(e) => setEditForm({ ...editForm, resultNote: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+            </div>
+
+            <div className="text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700">Tệp đính kèm ({editForm.attachments.length})</span>
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer font-medium text-slate-700">
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                  Tải file
+                  <input type="file" className="hidden" onChange={handleUploadAttachment} />
+                </label>
+              </div>
+              {editForm.attachments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {editForm.attachments.map((att, idx) => (
+                    <span key={att.id || att.fileId || idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px]">
+                      <span>{att.fileName || att.originalFileName}</span>
+                      <button
+                        type="button"
+                        onClick={() => setEditForm((p) => ({ ...p, attachments: p.attachments.filter((_, i) => i !== idx) }))}
+                        className="text-rose-600 cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingTask(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Đóng</button>
+              {canEditDailyTask(currentUser, editingTask) && (
+                <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu cập nhật</button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -739,7 +739,7 @@ public class ProjectTasksService {
         current.setAssigneeId(actor.getId());
         current.setClaimedAt(now);
         if (!"completed".equals(current.getStatus())) {
-            current.setStatus("pending");
+            current.setStatus("in_progress");
         }
         ProjectTaskEntity saved = taskRepository.save(current);
         if (linkedProjectId != null) {

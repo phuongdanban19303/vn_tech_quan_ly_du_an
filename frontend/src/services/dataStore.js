@@ -13,6 +13,12 @@ import {
   updateProjectTask as updateProjectTaskDomain
 } from '../domain/project-tasks.js';
 import {
+  claimDailyTask as claimDailyTaskDomain,
+  createDailyTask as createDailyTaskDomain,
+  deleteDailyTask as deleteDailyTaskDomain,
+  updateDailyTask as updateDailyTaskDomain
+} from '../domain/daily-tasks.js';
+import {
   createLocationNode,
   createPartner,
   updateLocationNode,
@@ -151,7 +157,8 @@ function normalizeState(raw) {
     deliveries: Array.isArray(raw.deliveries) ? raw.deliveries : (base.deliveries || []),
     constructions: Array.isArray(raw.constructions) ? raw.constructions : (base.constructions || []),
     acceptances: Array.isArray(raw.acceptances) ? raw.acceptances : (base.acceptances || []),
-    projectTasks: Array.isArray(raw.projectTasks) ? raw.projectTasks : (base.projectTasks || [])
+    projectTasks: Array.isArray(raw.projectTasks) ? raw.projectTasks : (base.projectTasks || []),
+    dailyTasks: Array.isArray(raw.dailyTasks) ? raw.dailyTasks : (base.dailyTasks || [])
   };
 }
 
@@ -170,7 +177,8 @@ function createEmptyState() {
     deliveries: [],
     constructions: [],
     acceptances: [],
-    projectTasks: []
+    projectTasks: [],
+    dailyTasks: []
   };
 }
 
@@ -364,6 +372,7 @@ export function createDataStore({ empty = false } = {}) {
         if (Array.isArray(partial.deliveries)) next.deliveries = partial.deliveries;
         if (Array.isArray(partial.constructions)) next.constructions = partial.constructions;
         if (Array.isArray(partial.acceptances)) next.acceptances = partial.acceptances;
+        if (Array.isArray(partial.dailyTasks)) next.dailyTasks = partial.dailyTasks;
         if (partial.bidPackageId && Array.isArray(partial.projectTasks)) {
           const bidId = partial.bidPackageId;
           const kept = (state.projectTasks || []).filter((t) => t.bidPackageId !== bidId);
@@ -940,6 +949,50 @@ export function createDataStore({ empty = false } = {}) {
       state = { ...state, projectTasks: next };
       persist();
       return { deletedTaskId: taskId, bidPackageId };
+    },
+
+    addDailyTask(input) {
+      const actor = getActiveActor();
+      const created = createDailyTaskDomain(input, {
+        actor,
+        users: state.users,
+        existingCount: (state.dailyTasks || []).length
+      });
+      state = { ...state, dailyTasks: [created, ...(state.dailyTasks || [])] };
+      persist();
+      return created;
+    },
+
+    editDailyTask(taskId, patch) {
+      const actor = getActiveActor();
+      const list = state.dailyTasks || [];
+      const updated = updateDailyTaskDomain(taskId, patch, list, { actor, users: state.users });
+      state = {
+        ...state,
+        dailyTasks: list.map((t) => (t.id === taskId ? updated : t))
+      };
+      persist();
+      return updated;
+    },
+
+    claimDailyTask(taskId) {
+      const actor = getActiveActor();
+      const list = state.dailyTasks || [];
+      const claimed = claimDailyTaskDomain(taskId, list, { actor });
+      state = {
+        ...state,
+        dailyTasks: list.map((t) => (t.id === taskId ? claimed : t))
+      };
+      persist();
+      return claimed;
+    },
+
+    removeDailyTask(taskId) {
+      const actor = getActiveActor();
+      const next = deleteDailyTaskDomain(taskId, state.dailyTasks || [], { actor });
+      state = { ...state, dailyTasks: next };
+      persist();
+      return { deletedTaskId: taskId };
     },
 
     addAllocation(projectId, input) {

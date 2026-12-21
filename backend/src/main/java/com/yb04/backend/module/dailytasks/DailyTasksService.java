@@ -1,0 +1,434 @@
+package com.yb04.backend.module.dailytasks;
+
+import com.yb04.backend.common.DomainException;
+import com.yb04.backend.common.ErrorCode;
+import com.yb04.backend.common.ValidationUtils;
+import com.yb04.backend.entity.DailyTaskEntity;
+import com.yb04.backend.entity.UserEntity;
+import com.yb04.backend.module.auth.AuthService;
+import com.yb04.backend.module.users.UsersService;
+import com.yb04.backend.repository.DailyTaskRepository;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class DailyTasksService {
+    public static final Set<String> VALID_PRIORITIES = Set.of("urgent", "medium");
+    public static final Set<String> VALID_STATUSES = Set.of("backlog", "in_progress", "completed", "cancelled");
+
+    private final DailyTaskRepository dailyTaskRepository;
+    private final UsersService usersService;
+    private final AuthService authService;
+
+    public DailyTasksService(
+            DailyTaskRepository dailyTaskRepository,
+            UsersService usersService,
+            AuthService authService
+    ) {
+        this.dailyTaskRepository = dailyTaskRepository;
+        this.usersService = usersService;
+        this.authService = authService;
+    }
+
+    public List<DailyTaskEntity> list(
+            String rawStatus,
+            String rawPriority,
+            String rawAssigneeId,
+            Boolean mineOnly,
+            String rawQuery
+    ) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        String statusFilter = rawStatus != null && !rawStatus.isBlank() ? rawStatus.trim().toLowerCase(Locale.ROOT) : "all";
+        String priorityFilter = rawPriority != null && !rawPriority.isBlank() ? rawPriority.trim().toLowerCase(Locale.ROOT) : "all";
+        String assigneeFilter = rawAssigneeId != null && !rawAssigneeId.isBlank() ? rawAssigneeId.trim() : null;
+        String query = rawQuery != null ? rawQuery.trim().toLowerCase(Locale.ROOT) : "";
+
+        return dailyTaskRepository.findAllByOrderByCreatedAtDesc().stream()
+                .filter(t -> "all".equals(statusFilter) || statusFilter.equalsIgnoreCase(t.getStatus()))
+                .filter(t -> "all".equals(priorityFilter) || priorityFilter.equalsIgnoreCase(t.getPriority()))
+                .filter(t -> assigneeFilter == null || assigneeFilter.equals(t.getAssigneeId()))
+                .filter(t -> !Boolean.TRUE.equals(mineOnly) || actor.getId().equals(t.getAssigneeId()))
+                .filter(t -> query.isEmpty()
+                        || t.getTitle().toLowerCase(Locale.ROOT).contains(query)
+                        || (t.getDescription() != null && t.getDescription().toLowerCase(Locale.ROOT).contains(query)))
+                .toList();
+    }
+
+    @Transactional
+    public DailyTaskEntity create(Map<String, Object> body) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        if (body == null) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu công việc hàng ngày không hợp lệ.");
+        }
+        String title = ValidationUtils.requireNonEmpty(asString(body.get("title")), "Tên công việc hàng ngày");
+        String priority = normalizePriority(asString(body.get("priority")));
+        String rawStatus = asString(body.get("status"));
+        String status = normalizeStatus(rawStatus);
+        String assigneeId = resolveOptionalAssignee(asString(body.get("assigneeId")));
+
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        String todayVn = LocalDate.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        String createdDate = normalizeDateOrDefault(asString(body.get("createdDate")), todayVn, "Ngày tạo");
+        String dueDate = normalizeOptionalDate(asString(body.get("dueDate")), "Ngày kết thúc");
+        assertDateOrder(createdDate, dueDate);
+
+        if (assigneeId != null && "backlog".equals(status) && (rawStatus == null || rawStatus.isBlank())) {
+            status = "in_progress";
+        }
+
+        DailyTaskEntity entity = new DailyTaskEntity();
+        entity.setId(body.get("id") != null && !asString(body.get("id")).isBlank()
+                ? asString(body.get("id")).trim()
+                : "dtask-" + UUID.randomUUID().toString().substring(0, 8));
+        entity.setTitle(title);
+        entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
+        entity.setAssigneeId(assigneeId);
+        entity.setPriority(priority);
+        entity.setStatus(status);
+        entity.setCreatedDate(createdDate);
+        entity.setDueDate(dueDate);
+        entity.setClaimedAt(assigneeId != null ? now : null);
+        entity.setCompletedAt("completed".equals(status) ? now : null);
+        entity.setResultNote(ValidationUtils.optionalString(asString(body.get("resultNote"))));
+        if (body.get("attachments") instanceof List<?> rawList) {
+            entity.setAttachments(castMapList(rawList));
+        }
+        entity.setCreatedBy(actor.getId());
+        entity.setCreatedAt(now);
+        return dailyTaskRepository.save(entity);
+    }
+
+    @Transactional
+    public DailyTaskEntity claim(String taskId) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        DailyTaskEntity current = getOrThrow(taskId);
+        if (current.getAssigneeId() != null && !current.getAssigneeId().isBlank()) {
+            throw DomainException.conflict(
+                    ErrorCode.TASK_ALREADY_CLAIMED,
+                    "Công việc này đã có nhân sự nhận trước đó."
+            );
+        }
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        current.setAssigneeId(actor.getId());
+        current.setClaimedAt(now);
+        if ("backlog".equals(current.getStatus())) {
+            current.setStatus("in_progress");
+        }
+        return dailyTaskRepository.save(current);
+    }
+
+    @Transactional
+    public DailyTaskEntity update(String taskId, Map<String, Object> body) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        if (body == null) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu cập nhật không hợp lệ.");
+        }
+        DailyTaskEntity current = getOrThrow(taskId);
+        boolean isLeader = authService.isLeader(actor);
+        boolean isAssignee = actor.getId().equals(current.getAssigneeId());
+        boolean isUnassignedCreator = (current.getAssigneeId() == null || current.getAssigneeId().isBlank())
+                && actor.getId().equals(current.getCreatedBy());
+        if (!isLeader && !isAssignee && !isUnassignedCreator) {
+            throw new DomainException(
+                    ErrorCode.FORBIDDEN,
+                    HttpStatus.FORBIDDEN,
+                    "Bạn chỉ được cập nhật công việc hàng ngày được giao cho mình."
+            );
+        }
+
+        boolean canEditMeta = isLeader || actor.getId().equals(current.getCreatedBy());
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+
+        if (canEditMeta) {
+            if (body.containsKey("title")) {
+                current.setTitle(ValidationUtils.requireNonEmpty(asString(body.get("title")), "Tên công việc hàng ngày"));
+            }
+            if (body.containsKey("description")) {
+                current.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
+            }
+            if (body.containsKey("priority")) {
+                current.setPriority(normalizePriority(asString(body.get("priority"))));
+            }
+            if (body.containsKey("createdDate")) {
+                current.setCreatedDate(normalizeDateOrDefault(asString(body.get("createdDate")), current.getCreatedDate(), "Ngày tạo"));
+            }
+            if (body.containsKey("dueDate")) {
+                current.setDueDate(normalizeOptionalDate(asString(body.get("dueDate")), "Ngày kết thúc"));
+            }
+            assertDateOrder(current.getCreatedDate(), current.getDueDate());
+        }
+
+        if (isLeader && body.containsKey("assigneeId")) {
+            String nextAssignee = resolveOptionalAssignee(asString(body.get("assigneeId")));
+            if (nextAssignee == null) {
+                current.setAssigneeId(null);
+                current.setClaimedAt(null);
+            } else {
+                if (!nextAssignee.equals(current.getAssigneeId())) {
+                    current.setClaimedAt(now);
+                }
+                current.setAssigneeId(nextAssignee);
+            }
+        }
+
+        if (body.containsKey("status")) {
+            String nextStatus = normalizeStatus(asString(body.get("status")));
+            current.setStatus(nextStatus);
+            current.setCompletedAt("completed".equals(nextStatus)
+                    ? (current.getCompletedAt() != null ? current.getCompletedAt() : now)
+                    : null);
+        }
+        if (body.containsKey("resultNote")) {
+            current.setResultNote(ValidationUtils.optionalString(asString(body.get("resultNote"))));
+        }
+        if (body.containsKey("attachments") && body.get("attachments") instanceof List<?> rawList) {
+            current.setAttachments(castMapList(rawList));
+        }
+
+        return dailyTaskRepository.save(current);
+    }
+
+    @Transactional
+    public Map<String, Object> delete(String taskId) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        DailyTaskEntity current = getOrThrow(taskId);
+        boolean allowed = authService.isLeader(actor)
+                || ((current.getAssigneeId() == null || current.getAssigneeId().isBlank())
+                        && actor.getId().equals(current.getCreatedBy()));
+        if (!allowed) {
+            throw new DomainException(
+                    ErrorCode.FORBIDDEN,
+                    HttpStatus.FORBIDDEN,
+                    "Chỉ Leader mới được xóa công việc hàng ngày đã giao."
+            );
+        }
+        dailyTaskRepository.delete(current);
+        return Map.of("deletedTaskId", current.getId());
+    }
+
+    public Map<String, Object> getOverview(String rawPeriod, String rawDate, String rawWorkloadScope) {
+        authService.requireAuthenticated(null);
+        List<DailyTaskEntity> all = dailyTaskRepository.findAllByOrderByCreatedAtDesc();
+        Map<String, UserEntity> userMap = usersService.findAll().stream()
+                .collect(Collectors.toMap(UserEntity::getId, u -> u, (a, b) -> a));
+
+        String todayVn = LocalDate.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        String period = rawPeriod != null && !rawPeriod.isBlank() ? rawPeriod.trim().toLowerCase(Locale.ROOT) : "all";
+        String anchorDate = normalizeDateOrDefault(rawDate, todayVn, "Ngày lọc");
+        String workloadScope = rawWorkloadScope != null && !rawWorkloadScope.isBlank()
+                ? rawWorkloadScope.trim().toLowerCase(Locale.ROOT)
+                : "all";
+
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("backlog", 0);
+        counts.put("in_progress", 0);
+        counts.put("completed", 0);
+        counts.put("cancelled", 0);
+
+        Map<String, List<Map<String, Object>>> tasksByStatus = new LinkedHashMap<>();
+        for (String st : List.of("backlog", "in_progress", "completed", "cancelled")) {
+            tasksByStatus.put(st, new ArrayList<>());
+        }
+
+        Map<String, List<DailyTaskEntity>> byUser = new LinkedHashMap<>();
+        for (DailyTaskEntity t : all) {
+            String st = VALID_STATUSES.contains(t.getStatus()) ? t.getStatus() : "backlog";
+            counts.put(st, counts.get(st) + 1);
+            tasksByStatus.get(st).add(toDto(t, userMap));
+            if (t.getAssigneeId() != null && !t.getAssigneeId().isBlank()) {
+                byUser.computeIfAbsent(t.getAssigneeId(), k -> new ArrayList<>()).add(t);
+            }
+        }
+
+        List<Map<String, Object>> personnelProgress = new ArrayList<>();
+        for (Map.Entry<String, List<DailyTaskEntity>> entry : byUser.entrySet()) {
+            String userId = entry.getKey();
+            List<DailyTaskEntity> uTasks = entry.getValue();
+            UserEntity u = userMap.get(userId);
+            int totalTasks = uTasks.size();
+            int completedTasks = (int) uTasks.stream().filter(t -> "completed".equals(t.getStatus())).count();
+            int overdueCount = (int) uTasks.stream()
+                    .filter(t -> t.getDueDate() != null
+                            && t.getDueDate().compareTo(todayVn) < 0
+                            && !"completed".equals(t.getStatus())
+                            && !"cancelled".equals(t.getStatus()))
+                    .count();
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("userId", userId);
+            row.put("fullName", u != null ? u.getFullName() : userId);
+            row.put("department", u != null && "LEADER".equals(u.getSystemRole()) ? "Leader dự án" : "Nhân viên");
+            row.put("totalTasks", totalTasks);
+            row.put("completedTasks", completedTasks);
+            row.put("completionRate", totalTasks > 0 ? Math.round((completedTasks * 100.0) / totalTasks) : 0);
+            row.put("overdueCount", overdueCount);
+            row.put("tasks", uTasks.stream().map(t -> toDto(t, userMap)).toList());
+            personnelProgress.add(row);
+        }
+        personnelProgress.sort(Comparator.comparingInt((Map<String, Object> m) -> (Integer) m.get("totalTasks")).reversed());
+
+        String[] range = resolveRange(period, anchorDate);
+        String rangeStart = range[0];
+        String rangeEnd = range[1];
+
+        List<DailyTaskEntity> periodTasks = all.stream()
+                .filter(t -> !"in_progress".equals(workloadScope) || "in_progress".equals(t.getStatus()))
+                .filter(t -> {
+                    if (rangeStart == null || rangeEnd == null) return true;
+                    String refDate = t.getCreatedDate() != null ? t.getCreatedDate() : todayVn;
+                    return refDate.compareTo(rangeStart) >= 0 && refDate.compareTo(rangeEnd) <= 0;
+                })
+                .toList();
+
+        Map<String, Integer> workloadCounts = new LinkedHashMap<>();
+        for (DailyTaskEntity t : periodTasks) {
+            String key = (t.getAssigneeId() != null && !t.getAssigneeId().isBlank()) ? t.getAssigneeId() : "__unassigned__";
+            workloadCounts.put(key, workloadCounts.getOrDefault(key, 0) + 1);
+        }
+        int totalPeriod = periodTasks.size();
+        List<Map<String, Object>> workloadItems = new ArrayList<>();
+        for (Map.Entry<String, Integer> e : workloadCounts.entrySet()) {
+            String uid = e.getKey();
+            int count = e.getValue();
+            UserEntity u = "__unassigned__".equals(uid) ? null : userMap.get(uid);
+            Map<String, Object> w = new LinkedHashMap<>();
+            w.put("userId", uid);
+            w.put("fullName", "__unassigned__".equals(uid) ? "Chưa giao" : (u != null ? u.getFullName() : uid));
+            w.put("taskCount", count);
+            w.put("percentage", totalPeriod > 0 ? Math.round((count * 1000.0) / totalPeriod) / 10.0 : 0.0);
+            workloadItems.add(w);
+        }
+        workloadItems.sort(Comparator.comparingInt((Map<String, Object> m) -> (Integer) m.get("taskCount")).reversed());
+
+        Map<String, Object> statusSummary = new LinkedHashMap<>();
+        statusSummary.put("total", all.size());
+        statusSummary.put("counts", counts);
+        statusSummary.put("tasksByStatus", tasksByStatus);
+
+        Map<String, Object> workloadPie = new LinkedHashMap<>();
+        workloadPie.put("period", period);
+        workloadPie.put("rangeStart", rangeStart);
+        workloadPie.put("rangeEnd", rangeEnd);
+        workloadPie.put("totalTasks", totalPeriod);
+        workloadPie.put("items", workloadItems);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("statusSummary", statusSummary);
+        out.put("personnelProgress", personnelProgress);
+        out.put("workloadPie", workloadPie);
+        return out;
+    }
+
+    private String[] resolveRange(String period, String anchorIso) {
+        if ("all".equals(period)) {
+            return new String[]{null, null};
+        }
+        LocalDate anchor = LocalDate.parse(anchorIso);
+        if ("day".equals(period)) {
+            return new String[]{anchor.toString(), anchor.toString()};
+        }
+        if ("month".equals(period)) {
+            LocalDate start = anchor.withDayOfMonth(1);
+            LocalDate end = anchor.withDayOfMonth(anchor.lengthOfMonth());
+            return new String[]{start.toString(), end.toString()};
+        }
+        LocalDate mon = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate sun = anchor.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+        return new String[]{mon.toString(), sun.toString()};
+    }
+
+    private Map<String, Object> toDto(DailyTaskEntity t, Map<String, UserEntity> userMap) {
+        UserEntity assignee = t.getAssigneeId() != null ? userMap.get(t.getAssigneeId()) : null;
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("id", t.getId());
+        dto.put("title", t.getTitle());
+        dto.put("description", t.getDescription());
+        dto.put("assigneeId", t.getAssigneeId());
+        dto.put("assigneeName", assignee != null ? assignee.getFullName() : null);
+        dto.put("priority", t.getPriority());
+        dto.put("status", t.getStatus());
+        dto.put("createdDate", t.getCreatedDate());
+        dto.put("dueDate", t.getDueDate());
+        dto.put("claimedAt", t.getClaimedAt());
+        dto.put("completedAt", t.getCompletedAt());
+        dto.put("resultNote", t.getResultNote());
+        dto.put("attachments", t.getAttachments());
+        dto.put("createdBy", t.getCreatedBy());
+        dto.put("createdAt", t.getCreatedAt());
+        return dto;
+    }
+
+    private DailyTaskEntity getOrThrow(String taskId) {
+        String cleanId = ValidationUtils.requireNonEmpty(taskId, "Mã công việc hàng ngày");
+        return dailyTaskRepository.findById(cleanId)
+                .orElseThrow(() -> DomainException.notFound(
+                        ErrorCode.ENTITY_NOT_FOUND,
+                        "Không tìm thấy công việc hàng ngày \"" + cleanId + "\"."
+                ));
+    }
+
+    private String normalizePriority(String raw) {
+        String val = (raw == null || raw.isBlank()) ? "medium" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_PRIORITIES.contains(val)) {
+            throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Mức độ \"" + val + "\" không hợp lệ.");
+        }
+        return val;
+    }
+
+    private String normalizeStatus(String raw) {
+        String val = (raw == null || raw.isBlank()) ? "backlog" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_STATUSES.contains(val)) {
+            throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Trạng thái \"" + val + "\" không hợp lệ.");
+        }
+        return val;
+    }
+
+    private String normalizeDateOrDefault(String raw, String fallback, String label) {
+        if (raw == null || raw.isBlank()) return fallback;
+        return ValidationUtils.optionalIsoOrDate(raw, label).substring(0, 10);
+    }
+
+    private String normalizeOptionalDate(String raw, String label) {
+        String clean = ValidationUtils.optionalIsoOrDate(raw, label);
+        return clean != null ? clean.substring(0, 10) : null;
+    }
+
+    private void assertDateOrder(String createdDate, String dueDate) {
+        if (createdDate != null && dueDate != null && dueDate.compareTo(createdDate) < 0) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Ngày kết thúc không được nhỏ hơn ngày tạo.");
+        }
+    }
+
+    private String resolveOptionalAssignee(String rawId) {
+        if (rawId == null || rawId.isBlank()) return null;
+        return usersService.assertActiveUser(rawId.trim(), "Người thực hiện").getId();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> castMapList(List<?> rawList) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object item : rawList) {
+            if (item instanceof Map<?, ?> map) {
+                result.add((Map<String, Object>) map);
+            }
+        }
+        return result;
+    }
+
+    private String asString(Object val) {
+        return val == null ? null : String.valueOf(val);
+    }
+}

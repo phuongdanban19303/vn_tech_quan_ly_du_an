@@ -253,6 +253,28 @@ export const backendAdapter = {
     });
   },
 
+  // Standalone Daily Tasks (SPEC-018)
+  fetchDailyTasks() {
+    return apiRequest('/api/daily-tasks');
+  },
+  createDailyTask(input) {
+    return apiRequest('/api/daily-tasks', { method: 'POST', body: input });
+  },
+  updateDailyTask(taskId, patch) {
+    return apiRequest(`/api/daily-tasks/${encodeURIComponent(taskId)}`, { method: 'PATCH', body: patch });
+  },
+  claimDailyTask(taskId) {
+    return apiRequest(`/api/daily-tasks/${encodeURIComponent(taskId)}/claim`, { method: 'POST' });
+  },
+  deleteDailyTask(taskId) {
+    return apiRequest(`/api/daily-tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+  },
+  fetchDailyTasksOverview({ period = 'all', date = '', workloadScope = 'all' } = {}) {
+    const params = new URLSearchParams({ period, workloadScope });
+    if (date) params.set('date', date);
+    return apiRequest(`/api/daily-tasks/overview?${params.toString()}`);
+  },
+
   // Fulfillment (5 Steps)
   createProcurement(projectId, input) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/procurements`, { method: 'POST', body: input });
