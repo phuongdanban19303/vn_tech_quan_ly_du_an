@@ -8,6 +8,7 @@ import com.yb04.backend.entity.ProjectEntity;
 import com.yb04.backend.entity.ProjectTaskEntity;
 import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
+import com.yb04.backend.module.notifications.NotificationsService;
 import com.yb04.backend.module.projects.ProjectsService;
 import com.yb04.backend.module.telegram.TelegramBotService;
 import com.yb04.backend.module.users.UsersService;
@@ -83,6 +84,7 @@ public class ProjectTasksService {
     private final UsersService usersService;
     private final AuthService authService;
     private final ObjectProvider<TelegramBotService> telegramBotServiceProvider;
+    private final ObjectProvider<NotificationsService> notificationsServiceProvider;
 
     public ProjectTasksService(
             ProjectTaskRepository taskRepository,
@@ -91,7 +93,8 @@ public class ProjectTasksService {
             BidPackageRepository bidPackageRepository,
             UsersService usersService,
             AuthService authService,
-            ObjectProvider<TelegramBotService> telegramBotServiceProvider
+            ObjectProvider<TelegramBotService> telegramBotServiceProvider,
+            ObjectProvider<NotificationsService> notificationsServiceProvider
     ) {
         this.taskRepository = taskRepository;
         this.projectsService = projectsService;
@@ -100,6 +103,7 @@ public class ProjectTasksService {
         this.usersService = usersService;
         this.authService = authService;
         this.telegramBotServiceProvider = telegramBotServiceProvider;
+        this.notificationsServiceProvider = notificationsServiceProvider;
     }
 
     public static List<ProjectTaskEntity> buildDefaultTasks(String projectId, String createdBy) {
@@ -658,6 +662,7 @@ public class ProjectTasksService {
             projectsService.ensureProjectMember(projectId, assigneeId);
         }
         notifyTelegram(saved, authService.getCurrentActor(), "ĐẦU VIỆC DỰ ÁN MỚI");
+        notifyAssignedStaff(saved, authService.getCurrentActor());
         return saved;
     }
 
@@ -670,6 +675,7 @@ public class ProjectTasksService {
         UserEntity actor = authService.getCurrentActor();
         boolean isLeader = actor == null || authService.isLeader(actor);
         String previousAssigneeId = current.getAssigneeId();
+        String previousStatus = current.getStatus();
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
 
         if (isLeader) {
@@ -734,6 +740,10 @@ public class ProjectTasksService {
         ProjectTaskEntity saved = taskRepository.save(current);
         if (saved.getAssigneeId() != null && !saved.getAssigneeId().equals(previousAssigneeId)) {
             notifyTelegram(saved, actor, "GIAO / CHUYỂN ĐẦU VIỆC DỰ ÁN");
+            notifyAssignedStaff(saved, actor);
+        }
+        if (saved.getStatus() != null && !saved.getStatus().equals(previousStatus)) {
+            notifyStatusToLeaders(saved, actor);
         }
         return saved;
     }
@@ -764,6 +774,42 @@ public class ProjectTasksService {
         TelegramBotService bot = telegramBotServiceProvider != null ? telegramBotServiceProvider.getIfAvailable() : null;
         if (bot != null) {
             bot.notifyProjectTaskCreatedOrAssigned(task, actor, actionLabel);
+        }
+    }
+
+    private void notifyAssignedStaff(ProjectTaskEntity task, UserEntity actor) {
+        NotificationsService notif = notificationsServiceProvider != null ? notificationsServiceProvider.getIfAvailable() : null;
+        if (notif == null || task.getAssigneeId() == null || task.getAssigneeId().isBlank()) {
+            return;
+        }
+        UserEntity assignee = usersService.assertActiveUser(task.getAssigneeId(), "Nhân sự phụ trách");
+        String actorName = actor != null ? actor.getFullName() : "Hệ thống";
+        String due = task.getDueDate() != null && !task.getDueDate().isBlank() ? " (Hạn: " + task.getDueDate() + ")" : "";
+        notif.notifyStaffTaskAssigned(
+                assignee,
+                "Bạn được giao đầu việc dự án mới",
+                "[" + task.getStepCode() + "] \"" + task.getTitle() + "\"" + due + " — giao bởi " + actorName,
+                "project_task",
+                task.getId(),
+                task.getProjectId()
+        );
+    }
+
+    private void notifyStatusToLeaders(ProjectTaskEntity task, UserEntity actor) {
+        NotificationsService notif = notificationsServiceProvider != null ? notificationsServiceProvider.getIfAvailable() : null;
+        if (notif == null) {
+            return;
+        }
+        String actorName = actor != null ? actor.getFullName() : "Nhân sự";
+        if ("completed".equals(task.getStatus())) {
+            notif.notifyLeadersTaskStatus(
+                    "TASK_COMPLETED",
+                    "Nhân sự đã hoàn thành đầu việc dự án",
+                    "[" + task.getStepCode() + "] \"" + task.getTitle() + "\" — thực hiện bởi " + actorName,
+                    "project_task",
+                    task.getId(),
+                    task.getProjectId()
+            );
         }
     }
 

@@ -36,6 +36,7 @@ last_updated: 2026-12-18
 | SPEC-018 | Quản Lý Công Việc Hàng Ngày (Ngoài Dự Án): Giao & Nhận Việc, Việc Của Tôi & Tổng Quan | [SPEC-018](specs/SPEC-018-cong-viec-hang-ngay-va-tong-quan.md) | [PLAN-018](plans/PLAN-018-cong-viec-hang-ngay-va-tong-quan.md) | done | 2026-12-20 |
 | SPEC-019 | Tối ưu Bước 1 (Thuế, Checklist Hồ Sơ NCC), Bỏ Chặn File Bước 1–4 & Quản Lý Tài Liệu Dự Án | [SPEC-019](specs/SPEC-019-quan-ly-tai-lieu-du-an-va-toi-uu-buoc1.md) | [PLAN-019](plans/PLAN-019-quan-ly-tai-lieu-du-an-va-toi-uu-buoc1.md) | done | 2026-12-21 |
 | SPEC-020 | Tích Hợp Telegram Bot Thông Báo Tự Động & Tra Cứu Công Việc (Group + Cá Nhân) | [SPEC-019 (Telegram)](specs/SPEC-019-tich-hop-telegram-bot-thong-bao-va-tra-cuu.md) | [PLAN-019 (Telegram)](plans/PLAN-019-tich-hop-telegram-bot-thong-bao-va-tra-cuu.md) | done | 2026-12-21 |
+| SPEC-021 | Thông Báo Realtime (SSE), Icon Chuông Topbar, Email & Phân Luồng Telegram Chống Nhiễu | [SPEC-021](specs/SPEC-021-thong-bao-realtime-sse-email-va-telegram.md) | [PLAN-021](plans/PLAN-021-thong-bao-realtime-sse-email-va-telegram.md) | done | 2026-12-21 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

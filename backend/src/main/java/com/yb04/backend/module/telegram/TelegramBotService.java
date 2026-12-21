@@ -299,7 +299,10 @@ public class TelegramBotService {
                 sb.append("• Người thao tác: ").append(actor.getFullName());
             }
             String text = truncateMessage(sb.toString());
-            dispatchNotification(text, assignee);
+            boolean isGroupRelevant = assignee == null || "urgent".equalsIgnoreCase(task.getPriority());
+            if (isGroupRelevant && hasText(groupChatId)) {
+                safeSend(groupChatId, text);
+            }
         } catch (Exception ex) {
             LOGGER.warn("Failed to send Telegram notification for daily task {}: {}", task.getId(), ex.getMessage());
         }
@@ -326,9 +329,33 @@ public class TelegramBotService {
                 sb.append("• Người thao tác: ").append(actor.getFullName());
             }
             String text = truncateMessage(sb.toString());
-            dispatchNotification(text, assignee);
+            if (assignee == null && hasText(groupChatId)) {
+                safeSend(groupChatId, text);
+            }
         } catch (Exception ex) {
             LOGGER.warn("Failed to send Telegram notification for project task {}: {}", task.getId(), ex.getMessage());
+        }
+    }
+
+    public void sendGroupMessage(String text) {
+        if (!isBotReady() || !hasText(groupChatId) || !hasText(text)) {
+            return;
+        }
+        try {
+            safeSend(groupChatId, text);
+        } catch (Exception ex) {
+            LOGGER.warn("Failed to send Telegram group message: {}", ex.getMessage());
+        }
+    }
+
+    public void sendPrivateMessageToUser(UserEntity user, String text) {
+        if (!isBotReady() || user == null || !hasText(user.getTelegramChatId()) || !hasText(text)) {
+            return;
+        }
+        try {
+            safeSend(user.getTelegramChatId(), text);
+        } catch (Exception ex) {
+            LOGGER.warn("Failed to send Telegram private message to user {}: {}", user.getId(), ex.getMessage());
         }
     }
 

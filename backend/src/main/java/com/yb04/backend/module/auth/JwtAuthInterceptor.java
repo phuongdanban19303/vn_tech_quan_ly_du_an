@@ -36,7 +36,8 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
         }
 
         String authHeader = request.getHeader("Authorization");
-        if ((authHeader == null || authHeader.isBlank()) && path.matches("^/api/files/[^/]+/content$")) {
+        if ((authHeader == null || authHeader.isBlank())
+                && (path.matches("^/api/files/[^/]+/content$") || "/api/notifications/stream".equals(path))) {
             String queryToken = request.getParameter("token");
             if (queryToken != null && !queryToken.isBlank()) {
                 authHeader = "Bearer " + queryToken;

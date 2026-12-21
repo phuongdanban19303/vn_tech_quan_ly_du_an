@@ -103,6 +103,7 @@ export default function App() {
   const currentUser = store.getCurrentUser();
   const leaderMode = checkIsLeader(currentUser);
   const [backendMode, setBackendMode] = useState(isTestEnv ? 'offline' : 'checking');
+  const [notifications, setNotifications] = useState([]);
   const accessibleProjects = currentUser
     ? (backendMode === 'live' ? (state.projects || []) : getAccessibleProjects(currentUser, state))
     : [];
@@ -539,6 +540,50 @@ export default function App() {
     loadRouteData(effectiveTab, activeProject?.id || '').catch(() => {});
   }, [backendMode, currentUserId, effectiveTab, activeProject?.id, loadRouteData]);
 
+  // Realtime SSE notifications stream & initial list
+  useEffect(() => {
+    if (isTestEnv || backendMode !== 'live' || !currentUserId) {
+      setNotifications([]);
+      return undefined;
+    }
+    let active = true;
+    backendAdapter
+      .fetchNotifications()
+      .then((res) => {
+        if (!active) return;
+        const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+        setNotifications(items);
+      })
+      .catch(() => {});
+
+    const token = getJwtToken();
+    if (!token || typeof EventSource === 'undefined') {
+      return () => {
+        active = false;
+      };
+    }
+
+    const es = new EventSource(`/api/notifications/stream?token=${encodeURIComponent(token)}`);
+    const onNotif = (event) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        if (!parsed || !parsed.id) return;
+        setNotifications((prev) => {
+          const filtered = prev.filter((item) => item.id !== parsed.id);
+          return [parsed, ...filtered].slice(0, 50);
+        });
+      } catch {
+        // Ignore malformed SSE payload
+      }
+    };
+    es.addEventListener('notification', onNotif);
+    return () => {
+      active = false;
+      es.removeEventListener('notification', onNotif);
+      es.close();
+    };
+  }, [isTestEnv, backendMode, currentUserId]);
+
   useEffect(() => {
     if (backendMode !== 'live' || !currentUserId || !activeProject?.id) {
       setServerOverviewReport(null);
@@ -923,6 +968,33 @@ export default function App() {
           isLeader={leaderMode}
           onLogout={handleLogout}
           backendMode={backendMode}
+          notifications={notifications}
+          unreadCount={notifications.filter((n) => !n.read).length}
+          onMarkNotificationRead={async (notifId) => {
+            setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)));
+            if (backendMode === 'live') {
+              backendAdapter.markNotificationRead(notifId).catch(() => {});
+            }
+          }}
+          onMarkAllNotificationsRead={async () => {
+            setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+            if (backendMode === 'live') {
+              backendAdapter.markAllNotificationsRead().catch(() => {});
+            }
+          }}
+          onSelectNotification={(item) => {
+            if (!item) return;
+            if (item.projectId) {
+              setActiveProjectId(item.projectId);
+            }
+            if (item.targetType === 'daily_task') {
+              setActiveTab(leaderMode ? 'daily_tasks' : 'my_daily_tasks');
+            } else if (item.targetType === 'project_task') {
+              setActiveTab('tasks');
+            } else if (item.targetType === 'acceptance_doc') {
+              setActiveTab('fulfillment');
+            }
+          }}
         />
 
         <main className="flex-1 p-4 sm:p-6">

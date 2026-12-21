@@ -461,5 +461,22 @@ export const backendAdapter = {
       method: 'DELETE',
       body: { entityType, entityId, fileId }
     });
+  },
+
+  // Notifications (SSE + History)
+  fetchNotifications() {
+    return apiRequest('/api/notifications');
+  },
+  markNotificationRead(id) {
+    return apiRequest(`/api/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+      body: {}
+    });
+  },
+  markAllNotificationsRead() {
+    return apiRequest('/api/notifications/read-all', {
+      method: 'PATCH',
+      body: {}
+    });
   }
 };

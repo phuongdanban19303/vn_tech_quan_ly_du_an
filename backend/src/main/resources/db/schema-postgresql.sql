@@ -314,3 +314,19 @@ CREATE TABLE IF NOT EXISTS project_documents (
 CREATE INDEX IF NOT EXISTS idx_project_documents_project ON project_documents (project_id, phase, step_code);
 CREATE INDEX IF NOT EXISTS idx_project_documents_batch ON project_documents (procurement_batch_id);
 CREATE INDEX IF NOT EXISTS idx_project_documents_assignee ON project_documents (assignee_id);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id VARCHAR(64) PRIMARY KEY,
+    recipient_user_id VARCHAR(64) NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    event_type VARCHAR(48) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    target_type VARCHAR(32) NOT NULL DEFAULT 'PROJECT_TASK',
+    target_id VARCHAR(64),
+    project_id VARCHAR(64),
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    dedupe_key VARCHAR(160) UNIQUE,
+    created_at VARCHAR(64) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient_created ON notifications (recipient_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications (recipient_user_id, is_read);

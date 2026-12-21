@@ -17,6 +17,7 @@ import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
 import com.yb04.backend.module.documents.ProjectDocumentsService;
 import com.yb04.backend.module.locations.LocationsService;
+import com.yb04.backend.module.notifications.NotificationsService;
 import com.yb04.backend.module.partners.PartnersService;
 import com.yb04.backend.module.products.ProductsService;
 import com.yb04.backend.module.projects.ProjectsService;
@@ -74,6 +75,7 @@ public class FulfillmentService {
     private final AcceptanceDossierRepository acceptanceRepository;
     private final ProjectTaskRepository projectTaskRepository;
     private final ProjectDocumentsService projectDocumentsService;
+    private final org.springframework.beans.factory.ObjectProvider<NotificationsService> notificationsServiceProvider;
 
     public FulfillmentService(
             ProjectsService projectsService,
@@ -90,7 +92,8 @@ public class FulfillmentService {
             ConstructionTaskRepository constructionRepository,
             AcceptanceDossierRepository acceptanceRepository,
             ProjectTaskRepository projectTaskRepository,
-            ProjectDocumentsService projectDocumentsService
+            ProjectDocumentsService projectDocumentsService,
+            org.springframework.beans.factory.ObjectProvider<NotificationsService> notificationsServiceProvider
     ) {
         this.projectsService = projectsService;
         this.usersService = usersService;
@@ -107,6 +110,7 @@ public class FulfillmentService {
         this.acceptanceRepository = acceptanceRepository;
         this.projectTaskRepository = projectTaskRepository;
         this.projectDocumentsService = projectDocumentsService;
+        this.notificationsServiceProvider = notificationsServiceProvider;
     }
 
     // ==================== AGGREGATED WORKSPACE (1-CALL SCREEN LOAD) ====================
@@ -1098,6 +1102,19 @@ public class FulfillmentService {
         AcceptanceDossierEntity saved = acceptanceRepository.save(dossier);
         if (dossier.getAssigneeId() != null && !dossier.getAssigneeId().isBlank()) {
             projectsService.ensureProjectMember(projectId, dossier.getAssigneeId());
+            NotificationsService notif = notificationsServiceProvider != null ? notificationsServiceProvider.getIfAvailable() : null;
+            if (notif != null && ("da_duoc_duyet".equals(approvalStatus) || "chua_duoc_duyet".equals(approvalStatus))) {
+                UserEntity owner = usersService.assertActiveUser(dossier.getAssigneeId(), "Nhân sự phụ trách");
+                String docName = doc.get("title") != null ? String.valueOf(doc.get("title")) : docId;
+                notif.notifyStaffDocReviewed(
+                        owner,
+                        "da_duoc_duyet".equals(approvalStatus),
+                        docName,
+                        asString(doc.get("note")),
+                        projectId,
+                        docId
+                );
+            }
         }
         return saved;
     }

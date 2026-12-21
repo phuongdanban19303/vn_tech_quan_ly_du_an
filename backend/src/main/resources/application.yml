@@ -24,8 +24,22 @@ spring:
     multipart:
       max-file-size: 25MB
       max-request-size: 26MB
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
 
 app:
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    from: ${MAIL_FROM:}
   auth:
     secret: ${JWT_SECRET:yb04-jwt-hmac-sha256-secret-key-2026-production-grade}
     jwt-expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
