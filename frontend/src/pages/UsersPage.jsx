@@ -339,7 +339,7 @@ export default function UsersPage({
                 aria-label="Username Telegram"
                 value={form.telegramUsername}
                 onChange={(e) => setForm({ ...form, telegramUsername: e.target.value })}
-                placeholder="vd: nam_yb04 (không bắt buộc)"
+                placeholder="vd: nam_vntech (không bắt buộc)"
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
               />
             </div>

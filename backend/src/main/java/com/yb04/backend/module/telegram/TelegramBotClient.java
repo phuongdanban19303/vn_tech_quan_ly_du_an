@@ -68,17 +68,45 @@ public class TelegramBotClient {
         }
     }
 
+    public void registerCommands(String botToken, List<Map<String, String>> commands) {
+        if (botToken == null || botToken.isBlank() || commands == null || commands.isEmpty()) {
+            return;
+        }
+        String url = TELEGRAM_API_BASE + botToken.trim() + "/setMyCommands";
+        try {
+            String payload = objectMapper.writeValueAsString(Map.of("commands", commands));
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload))
+                    .build();
+            httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (IOException ex) {
+            LOGGER.warn("Telegram setMyCommands failed: {}", ex.getMessage());
+        }
+    }
+
     public boolean sendMessage(String botToken, String chatId, String text) {
+        return sendMessage(botToken, chatId, text, null);
+    }
+
+    public boolean sendMessage(String botToken, String chatId, String text, Map<String, Object> replyMarkup) {
         if (botToken == null || botToken.isBlank() || chatId == null || chatId.isBlank() || text == null || text.isBlank()) {
             return false;
         }
         String url = TELEGRAM_API_BASE + botToken.trim() + "/sendMessage";
         try {
-            String payload = objectMapper.writeValueAsString(Map.of(
-                    "chat_id", chatId.trim(),
-                    "text", text,
-                    "disable_web_page_preview", true
-            ));
+            java.util.LinkedHashMap<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("chat_id", chatId.trim());
+            body.put("text", text);
+            body.put("disable_web_page_preview", true);
+            if (replyMarkup != null && !replyMarkup.isEmpty()) {
+                body.put("reply_markup", replyMarkup);
+            }
+            String payload = objectMapper.writeValueAsString(body);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(Duration.ofSeconds(15))
@@ -103,6 +131,27 @@ public class TelegramBotClient {
         } catch (IOException ex) {
             LOGGER.warn("Telegram sendMessage failed for chat {}: {}", chatId, ex.getMessage());
             return false;
+        }
+    }
+
+    public void answerCallbackQuery(String botToken, String callbackQueryId) {
+        if (botToken == null || botToken.isBlank() || callbackQueryId == null || callbackQueryId.isBlank()) {
+            return;
+        }
+        String url = TELEGRAM_API_BASE + botToken.trim() + "/answerCallbackQuery";
+        try {
+            String payload = objectMapper.writeValueAsString(Map.of("callback_query_id", callbackQueryId.trim()));
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload))
+                    .build();
+            httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (IOException ex) {
+            LOGGER.warn("Telegram answerCallbackQuery failed: {}", ex.getMessage());
         }
     }
 }

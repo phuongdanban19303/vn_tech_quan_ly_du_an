@@ -1565,7 +1565,7 @@ export default function App() {
                 refresh();
                 notify(`Đã import ${res.added} nhân sự${res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : ''}.`);
               }}
-              isLeader={isLeader}
+              isLeader={leaderMode}
               onFetchTelegramStatus={() => (
                 backendMode === 'live'
                   ? backendAdapter.fetchTelegramStatus()

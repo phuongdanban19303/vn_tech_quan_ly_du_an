@@ -114,7 +114,7 @@ public class TelegramBotService {
         }
         String text = hasText(rawMessage)
                 ? rawMessage.trim()
-                : "✅ Kết nối thành công Bot Telegram Hệ thống Quản lý Dự án YB04!";
+                : "✅ Kết nối thành công Bot Telegram Hệ thống Quản lý Công việc VN Tech!";
         boolean ok = telegramBotClient.sendMessage(botToken, groupChatId, truncateMessage(text));
         if (!ok) {
             throw DomainException.badRequest(
@@ -132,6 +132,11 @@ public class TelegramBotService {
     @Transactional
     public void handleIncomingUpdate(Map<String, Object> update) {
         if (update == null) {
+            return;
+        }
+        Map<String, Object> callbackQuery = asMap(update.get("callback_query"));
+        if (callbackQuery != null) {
+            handleCallbackQuery(callbackQuery);
             return;
         }
         Map<String, Object> message = asMap(update.get("message"));
@@ -158,7 +163,7 @@ public class TelegramBotService {
         if (!isConfiguredGroup && matchedUserOpt.isEmpty()) {
             if (isPrivateChat && isBotReady()) {
                 safeSend(chatId,
-                        "⛔ Tài khoản Telegram của bạn chưa được liên kết hoặc đã bị khóa trên hệ thống YB04.\n"
+                        "⛔ Tài khoản Telegram của bạn chưa được liên kết hoặc đã bị khóa trên hệ thống VN Tech.\n"
                                 + "Hãy nhờ Leader nhập @username Telegram của bạn trong mục Quản lý Nhân sự.");
             }
             return;
@@ -172,21 +177,104 @@ public class TelegramBotService {
             }
         }
 
-        String command = parseCommand(rawText);
+        String command = resolveMenuOrSlashCommand(rawText);
         if (!hasText(command)) {
             return;
         }
 
-        String reply = switch (command) {
-            case "/start" -> buildWelcomeReply(matchedUserOpt.orElse(null), isPrivateChat);
+        String reply = executeCommand(command, matchedUserOpt.orElse(null), senderUsername, isPrivateChat);
+        safeSendWithMenu(chatId, reply, isPrivateChat && ("/start".equals(command) || "/menu".equals(command)));
+    }
+
+    private void handleCallbackQuery(Map<String, Object> callbackQuery) {
+        String callbackId = asString(callbackQuery.get("id"));
+        if (hasText(callbackId)) {
+            telegramBotClient.answerCallbackQuery(botToken, callbackId);
+        }
+        Map<String, Object> message = asMap(callbackQuery.get("message"));
+        Map<String, Object> chat = message != null ? asMap(message.get("chat")) : null;
+        Map<String, Object> from = asMap(callbackQuery.get("from"));
+        String data = asString(callbackQuery.get("data"));
+        if (chat == null || !hasText(data) || !data.startsWith("cmd:")) {
+            return;
+        }
+        String chatId = stringifyId(chat.get("id"));
+        if (!hasText(chatId)) {
+            return;
+        }
+        String chatType = asString(chat.get("type"));
+        boolean isPrivateChat = "private".equalsIgnoreCase(chatType) || !chatId.startsWith("-");
+        String senderUsername = normalizeUsernameSafe(from != null ? asString(from.get("username")) : "");
+        Optional<UserEntity> matchedUserOpt = findAuthorizedUser(chatId, senderUsername);
+        boolean isConfiguredGroup = hasText(groupChatId) && groupChatId.equals(chatId);
+        if (!isConfiguredGroup && matchedUserOpt.isEmpty()) {
+            return;
+        }
+
+        String command = data.substring("cmd:".length()).trim().toLowerCase(Locale.ROOT);
+        String reply = executeCommand(command, matchedUserOpt.orElse(null), senderUsername, isPrivateChat);
+        safeSendWithMenu(chatId, reply, false);
+    }
+
+    private String executeCommand(String command, UserEntity matchedUser, String senderUsername, boolean isPrivateChat) {
+        return switch (command) {
+            case "/start", "/menu" -> buildWelcomeReply(matchedUser, isPrivateChat);
             case "/help" -> buildHelpReply();
             case "/tondong" -> buildBacklogReply();
-            case "/viectoi" -> buildMyTasksReply(matchedUserOpt.orElse(null), senderUsername);
+            case "/viectoi" -> buildMyTasksReply(matchedUser, senderUsername);
             case "/quahan" -> buildOverdueReply();
             case "/homnay" -> buildTodayReply();
-            default -> "❓ Lệnh chưa hỗ trợ. Gõ /help để xem danh sách lệnh hợp lệ.";
+            default -> "❓ Lệnh chưa hỗ trợ. Chọn chức năng từ menu bên dưới để thao tác nhanh.";
         };
-        safeSend(chatId, reply);
+    }
+
+    private void safeSendWithMenu(String chatId, String text, boolean isPrivateChat) {
+        if (!isBotReady() || !hasText(chatId) || !hasText(text)) {
+            return;
+        }
+        Map<String, Object> inlineKeyboard = Map.of(
+                "inline_keyboard", List.of(
+                        List.of(
+                                Map.of("text", "📋 Việc của tôi", "callback_data", "cmd:/viectoi"),
+                                Map.of("text", "📅 Hôm nay", "callback_data", "cmd:/homnay")
+                        ),
+                        List.of(
+                                Map.of("text", "⏳ Tồn đọng", "callback_data", "cmd:/tondong"),
+                                Map.of("text", "⚠️ Quá hạn", "callback_data", "cmd:/quahan")
+                        ),
+                        List.of(
+                                Map.of("text", "❓ Hướng dẫn", "callback_data", "cmd:/help")
+                        )
+                )
+        );
+        telegramBotClient.sendMessage(botToken, chatId, truncateMessage(text), inlineKeyboard);
+        if (isPrivateChat) {
+            Map<String, Object> replyKeyboard = Map.of(
+                    "keyboard", List.of(
+                            List.of(Map.of("text", "📋 Việc của tôi"), Map.of("text", "📅 Hôm nay")),
+                            List.of(Map.of("text", "⏳ Tồn đọng"), Map.of("text", "⚠️ Quá hạn")),
+                            List.of(Map.of("text", "❓ Hướng dẫn"))
+                    ),
+                    "resize_keyboard", true
+            );
+            telegramBotClient.sendMessage(botToken, chatId, "👇 Hoặc chọn nhanh ở bàn phím bên dưới:", replyKeyboard);
+        }
+    }
+
+    private static String resolveMenuOrSlashCommand(String rawText) {
+        if (!hasText(rawText)) {
+            return "";
+        }
+        String trimmed = rawText.trim();
+        return switch (trimmed) {
+            case "📋 Việc của tôi" -> "/viectoi";
+            case "📅 Hôm nay" -> "/homnay";
+            case "⏳ Tồn đọng" -> "/tondong";
+            case "⚠️ Quá hạn" -> "/quahan";
+            case "❓ Hướng dẫn" -> "/help";
+            case "menu", "Menu", "MENU" -> "/menu";
+            default -> parseCommand(trimmed);
+        };
     }
 
     public void notifyDailyTaskCreatedOrAssigned(DailyTaskEntity task, UserEntity actor, String actionLabel) {
@@ -299,14 +387,14 @@ public class TelegramBotService {
         }
         sb.append("!\n");
         if (user != null && isPrivateChat) {
-            sb.append("✅ Đã liên kết tài khoản Telegram với hệ thống YB04. Bạn sẽ nhận thông báo khi có việc mới.\n\n");
+            sb.append("✅ Đã liên kết tài khoản Telegram với hệ thống VN Tech. Bạn sẽ nhận thông báo khi có việc mới.\n\n");
         }
         sb.append(buildHelpReply());
         return sb.toString();
     }
 
     private String buildHelpReply() {
-        return "🤖 DANH SÁCH LỆNH HỆ THỐNG YB04:\n"
+        return "🤖 DANH SÁCH LỆNH HỆ THỐNG VN TECH:\n"
                 + "• /tondong — Xem thống kê & Top 10 việc đang tồn đọng\n"
                 + "• /viectoi — Xem các việc đang giao cho bạn\n"
                 + "• /quahan — Xem các việc đã quá hạn\n"
@@ -328,7 +416,7 @@ public class TelegramBotService {
                 .toList();
 
         StringBuilder sb = new StringBuilder();
-        sb.append("📊 TỒN ĐỌNG HỆ THỐNG YB04\n");
+        sb.append("📊 TỒN ĐỌNG HỆ THỐNG VN TECH\n");
         sb.append("• Việc hàng ngày: ").append(pendingDailyCount).append(" tồn đọng, ")
                 .append(inProgressDailyCount).append(" đang làm\n");
         sb.append("• Đầu việc dự án chưa xong: ").append(openProjectTasks.size()).append(" việc\n\n");

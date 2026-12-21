@@ -43,6 +43,14 @@ public class TelegramPollingRunner {
         if (!running.compareAndSet(false, true)) {
             return;
         }
+        telegramBotClient.registerCommands(botToken, List.of(
+                Map.of("command", "viectoi", "description", "Xem cong viec duoc giao cua toi"),
+                Map.of("command", "homnay", "description", "Xem cong viec can lam hom nay"),
+                Map.of("command", "tondong", "description", "Xem danh sach viec ton dong"),
+                Map.of("command", "quahan", "description", "Xem cong viec bi qua han"),
+                Map.of("command", "help", "description", "Huong dan cac lenh cua Bot"),
+                Map.of("command", "start", "description", "Ket noi tai khoan voi Bot")
+        ));
         Thread worker = new Thread(this::pollLoop, "yb04-telegram-poller");
         worker.setDaemon(true);
         worker.start();
