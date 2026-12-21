@@ -531,7 +531,7 @@ public class TelegramBotService {
         }
         if (hasText(task.getBidPackageId())) {
             return bidPackageRepository.findById(task.getBidPackageId())
-                    .map(BidPackageEntity::getName)
+                    .map(BidPackageEntity::getDisplayName)
                     .orElse(task.getBidPackageId());
         }
         return "Dự án";

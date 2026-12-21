@@ -2,6 +2,10 @@ server:
   port: ${PORT:3001}
 
 spring:
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
   application:
     name: yb04-project-backend
   datasource:
