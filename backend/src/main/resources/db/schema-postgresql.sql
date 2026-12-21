@@ -149,6 +149,9 @@ CREATE TABLE IF NOT EXISTS procurement_batches (
     received_at VARCHAR(64),
     items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     documents_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    tax_type VARCHAR(32) NOT NULL DEFAULT 'VAT'
+        CHECK (tax_type IN ('VAT', 'TRUC_TIEP', 'KHONG_CO')),
+    expected_doc_types_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     status VARCHAR(32) NOT NULL DEFAULT 'ordered'
         CHECK (status IN ('ordered', 'in_transit', 'received')),
     note TEXT NOT NULL DEFAULT '',
@@ -286,3 +289,26 @@ CREATE TABLE IF NOT EXISTS daily_tasks (
 CREATE INDEX IF NOT EXISTS idx_daily_tasks_status ON daily_tasks (status);
 CREATE INDEX IF NOT EXISTS idx_daily_tasks_assignee ON daily_tasks (assignee_id);
 CREATE INDEX IF NOT EXISTS idx_daily_tasks_created_date ON daily_tasks (created_date);
+
+CREATE TABLE IF NOT EXISTS project_documents (
+    id VARCHAR(64) PRIMARY KEY,
+    project_id VARCHAR(64) REFERENCES projects (id) ON DELETE CASCADE,
+    bid_package_id VARCHAR(64) REFERENCES bid_packages (id) ON DELETE CASCADE,
+    procurement_batch_id VARCHAR(64) REFERENCES procurement_batches (id) ON DELETE CASCADE,
+    phase VARCHAR(32) NOT NULL DEFAULT 'EXECUTION'
+        CHECK (phase IN ('PRE_PROJECT', 'EXECUTION')),
+    step_code VARCHAR(16) NOT NULL DEFAULT 'B1'
+        CHECK (step_code IN ('DT_B1', 'DT_B2', 'DT_B3', 'DT_B4', 'B1', 'B2', 'B3', 'B4', 'B5', 'CHUNG')),
+    doc_type VARCHAR(64) NOT NULL DEFAULT 'KHAC',
+    title VARCHAR(255) NOT NULL,
+    assignee_id VARCHAR(64) REFERENCES users (id) ON DELETE SET NULL,
+    due_date VARCHAR(32),
+    uploaded_at VARCHAR(64),
+    file_json JSONB,
+    late_reason TEXT NOT NULL DEFAULT '',
+    created_by VARCHAR(64) REFERENCES users (id) ON DELETE SET NULL,
+    created_at VARCHAR(64) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_documents_project ON project_documents (project_id, phase, step_code);
+CREATE INDEX IF NOT EXISTS idx_project_documents_batch ON project_documents (procurement_batch_id);
+CREATE INDEX IF NOT EXISTS idx_project_documents_assignee ON project_documents (assignee_id);

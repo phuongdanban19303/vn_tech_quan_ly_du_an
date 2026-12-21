@@ -113,6 +113,9 @@ export default function Step1OrderFormModal({
     destinationLocationNodeId: editingBatch?.destinationLocationNodeId || leafLocations[0]?.id || '',
     hubLocationNote: editingBatch?.hubLocationNote || 'Kho chính Công ty',
     destinationContactName: editingBatch?.destinationContactName || '',
+    taxType: editingBatch?.taxType || 'VAT',
+    expectedDocTypes: Array.isArray(editingBatch?.expectedDocTypes) ? [...editingBatch.expectedDocTypes] : [],
+    hasWarranty: Boolean(editingBatch?.hasWarranty),
     destinationContactPhone: editingBatch?.destinationContactPhone || '',
     routeNote: editingBatch?.routeNote || '',
     note: editingBatch?.note || ''
@@ -298,6 +301,9 @@ export default function Step1OrderFormModal({
       destinationContactName: form.destinationContactName.trim(),
       destinationContactPhone: form.destinationContactPhone.trim(),
       routeNote: form.routeNote.trim(),
+      taxType: form.taxType,
+      expectedDocTypes: form.expectedDocTypes,
+      hasWarranty: Boolean(form.hasWarranty),
       note: form.note.trim(),
       items: selectedEntries
     };
@@ -435,11 +441,10 @@ export default function Step1OrderFormModal({
                     key={opt.type}
                     type="button"
                     onClick={() => handleDestinationTypeChange(opt.type)}
-                    className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
-                      active
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
-                    }`}
+                    className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${active
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                      }`}
                   >
                     <div className="flex items-center gap-1.5 font-bold">
                       <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -552,11 +557,10 @@ export default function Step1OrderFormModal({
                     key={tab.id}
                     type="button"
                     onClick={() => setItemFilter(tab.id)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                      itemFilter === tab.id
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${itemFilter === tab.id
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
                   >
                     {tab.label}
                   </button>
@@ -661,15 +665,100 @@ export default function Step1OrderFormModal({
             </div>
           </div>
 
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1">Ghi chú đơn nhập mua</label>
-            <input
-              type="text"
-              value={form.note}
-              onChange={(e) => setForm({ ...form, note: e.target.value })}
-              placeholder="Ghi chú tiến độ, điều khoản thanh toán với NCC..."
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-            />
+          {/* Tax & Supplier Documents Checklist */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
+            <div>
+              <label className="block font-semibold text-slate-800 mb-1.5">Thuế Nhà cung cấp</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'VAT', label: 'Có thuế (VAT)' },
+                  { id: 'TRUC_TIEP', label: 'Thu trực tiếp' },
+                  { id: 'KHONG_CO', label: 'Không có thuế' }
+                ].map((opt) => {
+                  const active = form.taxType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, taxType: opt.id }))}
+                      className={`px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${active
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                        }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-800 mb-1">
+                Hồ sơ / Giấy tờ NCC cung cấp <span className="font-normal text-slate-500">(tích chọn để theo dõi, không cần tải file ngay)</span>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: 'HD_VAO', label: 'Hóa đơn đầu vào' },
+                  { id: 'CO', label: 'CO' },
+                  { id: 'CQ', label: 'CQ' },
+                  { id: 'GTCNXX', label: 'Giấy CN xuất xưởng' },
+                  { id: 'KHAC', label: 'Giấy tờ khác' }
+                ].map((docOpt) => {
+                  const checked = form.expectedDocTypes.includes(docOpt.id);
+                  return (
+                    <label
+                      key={docOpt.id}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${checked
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-800 font-semibold'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const isChecked = e.target.checked;
+                          setForm((prev) => ({
+                            ...prev,
+                            expectedDocTypes: isChecked
+                              ? [...prev.expectedDocTypes, docOpt.id]
+                              : prev.expectedDocTypes.filter((d) => d !== docOpt.id)
+                          }));
+                        }}
+                      />
+                      {docOpt.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-800 mb-1">Bảo hành từ Nhà cung cấp</label>
+              <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${form.hasWarranty
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.hasWarranty)}
+                  onChange={(e) => setForm((prev) => ({ ...prev, hasWarranty: e.target.checked }))}
+                />
+                Có bảo hành
+              </label>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-800 mb-1">Ghi chú lô hàng</label>
+              <input
+                type="text"
+                value={form.note}
+                onChange={(e) => setForm({ ...form, note: e.target.value })}
+                placeholder="VD: Tivi có bảo hành nhưng không có CNSX, chăn màn không có bảo hành..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+              />
+            </div>
           </div>
         </div>
 

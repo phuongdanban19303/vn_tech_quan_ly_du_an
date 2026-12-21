@@ -275,6 +275,20 @@ export const backendAdapter = {
     return apiRequest(`/api/daily-tasks/overview?${params.toString()}`);
   },
 
+  // Project Documents (SPEC-019)
+  fetchProjectDocuments() {
+    return apiRequest('/api/project-documents');
+  },
+  createProjectDocument(input) {
+    return apiRequest('/api/project-documents', { method: 'POST', body: input });
+  },
+  updateProjectDocument(docId, patch) {
+    return apiRequest(`/api/project-documents/${encodeURIComponent(docId)}`, { method: 'PATCH', body: patch });
+  },
+  deleteProjectDocument(docId) {
+    return apiRequest(`/api/project-documents/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+  },
+
   // Fulfillment (5 Steps)
   createProcurement(projectId, input) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/procurements`, { method: 'POST', body: input });

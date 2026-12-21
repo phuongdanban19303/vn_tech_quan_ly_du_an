@@ -102,6 +102,16 @@ public class ProcurementBatchEntity {
     @Column(name = "documents_json")
     private List<Map<String, Object>> documents = new ArrayList<>();
 
+    @Column(name = "tax_type", nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'VAT' NOT NULL")
+    private String taxType = "VAT";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "expected_doc_types_json")
+    private List<String> expectedDocTypes = new ArrayList<>();
+
+    @Column(name = "has_warranty", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE NOT NULL")
+    private Boolean hasWarranty = false;
+
     @Column(nullable = false, length = 32)
     private String status = "ordered";
 
@@ -158,6 +168,12 @@ public class ProcurementBatchEntity {
     public void setItems(List<Map<String, Object>> items) { this.items = items != null ? items : new ArrayList<>(); }
     public List<Map<String, Object>> getDocuments() { return documents; }
     public void setDocuments(List<Map<String, Object>> documents) { this.documents = documents != null ? documents : new ArrayList<>(); }
+    public String getTaxType() { return taxType; }
+    public void setTaxType(String taxType) { this.taxType = taxType != null && !taxType.isBlank() ? taxType.toUpperCase() : "VAT"; }
+    public List<String> getExpectedDocTypes() { return expectedDocTypes; }
+    public void setExpectedDocTypes(List<String> expectedDocTypes) { this.expectedDocTypes = expectedDocTypes != null ? expectedDocTypes : new ArrayList<>(); }
+    public Boolean getHasWarranty() { return hasWarranty; }
+    public void setHasWarranty(Boolean hasWarranty) { this.hasWarranty = Boolean.TRUE.equals(hasWarranty); }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public String getNote() { return note; }

@@ -543,6 +543,21 @@ export default function Step1ProcurementPanel({
                             {batch.destinationContactPhone ? ` (${batch.destinationContactPhone})` : ''}
                           </span>
                         )}
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">
+                          Thuế: {batch.taxType === 'TRUC_TIEP' ? 'Thu trực tiếp' : (batch.taxType === 'KHONG_CO' ? 'Không có' : 'VAT')}
+                        </span>
+                        {Array.isArray(batch.expectedDocTypes) && batch.expectedDocTypes.length > 0 && (
+                          <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-medium">
+                            Hồ sơ NCC: {batch.expectedDocTypes.join(', ')}
+                          </span>
+                        )}
+                        <span className={`px-2 py-0.5 rounded border text-[11px] font-medium ${
+                          batch.hasWarranty
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-slate-50 text-slate-500 border-slate-200'
+                        }`}>
+                          {batch.hasWarranty ? 'Có bảo hành' : 'Không bảo hành'}
+                        </span>
                       </div>
 
                       {/* Supplier & Assignee */}

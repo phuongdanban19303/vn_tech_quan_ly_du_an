@@ -31,7 +31,17 @@ export const PROCUREMENT_STATUSES = Object.freeze({
 export const PROCUREMENT_DOC_TYPES = Object.freeze({
   HD_VAO: 'HD_VAO',
   CO_CQ: 'CO_CQ',
-  GTCNXX: 'GTCNXX'
+  GTCNXX: 'GTCNXX',
+  CO: 'CO',
+  CQ: 'CQ',
+  BAO_HANH: 'BAO_HANH',
+  KHAC: 'KHAC'
+});
+
+export const PROCUREMENT_TAX_TYPES = Object.freeze({
+  VAT: 'VAT',
+  TRUC_TIEP: 'TRUC_TIEP',
+  KHONG_CO: 'KHONG_CO'
 });
 
 export const ORIGIN_SCOPES = Object.freeze({
@@ -49,6 +59,7 @@ export const DELIVERY_DESTINATION_TYPES = Object.freeze({
 const VALID_PROCUREMENT_ROLES = Object.values(PROCUREMENT_ROLES);
 const VALID_PROCUREMENT_STATUSES = Object.values(PROCUREMENT_STATUSES);
 const VALID_PROCUREMENT_DOC_TYPES = Object.values(PROCUREMENT_DOC_TYPES);
+const VALID_TAX_TYPES = Object.values(PROCUREMENT_TAX_TYPES);
 const VALID_ORIGIN_SCOPES = Object.values(ORIGIN_SCOPES);
 const VALID_DESTINATION_TYPES = Object.values(DELIVERY_DESTINATION_TYPES);
 const DEFAULT_COMPANY_WAREHOUSE_LABEL = 'Kho chính Công ty';
@@ -360,12 +371,17 @@ export function createProcurementBatch(
   const itemListFile = normalizeOptionalItemListFile(data.itemListFile);
 
   const documents = Array.isArray(data.documents) ? [...data.documents] : [];
+  const taxType = data.taxType !== undefined && data.taxType !== null && data.taxType !== ''
+    ? assertEnumValue(String(data.taxType).toUpperCase(), VALID_TAX_TYPES, 'Loại thuế NCC')
+    : PROCUREMENT_TAX_TYPES.VAT;
+  const expectedDocTypes = Array.isArray(data.expectedDocTypes)
+    ? Array.from(new Set(data.expectedDocTypes.map((d) => String(d || '').trim().toUpperCase()).filter((d) => VALID_PROCUREMENT_DOC_TYPES.includes(d))))
+    : [];
   const status = data.status !== undefined && data.status !== null && data.status !== ''
     ? assertEnumValue(data.status, VALID_PROCUREMENT_STATUSES, 'Trạng thái nhập mua')
     : PROCUREMENT_STATUSES.ORDERED;
 
   if (status === PROCUREMENT_STATUSES.RECEIVED) {
-    assertReceivedDocumentsComplete(items, originScope, documents);
     requireValidIsoTimestamp(receivedAt, 'Ngày nhập hàng thực tế');
   }
 
@@ -399,6 +415,9 @@ export function createProcurementBatch(
     items,
     totalAmount,
     documents,
+    taxType,
+    expectedDocTypes,
+    hasWarranty: Boolean(data.hasWarranty),
     status,
     note: optionalString(data.note, 'Ghi chú nhập mua')
   };
@@ -502,12 +521,19 @@ export function updateProcurementBatch(
     : (current.itemListFile || null);
 
   const documents = Array.isArray(current.documents) ? current.documents : [];
+  const taxType = updates.taxType !== undefined && updates.taxType !== null && updates.taxType !== ''
+    ? assertEnumValue(String(updates.taxType).toUpperCase(), VALID_TAX_TYPES, 'Loại thuế NCC')
+    : (current.taxType || PROCUREMENT_TAX_TYPES.VAT);
+  const expectedDocTypes = updates.expectedDocTypes !== undefined
+    ? (Array.isArray(updates.expectedDocTypes)
+      ? Array.from(new Set(updates.expectedDocTypes.map((d) => String(d || '').trim().toUpperCase()).filter((d) => VALID_PROCUREMENT_DOC_TYPES.includes(d))))
+      : [])
+    : (current.expectedDocTypes || []);
   const status = updates.status !== undefined
     ? assertEnumValue(updates.status, VALID_PROCUREMENT_STATUSES, 'Trạng thái nhập mua')
     : current.status;
 
   if (status === PROCUREMENT_STATUSES.RECEIVED) {
-    assertReceivedDocumentsComplete(items, originScope, documents);
     requireValidIsoTimestamp(receivedAt, 'Ngày nhập hàng thực tế');
   }
 
@@ -538,6 +564,9 @@ export function updateProcurementBatch(
     receivedAt,
     items,
     totalAmount,
+    taxType,
+    expectedDocTypes,
+    hasWarranty: updates.hasWarranty !== undefined ? Boolean(updates.hasWarranty) : Boolean(current.hasWarranty),
     status,
     note: updates.note !== undefined ? optionalString(updates.note, 'Ghi chú nhập mua') : current.note
   };

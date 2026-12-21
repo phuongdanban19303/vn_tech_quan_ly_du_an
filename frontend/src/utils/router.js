@@ -16,6 +16,7 @@ export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'fulfillment', 'locatio
 export const LEADER_ONLY_TABS = new Set(['portfolio', 'products', 'partners', 'users']);
 export const GLOBAL_TABS = new Set([
   'tasks',
+  'documents',
   'portfolio',
   'bidding',
   'daily_tasks',

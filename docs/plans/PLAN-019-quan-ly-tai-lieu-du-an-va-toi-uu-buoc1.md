@@ -1,7 +1,7 @@
 ---
 id: PLAN-019
 spec: SPEC-019
-status: pending # pending | in-progress | done
+status: done # pending | in-progress | done
 updated_at: 2026-12-21
 ---
 
@@ -9,7 +9,7 @@ updated_at: 2026-12-21
 
 ## 1. Phân rã Chức năng & Task (TDD)
 
-- [ ] **F1 & F2: Tối ưu Bước 1 (Thuế NCC, Checklist Hồ Sơ, Ghi chú) & Bỏ chặn file Bước 1–4**
+- [x] **F1 & F2: Tối ưu Bước 1 (Thuế NCC, Checklist Hồ Sơ, Ghi chú) & Bỏ chặn file Bước 1–4**
   - **File test:** `frontend/src/domain/fulfillment-procurement.test.js` (hoặc `tests/project-documents.test.js`)
   - **File code:**
     - `backend/src/main/resources/db/schema-postgresql.sql` & `ProcurementBatchEntity.java` (`tax_type`, `expected_doc_types_json`)
@@ -18,7 +18,7 @@ updated_at: 2026-12-21
     - `frontend/src/components/Fulfillment/Step1OrderFormModal.jsx` & `Step1ProcurementPanel.jsx` (3 nút tích Thuế NCC, checklist giấy tờ NCC có, ghi chú chung, upload file tùy chọn)
   - **Kiểm chứng:** `vitest run` + kiểm tra compile/build.
 
-- [ ] **F3: Domain & Backend `project_documents` (Hạn nộp, Lý do trễ hạn, Tự sinh từ Checklist Bước 1)**
+- [x] **F3: Domain & Backend `project_documents` (Hạn nộp, Lý do trễ hạn, Tự sinh từ Checklist Bước 1)**
   - **File test:** `frontend/src/domain/project-documents.test.js`
   - **File code:**
     - `frontend/src/domain/project-documents.js` (`DOC_UPLOAD_STATUSES`, `DOC_DEADLINE_STATUSES`, `evaluateDocumentStatus`, `summarizeProjectDocuments`, `buildDocumentsFromProcurementBatch`)
@@ -29,7 +29,7 @@ updated_at: 2026-12-21
     - Đồng bộ tự động sinh/cập nhật `project_documents` khi tạo/sửa lô ở `FulfillmentService.java`
   - **Kiểm chứng:** `vitest run --run src/domain/project-documents.test.js`
 
-- [ ] **F4: Sidebar Menu, Router & Trang "Quản lý Tài liệu Dự án" + Báo cáo Tổng quan + Nút "Đi đến vị trí"**
+- [x] **F4: Sidebar Menu, Router & Trang "Quản lý Tài liệu Dự án" + Báo cáo Tổng quan + Nút "Đi đến vị trí"**
   - **File test:** `frontend/src/pages/ProjectDocumentsPage.test.jsx`
   - **File code:**
     - `frontend/src/components/Layout/Sidebar.jsx`, `Topbar.jsx`, `frontend/src/utils/router.js` (thêm tab `documents` — "Quản lý Tài liệu Dự án")

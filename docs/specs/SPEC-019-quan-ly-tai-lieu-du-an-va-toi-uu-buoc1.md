@@ -1,7 +1,7 @@
 ---
 id: SPEC-019
 title: "Tối ưu Bước 1 (Thuế, Checklist Hồ Sơ NCC), Bỏ Chặn File Bước 1–4 & Quản Lý Tài Liệu Dự Án"
-status: approved
+status: done
 updated_at: 2026-12-21
 ---
 
