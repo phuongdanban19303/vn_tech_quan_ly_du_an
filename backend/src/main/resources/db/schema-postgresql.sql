@@ -12,7 +12,9 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash VARCHAR(128) NOT NULL DEFAULT '',
     system_role VARCHAR(32) NOT NULL DEFAULT 'STAFF'
         CHECK (system_role IN ('LEADER', 'STAFF')),
-    active BOOLEAN NOT NULL DEFAULT TRUE
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    telegram_username VARCHAR(64) NOT NULL DEFAULT '',
+    telegram_chat_id VARCHAR(64) NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_users_active_role ON users (active, system_role);
 CREATE UNIQUE INDEX IF NOT EXISTS uk_users_email_non_empty ON users (LOWER(email)) WHERE email <> '';

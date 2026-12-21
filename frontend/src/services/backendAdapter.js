@@ -138,6 +138,15 @@ export const backendAdapter = {
       body: { systemRole }
     });
   },
+  fetchTelegramStatus() {
+    return apiRequest('/api/telegram/status');
+  },
+  sendTelegramTestMessage(message) {
+    return apiRequest('/api/telegram/test-message', {
+      method: 'POST',
+      body: message ? { message } : {}
+    });
+  },
 
   // Partners
   createPartner(input) {

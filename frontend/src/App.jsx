@@ -1482,6 +1482,27 @@ export default function App() {
                 refresh();
                 notify(`Đã import ${res.added} nhân sự${res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : ''}.`);
               }}
+              isLeader={isLeader}
+              onFetchTelegramStatus={() => (
+                backendMode === 'live'
+                  ? backendAdapter.fetchTelegramStatus()
+                  : Promise.resolve({
+                      enabled: false,
+                      ready: false,
+                      tokenConfigured: false,
+                      groupConfigured: false,
+                      groupChatId: '',
+                      linkedUsersCount: state.users.filter((u) => u.telegramUsername).length,
+                      chatLinkedCount: 0,
+                      totalActiveUsers: state.users.length
+                    })
+              )}
+              onSendTelegramTest={(message) => {
+                if (backendMode !== 'live') {
+                  throw new Error('Cần kết nối Backend Live để gửi tin nhắn Telegram thật.');
+                }
+                return backendAdapter.sendTelegramTestMessage(message);
+              }}
             />
           )}
 

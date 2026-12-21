@@ -38,6 +38,12 @@ public class UserEntity {
     @Column(nullable = false)
     private Boolean active = true;
 
+    @Column(name = "telegram_username", nullable = false, length = 64)
+    private String telegramUsername = "";
+
+    @Column(name = "telegram_chat_id", nullable = false, length = 64)
+    private String telegramChatId = "";
+
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
     public String getFullName() { return fullName; }
@@ -54,4 +60,10 @@ public class UserEntity {
     public void setSystemRole(String systemRole) { this.systemRole = systemRole != null && !systemRole.isBlank() ? systemRole.toUpperCase() : "STAFF"; }
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }
+
+    public String getTelegramUsername() { return telegramUsername; }
+    public void setTelegramUsername(String telegramUsername) { this.telegramUsername = telegramUsername; }
+
+    public String getTelegramChatId() { return telegramChatId; }
+    public void setTelegramChatId(String telegramChatId) { this.telegramChatId = telegramChatId; }
 }
