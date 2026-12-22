@@ -21,6 +21,8 @@ import { getLeafLocations } from '../domain/partners-locations.js';
 import { readXlsxRowsFromArrayBuffer } from '../utils/xlsxReader.js';
 import { downloadXlsxTemplate } from '../utils/xlsxWriter.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const FULFILLMENT_BADGE = {
   pending_purchase: { label: 'Chờ nhập mua', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -128,6 +130,11 @@ export default function AllocationsPage({
       );
     });
   }, [enrichedRows, filterMode, query]);
+
+  const pagination = usePagination(filtered, {
+    defaultPageSize: 20,
+    resetKey: `${project?.id || ''}|${filterMode}|${query}`
+  });
 
   const totalQty = enrichedRows.reduce((s, r) => s + (r.totalQty || 0), 0);
   const installCount = enrichedRows.filter((r) => r.requiresInstallation).length;
@@ -355,7 +362,7 @@ export default function AllocationsPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((row) => {
+              {pagination.pageItems.map((row) => {
                 const st = FULFILLMENT_BADGE[row.fulfillmentStatus] || FULFILLMENT_BADGE.pending_purchase;
                 return (
                   <tr key={row.id} className="hover:bg-slate-50">
@@ -432,6 +439,13 @@ export default function AllocationsPage({
           </table>
         </div>
       </div>
+
+      <PaginationBar
+        {...pagination}
+        itemLabel="mặt hàng"
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
 
       {/* Modal Import Excel / CSV / Paste */}
       {showImportModal && (

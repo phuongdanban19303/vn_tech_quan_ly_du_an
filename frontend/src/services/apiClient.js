@@ -25,18 +25,27 @@ export function setUnauthorizedHandler(fn) {
 export function getJwtToken() {
   if (typeof window === 'undefined') return null;
   try {
-    return window.localStorage.getItem(JWT_STORAGE_KEY) || null;
+    return window.localStorage.getItem(JWT_STORAGE_KEY)
+      || window.sessionStorage?.getItem(JWT_STORAGE_KEY)
+      || null;
   } catch {
     return null;
   }
 }
 
-export function setJwtToken(token) {
+export function setJwtToken(token, remember = true) {
   if (typeof window === 'undefined') return;
   try {
-    if (token) {
+    if (!token) {
+      window.localStorage.removeItem(JWT_STORAGE_KEY);
+      window.sessionStorage?.removeItem(JWT_STORAGE_KEY);
+      return;
+    }
+    if (remember) {
       window.localStorage.setItem(JWT_STORAGE_KEY, token);
+      window.sessionStorage?.removeItem(JWT_STORAGE_KEY);
     } else {
+      window.sessionStorage?.setItem(JWT_STORAGE_KEY, token);
       window.localStorage.removeItem(JWT_STORAGE_KEY);
     }
   } catch {

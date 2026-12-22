@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck,
   Lock,
@@ -12,10 +12,20 @@ import {
   Layers,
   FileLock2,
   ArrowRight,
-  Database,
-  WifiOff
+  Database
 } from 'lucide-react';
 import { SYSTEM_ROLES, SYSTEM_ROLE_LABELS } from '../domain/auth-rbac.js';
+
+export const REMEMBERED_LOGIN_ID_KEY = 'yb04_remembered_login_id_v1';
+
+function readRememberedLoginId() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(REMEMBERED_LOGIN_ID_KEY) || '';
+  } catch {
+    return '';
+  }
+}
 
 function getInitials(fullName = '') {
   const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
@@ -26,27 +36,29 @@ function getInitials(fullName = '') {
 
 export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMode = 'live' }) {
   const activeUsers = (users || []).filter((u) => u && u.active !== false);
-  const [identifier, setIdentifier] = useState(() => activeUsers[0]?.email || 'admin@yb04.vn');
-  const [password, setPassword] = useState('123456');
+  const [identifier, setIdentifier] = useState(() => readRememberedLoginId());
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(() => Boolean(readRememberedLoginId()));
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (activeUsers.length > 0) {
-      const firstEmail = activeUsers[0].email || activeUsers[0].username || 'admin@yb04.vn';
-      setIdentifier((prev) => (
-        !prev || prev === 'admin@yb04.vn' || prev === 'minh.nv@vntech.vn' ? firstEmail : prev
-      ));
-    }
-  }, [activeUsers.length]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSubmitting(true);
     try {
-      await onLogin(identifier, password);
+      const normalizedId = identifier.trim();
+      await onLogin(normalizedId, password, rememberMe);
+      try {
+        if (rememberMe && normalizedId) {
+          window.localStorage.setItem(REMEMBERED_LOGIN_ID_KEY, normalizedId);
+        } else {
+          window.localStorage.removeItem(REMEMBERED_LOGIN_ID_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
     } catch (err) {
       setError(err?.message || 'Đăng nhập thất bại.');
     } finally {
@@ -161,7 +173,9 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
               <div>
                 <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Đăng nhập hệ thống</h1>
                 <p className="text-xs text-slate-500 mt-1">
-                  Nhập thông tin tài khoản hoặc chọn nhanh tài khoản mẫu bên dưới để trải nghiệm.
+                  {activeUsers.length > 0
+                    ? 'Nhập thông tin tài khoản hoặc chọn nhanh tài khoản mẫu bên dưới.'
+                    : 'Nhập thông tin tài khoản để truy cập hệ thống.'}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
@@ -214,6 +228,18 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
                 </div>
               </div>
 
+              <div className="flex items-center justify-between pt-0.5">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500/30 cursor-pointer"
+                  />
+                  <span>Ghi nhớ đăng nhập</span>
+                </label>
+              </div>
+
               {error && (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium">
                   {error}
@@ -229,14 +255,10 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
                 {submitting ? 'Đang xác thực...' : 'Đăng nhập'}
               </button>
             </form>
-
-            <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-              <span>Mật khẩu mặc định tài khoản mẫu:</span>
-              <code className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-semibold">123456</code>
-            </div>
           </div>
 
-          {/* Quick Demo Accounts Grid (No Scrollbar Needed) */}
+          {/* Quick Demo Accounts Grid (Only rendered when demo users are provided) */}
+          {activeUsers.length > 0 && (
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <div>
@@ -300,6 +322,7 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
               })}
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>

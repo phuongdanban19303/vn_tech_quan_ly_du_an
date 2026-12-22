@@ -39,6 +39,7 @@ last_updated: 2026-12-18
 | SPEC-021 | Thông Báo Realtime (SSE), Icon Chuông Topbar, Email & Phân Luồng Telegram Chống Nhiễu | [SPEC-021](specs/SPEC-021-thong-bao-realtime-sse-email-va-telegram.md) | [PLAN-021](plans/PLAN-021-thong-bao-realtime-sse-email-va-telegram.md) | done | 2026-12-21 |
 | SPEC-022 | Chuẩn Hóa Bước 1 (Mua Hàng) & Bước 2 (Giao Nhận Thực Tế, 3 TH & Kho Tạm Theo SL Từng SP) | [SPEC-022](specs/SPEC-022-chuan-hoa-luong-buoc1-mua-hang-va-buoc2-giao-nhan-theo-so-luong.md) | [PLAN-022](plans/PLAN-022-chuan-hoa-luong-buoc1-mua-hang-va-buoc2-giao-nhan-theo-so-luong.md) | done | 2026-12-21 |
 | SPEC-023 | Chia Nhỏ Thi Công Lắp Đặt (Bước 4) Theo Từng Dòng Sản Phẩm & Nhiều Đội Thợ | [SPEC-023](specs/SPEC-023-chia-nho-thi-cong-theo-san-pham-va-nhieu-doi-tho.md) | [PLAN-023](plans/PLAN-023-chia-nho-thi-cong-theo-san-pham-va-nhieu-doi-tho.md) | done | 2026-12-21 |
+| SPEC-024 | Phân Trang Dùng Chung (Pagination) Cho Toàn Hệ Thống | [SPEC-024](specs/SPEC-024-phan-trang-dung-chung-toan-he-thong.md) | [PLAN-024](plans/PLAN-024-phan-trang-dung-chung-toan-he-thong.md) | done | 2026-12-22 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

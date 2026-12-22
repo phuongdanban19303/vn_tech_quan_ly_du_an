@@ -12,6 +12,12 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     render(<App />);
     expect(screen.getByText(/Đăng nhập hệ thống/i)).toBeInTheDocument();
 
+    fireEvent.change(screen.getByLabelText(/Email hoặc Tên đăng nhập/i), {
+      target: { value: 'minh.nv@vntech.vn' }
+    });
+    fireEvent.change(screen.getByLabelText(/^Mật khẩu$/i), {
+      target: { value: '123456' }
+    });
     fireEvent.click(screen.getByRole('button', { name: /^Đăng nhập$/i }));
 
     expect(screen.getAllByText(/Báo cáo tổng Các dự án/i).length).toBeGreaterThanOrEqual(1);

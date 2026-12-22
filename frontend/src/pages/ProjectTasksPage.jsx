@@ -36,6 +36,8 @@ import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
 import TaskKanbanBoard from '../components/Tasks/TaskKanbanBoard.jsx';
 import TaskTemplateModal from '../components/Tasks/TaskTemplateModal.jsx';
 import TaskDetailModal from '../components/Tasks/TaskDetailModal.jsx';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const STEP_ORDER = [
   PROJECT_TASK_STEPS.DT_B1,
@@ -224,9 +226,25 @@ export default function ProjectTasksPage({
     });
   }, [scopedTasks, scopeFilter, phaseFilter, stepFilter, searchQuery, currentUser, userMap, bidMap, projectMap]);
 
+  const orderedFilteredTasks = useMemo(() => {
+    return [...filteredTasks].sort((a, b) => {
+      const idxA = STEP_ORDER.indexOf(a.stepCode);
+      const idxB = STEP_ORDER.indexOf(b.stepCode);
+      const safeA = idxA === -1 ? STEP_ORDER.length : idxA;
+      const safeB = idxB === -1 ? STEP_ORDER.length : idxB;
+      if (safeA !== safeB) return safeA - safeB;
+      return (a.sortOrder || 0) - (b.sortOrder || 0);
+    });
+  }, [filteredTasks]);
+
+  const pagination = usePagination(orderedFilteredTasks, {
+    defaultPageSize: 20,
+    resetKey: `${scopeFilter}|${phaseFilter}|${stepFilter}|${searchQuery}|${viewMode}`
+  });
+
   const groupedByStep = useMemo(() => {
     const map = new Map(STEP_ORDER.map((s) => [s, []]));
-    for (const task of filteredTasks) {
+    for (const task of pagination.pageItems) {
       const key = map.has(task.stepCode) ? task.stepCode : PROJECT_TASK_STEPS.CHUNG;
       map.get(key).push(task);
     }
@@ -237,7 +255,7 @@ export default function ProjectTasksPage({
         items: map.get(stepCode).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       }))
       .filter((g) => g.items.length > 0);
-  }, [filteredTasks]);
+  }, [pagination.pageItems]);
 
   const runSafe = async (fn) => {
     setErrorMsg('');
@@ -912,6 +930,12 @@ export default function ProjectTasksPage({
               </div>
             );
           })}
+          <PaginationBar
+            {...pagination}
+            itemLabel="đầu việc"
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
       )}
 
