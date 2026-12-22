@@ -162,6 +162,24 @@
           "refId": "A"
         }
       ]
+    },
+    {
+      "id": 9,
+      "type": "logs",
+      "title": "Audit Log — Thao tác Người dùng (Prod)",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 23 },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "expr": "{container=\"yb04-backend-prod\"} |= \"AUDIT\"",
+          "refId": "A"
+        }
+      ]
     }
   ]
 }
