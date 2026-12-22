@@ -104,6 +104,8 @@ export default function App() {
   const leaderMode = checkIsLeader(currentUser);
   const [backendMode, setBackendMode] = useState(isTestEnv ? 'offline' : 'checking');
   const [notifications, setNotifications] = useState([]);
+  const [popupNotif, setPopupNotif] = useState(null);
+  const popupTimerRef = useRef(null);
   const accessibleProjects = currentUser
     ? (backendMode === 'live' ? (state.projects || []) : getAccessibleProjects(currentUser, state))
     : [];
@@ -572,6 +574,11 @@ export default function App() {
           const filtered = prev.filter((item) => item.id !== parsed.id);
           return [parsed, ...filtered].slice(0, 50);
         });
+        setPopupNotif(parsed);
+        if (popupTimerRef.current) clearTimeout(popupTimerRef.current);
+        popupTimerRef.current = setTimeout(() => {
+          setPopupNotif(null);
+        }, 7000);
       } catch {
         // Ignore malformed SSE payload
       }
@@ -581,6 +588,7 @@ export default function App() {
       active = false;
       es.removeEventListener('notification', onNotif);
       es.close();
+      if (popupTimerRef.current) clearTimeout(popupTimerRef.current);
     };
   }, [isTestEnv, backendMode, currentUserId]);
 
@@ -987,14 +995,16 @@ export default function App() {
             if (item.projectId) {
               setActiveProjectId(item.projectId);
             }
-            if (item.targetType === 'daily_task') {
+            if (item.targetType === 'daily_task' || item.targetType === 'DAILY') {
               setActiveTab(leaderMode ? 'daily_tasks' : 'my_daily_tasks');
-            } else if (item.targetType === 'project_task') {
+            } else if (item.targetType === 'project_task' || item.targetType === 'PROJECT_TASK') {
               setActiveTab('tasks');
-            } else if (item.targetType === 'acceptance_doc') {
+            } else if (item.targetType === 'acceptance_doc' || item.targetType === 'DOCUMENT') {
               setActiveTab('fulfillment');
             }
           }}
+          popupNotif={popupNotif}
+          onDismissPopup={() => setPopupNotif(null)}
         />
 
         <main className="flex-1 p-4 sm:p-6">

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, CheckCheck, Menu, Search, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
+import { Bell, CheckCheck, Menu, Search, LogOut, ShieldCheck, UserCheck, X } from 'lucide-react';
 import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 import { formatNotificationMeta } from '../../domain/notifications.js';
 
@@ -34,7 +34,9 @@ export default function Topbar({
   unreadCount = 0,
   onMarkNotificationRead = null,
   onMarkAllNotificationsRead = null,
-  onSelectNotification = null
+  onSelectNotification = null,
+  popupNotif = null,
+  onDismissPopup = null
 }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const notifRef = useRef(null);
@@ -89,7 +91,10 @@ export default function Topbar({
             <button
               type="button"
               aria-label="Thông báo"
-              onClick={() => setNotifOpen((prev) => !prev)}
+              onClick={() => {
+                setNotifOpen((prev) => !prev);
+                if (onDismissPopup) onDismissPopup();
+              }}
               className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
             >
               <Bell className="w-4 h-4" />
@@ -99,6 +104,56 @@ export default function Topbar({
                 </span>
               )}
             </button>
+
+            {!notifOpen && popupNotif && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-blue-200 bg-white shadow-2xl p-3.5 z-50 flex items-start gap-2.5"
+              >
+                <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+                  <Bell className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-blue-700">
+                      {formatNotificationMeta(popupNotif.eventType).label}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Đóng thông báo"
+                      onClick={() => onDismissPopup && onDismissPopup()}
+                      className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="text-xs font-bold text-slate-900">{popupNotif.title}</div>
+                  {popupNotif.message && (
+                    <div className="text-[11px] text-slate-600 line-clamp-2">{popupNotif.message}</div>
+                  )}
+                  <div className="pt-0.5 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onMarkNotificationRead && !popupNotif.read) {
+                          onMarkNotificationRead(popupNotif.id);
+                        }
+                        if (onSelectNotification) {
+                          onSelectNotification(popupNotif);
+                        }
+                        if (onDismissPopup) {
+                          onDismissPopup();
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Xem chi tiết
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {notifOpen && (
               <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-slate-200 bg-white shadow-xl z-50 overflow-hidden">

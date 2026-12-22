@@ -36,7 +36,6 @@ public class NotificationsService {
     private final UserRepository userRepository;
     private final DailyTaskRepository dailyTaskRepository;
     private final ProjectTaskRepository projectTaskRepository;
-    private final EmailNotificationService emailService;
     private final TelegramBotService telegramBotService;
     private final AuthService authService;
 
@@ -47,7 +46,6 @@ public class NotificationsService {
             UserRepository userRepository,
             DailyTaskRepository dailyTaskRepository,
             ProjectTaskRepository projectTaskRepository,
-            EmailNotificationService emailService,
             TelegramBotService telegramBotService,
             AuthService authService
     ) {
@@ -55,7 +53,6 @@ public class NotificationsService {
         this.userRepository = userRepository;
         this.dailyTaskRepository = dailyTaskRepository;
         this.projectTaskRepository = projectTaskRepository;
-        this.emailService = emailService;
         this.telegramBotService = telegramBotService;
         this.authService = authService;
     }
@@ -119,7 +116,7 @@ public class NotificationsService {
 
     public void notifyStaffTaskAssigned(UserEntity assignee, String title, String message, String targetType, String targetId, String projectId) {
         if (assignee == null) return;
-        createAndPush(assignee, "TASK_ASSIGNED", title, message, targetType, targetId, projectId, null, true, false);
+        createAndPush(assignee, "TASK_ASSIGNED", title, message, targetType, targetId, projectId, null, true);
     }
 
     public void notifyStaffDocReviewed(UserEntity owner, boolean approved, String docName, String reason, String projectId, String targetId) {
@@ -127,7 +124,7 @@ public class NotificationsService {
         String eventType = approved ? "DOC_APPROVED" : "DOC_REJECTED";
         String title = approved ? "Tài liệu đã được Leader duyệt" : "Tài liệu bị từ chối";
         String msg = docName + (!approved && reason != null && !reason.isBlank() ? " — Lý do: " + reason : "");
-        createAndPush(owner, eventType, title, msg, "DOCUMENT", targetId, projectId, null, true, false);
+        createAndPush(owner, eventType, title, msg, "DOCUMENT", targetId, projectId, null, true);
     }
 
     public void notifyLeadersTaskStatus(String eventType, String title, String message, String targetType, String targetId, String projectId) {
@@ -135,7 +132,7 @@ public class NotificationsService {
                 .filter(u -> Boolean.TRUE.equals(u.getActive()) && "LEADER".equalsIgnoreCase(u.getSystemRole()))
                 .toList();
         for (UserEntity leader : leaders) {
-            createAndPush(leader, eventType, title, message, targetType, targetId, projectId, null, false, false);
+            createAndPush(leader, eventType, title, message, targetType, targetId, projectId, null, false);
         }
         telegramBotService.sendGroupMessage("📢 " + title + "\n" + message);
     }
@@ -195,12 +192,12 @@ public class NotificationsService {
         long daysDiff = ChronoUnit.DAYS.between(today, dueDate);
 
         if (daysDiff < 0) {
-            String dedupeBase = targetType + ":" + targetId + ":OVERDUE:" + today;
-            String msg = "\"" + title + "\" đã quá hạn " + Math.abs(daysDiff) + " ngày (Hạn: " + datePart + ")"
+            String dedupeBase = targetType + ":" + targetId + ":OVERDUE:" + datePart;
+            String msg = "\"" + title + "\" đã quá hạn (Hạn: " + datePart + ")"
                     + (assignee != null ? " — Phụ trách: " + assignee.getFullName() : "");
             boolean sentGroup = false;
             for (UserEntity leader : leaders) {
-                if (createAndPush(leader, "OVERDUE", "Công việc đã quá hạn", msg, targetType, targetId, projectId, dedupeBase + ":" + leader.getId(), false, false)) {
+                if (createAndPush(leader, "OVERDUE", "Công việc đã quá hạn", msg, targetType, targetId, projectId, dedupeBase + ":" + leader.getId(), false)) {
                     sentGroup = true;
                 }
             }
@@ -212,26 +209,22 @@ public class NotificationsService {
 
         if (daysDiff == 1 && assignee != null) {
             createAndPush(assignee, "DUE_1D", "Sắp đến hạn (còn 1 ngày)", "\"" + title + "\" sẽ đến hạn vào ngày mai (" + datePart + ").",
-                    targetType, targetId, projectId, targetType + ":" + targetId + ":DUE_1D:" + datePart + ":" + assignee.getId(), true, false);
+                    targetType, targetId, projectId, targetType + ":" + targetId + ":DUE_1D:" + datePart + ":" + assignee.getId(), true);
         }
 
         if (daysDiff == 0) {
-            if (assignee != null) {
-                createAndPush(assignee, "DUE_TODAY", "Công việc đến hạn hôm nay", "\"" + title + "\" đến hạn trong hôm nay (" + datePart + ").",
-                        targetType, targetId, projectId, targetType + ":" + targetId + ":DUE_TODAY:" + datePart + ":" + assignee.getId(), true, false);
-            }
             LocalDateTime eod = dueDate.atTime(17, 30);
             long minsLeft = ChronoUnit.MINUTES.between(nowVn, eod);
             if (minsLeft > 0 && minsLeft <= 60) {
                 if (assignee != null) {
-                    createAndPush(assignee, "DUE_1H", "Sắp đến hạn (còn dưới 1 giờ)", "\"" + title + "\" còn khoảng " + minsLeft + " phút nữa là hết hạn hôm nay.",
-                            targetType, targetId, projectId, targetType + ":" + targetId + ":DUE_1H:" + datePart + ":" + assignee.getId(), true, false);
+                    createAndPush(assignee, "DUE_1H", "Sắp đến hạn (còn 1 giờ)", "\"" + title + "\" còn khoảng " + minsLeft + " phút nữa là hết hạn hôm nay.",
+                            targetType, targetId, projectId, targetType + ":" + targetId + ":DUE_1H:" + datePart + ":" + assignee.getId(), true);
                 }
                 boolean sentGroup = false;
                 String leaderMsg = "\"" + title + "\" sắp quá hạn trong chưa đầy 1 giờ" + (assignee != null ? " — Phụ trách: " + assignee.getFullName() : "");
                 for (UserEntity leader : leaders) {
                     if (createAndPush(leader, "DUE_1H", "Công việc sắp quá hạn (1 giờ)", leaderMsg, targetType, targetId, projectId,
-                            targetType + ":" + targetId + ":LEADER_1H:" + datePart + ":" + leader.getId(), false, false)) {
+                            targetType + ":" + targetId + ":LEADER_1H:" + datePart + ":" + leader.getId(), false)) {
                         sentGroup = true;
                     }
                 }
@@ -251,8 +244,7 @@ public class NotificationsService {
             String targetId,
             String projectId,
             String dedupeKey,
-            boolean sendPersonalTelegram,
-            boolean skipEmail
+            boolean sendPersonalTelegram
     ) {
         if (recipient == null) return false;
         if (dedupeKey != null && notificationRepository.existsByDedupeKey(dedupeKey)) {
@@ -274,9 +266,6 @@ public class NotificationsService {
         NotificationEntity saved = notificationRepository.save(entity);
 
         pushSse(recipient.getId(), saved);
-        if (!skipEmail) {
-            emailService.sendAsync(recipient.getEmail(), title, message);
-        }
         if (sendPersonalTelegram) {
             telegramBotService.sendPrivateMessageToUser(recipient, "🔔 " + title + "\n" + message);
         }

@@ -48,4 +48,30 @@ describe('Topbar', () => {
     fireEvent.click(screen.getByText('Bạn được giao việc mới'));
     expect(onMarkNotificationRead).toHaveBeenCalledWith('n1');
   });
+
+  it('renders realtime popup anchored below the Bell icon and supports dismiss', () => {
+    const onDismissPopup = vi.fn();
+    render(
+      <Topbar
+        activeProject={{ code: 'DA01', name: 'VN Tech' }}
+        activeTab="dashboard"
+        searchQuery=""
+        onSearchChange={() => {}}
+        onOpenMobileMenu={() => {}}
+        currentUser={{ id: 'u1', fullName: 'Nguyễn Văn A' }}
+        backendMode="live"
+        popupNotif={{
+          id: 'n2',
+          eventType: 'DUE_1H',
+          title: 'Sắp đến hạn (còn 1 giờ)',
+          message: 'Nộp báo cáo ngày'
+        }}
+        onDismissPopup={onDismissPopup}
+      />
+    );
+
+    expect(screen.getByText('Sắp đến hạn (còn 1 giờ)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }));
+    expect(onDismissPopup).toHaveBeenCalledTimes(1);
+  });
 });
