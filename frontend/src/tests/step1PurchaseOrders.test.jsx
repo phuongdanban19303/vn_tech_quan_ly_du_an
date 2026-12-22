@@ -57,8 +57,8 @@ describe('SPEC-013 F5: Step1ProcurementPanel Purchase Orders, Pricing, 2 Views &
 
     fireEvent.click(screen.getByRole('button', { name: /Tạo đơn nhập mua/i }));
 
-    // Select TH1: Chở thẳng Điểm lắp đặt
-    fireEvent.click(screen.getByRole('button', { name: /TH1: Chở thẳng Điểm lắp đặt/i }));
+    // Địa điểm lắp đặt mặc định là điểm lá đầu tiên (loc-a: Điểm trường A) theo SPEC-022
+    expect(screen.getByText(/Địa điểm lắp đặt của đơn hàng/i)).toBeInTheDocument();
 
     // Pick TV-65 and set qty=80, unitPrice=14000000
     fireEvent.click(screen.getByLabelText('Chọn TV-65'));
@@ -137,8 +137,8 @@ describe('SPEC-013 F5: Step1ProcurementPanel Purchase Orders, Pricing, 2 Views &
     );
 
     expect(screen.getAllByText(/1\.120\.000\.000 đ/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/TH1 · Giao thẳng điểm: Điểm trường A/i)).toBeInTheDocument();
-    expect(screen.getByText(/TH2 · Về Kho Công ty/i)).toBeInTheDocument();
+    expect(screen.getByText(/Địa điểm lắp đặt: Điểm trường A/i)).toBeInTheDocument();
+    expect(screen.getByText(/Địa điểm lắp đặt: Kho chính Công ty/i)).toBeInTheDocument();
 
     // Switch to View 2: Tổng hợp theo Mặt hàng -> shows Định mức 100, Đã mua 90, Thiếu 10, Minh 80 + Ông A 10
     fireEvent.click(screen.getByRole('button', { name: /Tổng hợp theo Mặt hàng/i }));

@@ -23,7 +23,7 @@ function wrap(ui) {
 }
 
 describe('API Efficiency & Assignment Persistence Parity', () => {
-  it('Step2DeliveryPanel "Phân phát lô này" sends 1 bulk request instead of N individual requests and allows inline reassignment', async () => {
+  it('Step2DeliveryPanel supports inline reassignment and hides legacy hub distribution flow per SPEC-022', () => {
     const onCreateDelivery = vi.fn();
     const onBulkImportDeliveries = vi.fn().mockResolvedValue([]);
     const onUpdateDelivery = vi.fn().mockResolvedValue({});
@@ -95,18 +95,8 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(onUpdateDelivery).toHaveBeenCalledTimes(1);
     expect(onUpdateDelivery).toHaveBeenCalledWith('del-1', { assigneeId: 'u2' });
 
-    // Hub distribution calls onBulkImportDeliveries ONCE with 2 rows and non-colliding codes
-    fireEvent.click(screen.getByRole('button', { name: /Phân phát lô này/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Xác nhận phân phát \(2 điểm\)/i }));
-
-    await waitFor(() => {
-      expect(onBulkImportDeliveries).toHaveBeenCalledTimes(1);
-    });
-    expect(onCreateDelivery).not.toHaveBeenCalled();
-    const sentRows = onBulkImportDeliveries.mock.calls[0][0];
-    expect(sentRows).toHaveLength(2);
-    expect(sentRows[0].code).toBe('GN-P1-02');
-    expect(sentRows[1].code).toBe('GN-P1-03');
+    // Legacy "Phân phát lô này" flow removed per SPEC-022
+    expect(screen.queryByRole('button', { name: /Phân phát lô này/i })).not.toBeInTheDocument();
   });
 
   it('Step5AcceptancePanel commits stakeholderNotes only on blur (not per keystroke)', () => {
@@ -213,7 +203,7 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(store.getState().bidPackages[0].step3.documents[0].ownerId).toBe('u2');
   });
 
-  it('Step2DeliveryPanel shows "Đã phân phát đủ" when 100% distributed and subtracts already-sent qty for partial batches', async () => {
+  it('Step2DeliveryPanel shows deliveries directly without legacy hub distribution badges per SPEC-022', () => {
     const project = { id: 'proj-1', code: 'P1', name: 'Dự án 1' };
     const locations = [
       { id: 'loc-1', projectId: 'proj-1', code: 'L1', name: 'Điểm 1', active: true },
@@ -296,9 +286,9 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       )
     );
 
-    expect(screen.getByText('Đã phân phát đủ')).toBeTruthy();
-    expect(screen.getByText(/Còn 4 ĐV chờ phân phát/i)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Phân phát phần còn lại/i })).toBeTruthy();
+    expect(screen.getByText(/GN-01/i)).toBeInTheDocument();
+    expect(screen.getByText(/GN-02/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Phân phát phần còn lại/i })).not.toBeInTheDocument();
   });
 
   it('Step2DeliveryPanel allows uploading Biên bản bàn giao both during creation and on delivery cards', async () => {

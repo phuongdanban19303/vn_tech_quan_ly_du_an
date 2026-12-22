@@ -68,7 +68,7 @@ describe('SPEC-018 F2: DailyTasksPage — Giao & Nhận việc Hàng ngày (4 ta
 
     // Đủ 4 tab chính
     expect(screen.getByRole('tab', { name: /Tất cả công việc/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Bảng Kanban/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Bảng công việc/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Tồn đọng/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Hoàn thành/i })).toBeInTheDocument();
 
@@ -92,9 +92,9 @@ describe('SPEC-018 F2: DailyTasksPage — Giao & Nhận việc Hàng ngày (4 ta
     expect(screen.getByText('Tổng hợp báo cáo tuần')).toBeInTheDocument();
     expect(screen.queryByText('Kiểm tra công nợ NCC')).not.toBeInTheDocument();
 
-    // Tab Bảng Kanban 4 cột + kéo thả dt-1 sang cột Đang làm
+    // Tab Bảng công việc 4 cột + kéo thả dt-1 sang cột Đang làm
     fireEvent.click(screen.getByRole('tab', { name: /Tất cả công việc/i }));
-    fireEvent.click(screen.getByRole('tab', { name: /Bảng Kanban/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Bảng công việc/i }));
     expect(screen.getByTestId('daily-kanban-col-backlog')).toBeInTheDocument();
     expect(screen.getByTestId('daily-kanban-col-in_progress')).toBeInTheDocument();
     expect(screen.getByTestId('daily-kanban-col-completed')).toBeInTheDocument();

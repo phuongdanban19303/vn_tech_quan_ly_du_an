@@ -38,14 +38,17 @@ describe('T9: FulfillmentPage — Quy trình 5 Bước Cấp hàng & Thi công',
     expect(screen.getByText(/Gửi kho tạm: 50%/i)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Xem chi tiết SP/i }).length).toBeGreaterThan(0);
 
-    // Bước 3: Phân loại LĐ theo Lô hàng (Nhánh Không LĐ & Có LĐ)
+    // Bước 3: Phân loại LĐ theo Đơn hàng (Không LĐ & Có LĐ)
     fireEvent.click(screen.getByRole('button', { name: /B3\. Phân loại LĐ/i }));
-    expect(screen.getByText(/Nhánh 1: Không lắp đặt/i)).toBeInTheDocument();
-    expect(screen.getByText(/Nhánh 2: Có lắp đặt/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bước 3: Danh sách sản phẩm Cần lắp đặt \/ Không cần lắp đặt theo Đơn hàng/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Lọc & Phân loại nâng cao/i }));
+    expect(screen.getByText(/Đơn hàng Không lắp đặt \(Không LĐ\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Đơn hàng Có lắp đặt \(Có LĐ\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Lô Chăn màn & Thảm nỉ bán trú/i)).toBeInTheDocument();
 
-    // Bước 4: Thi công theo Lô Có LĐ (workTitle, NCTM, 3 trạng thái, chi phí thi công)
+    // Bước 4: Thi công theo Sản phẩm & Nhiều đội thợ (workTitle, NCTM, 3 trạng thái, chi phí thi công)
     fireEvent.click(screen.getByRole('button', { name: /B4\. Thi công/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Theo Phiếu \/ Đội thợ/i }));
     expect(screen.getByText(/TC-YB04-01/i)).toBeInTheDocument();
     expect(screen.getByText(/Lắp đặt Smart TV 65 inch tại MN Yên Bài/i)).toBeInTheDocument();
     expect(screen.getByText(/Có NCTM \(2 thợ\)/i)).toBeInTheDocument();
