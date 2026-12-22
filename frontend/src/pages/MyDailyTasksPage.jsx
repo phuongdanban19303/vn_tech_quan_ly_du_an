@@ -191,11 +191,13 @@ export default function MyDailyTasksPage({
               const isUrgent = task.priority === DAILY_TASK_PRIORITIES.URGENT;
               const stCls = STATUS_BADGE[task.status] || STATUS_BADGE.backlog;
               const deadlineBadge = getDailyTaskDeadlineBadge(task.dueDate, task.status, todayIso);
-              const leftBorderCls = isUrgent
-                ? 'border-l-rose-500'
-                : (task.status === DAILY_TASK_STATUSES.COMPLETED
-                  ? 'border-l-emerald-500'
-                  : (task.status === DAILY_TASK_STATUSES.IN_PROGRESS ? 'border-l-amber-500' : 'border-l-slate-300'));
+              const leftBorderCls = task.status === DAILY_TASK_STATUSES.COMPLETED
+                ? 'border-l-emerald-500'
+                : (task.status === DAILY_TASK_STATUSES.CANCELLED
+                  ? 'border-l-slate-300'
+                  : (isUrgent
+                    ? 'border-l-rose-500'
+                    : (task.status === DAILY_TASK_STATUSES.IN_PROGRESS ? 'border-l-amber-500' : 'border-l-slate-300')));
 
               return (
                 <div
