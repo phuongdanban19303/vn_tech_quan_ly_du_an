@@ -15,6 +15,7 @@ import {
   DAILY_TASK_PRIORITY_LABELS,
   DAILY_TASK_STATUSES,
   DAILY_TASK_STATUS_LABELS,
+  getDailyTaskDeadlineBadge,
   getTodayIsoVn
 } from '../domain/daily-tasks.js';
 
@@ -178,36 +179,55 @@ export default function MyDailyTasksPage({
             <p className="text-xs font-medium text-slate-600">Bạn không có việc hàng ngày nào đang được giao.</p>
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+          <div className="space-y-2.5">
             {myTasks.map((task) => {
               const isUrgent = task.priority === DAILY_TASK_PRIORITIES.URGENT;
               const stCls = STATUS_BADGE[task.status] || STATUS_BADGE.backlog;
+              const deadlineBadge = getDailyTaskDeadlineBadge(task.dueDate, task.status, todayIso);
+              const leftBorderCls = isUrgent
+                ? 'border-l-rose-500'
+                : (task.status === DAILY_TASK_STATUSES.COMPLETED
+                  ? 'border-l-emerald-500'
+                  : (task.status === DAILY_TASK_STATUSES.IN_PROGRESS ? 'border-l-amber-500' : 'border-l-slate-300'));
+
               return (
-                <div key={task.id} className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70">
-                  <div className="space-y-1 min-w-0 flex-1">
+                <div
+                  key={task.id}
+                  className={`bg-white border border-slate-200 border-l-4 ${leftBorderCls} rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3 hover:shadow-sm transition`}
+                >
+                  <div className="space-y-1.5 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => openTaskModal(task)}
-                        className="text-xs font-bold text-slate-900 hover:text-blue-700 text-left cursor-pointer hover:underline"
+                        className="text-sm font-bold text-slate-900 hover:text-blue-700 text-left cursor-pointer hover:underline"
                       >
                         {task.title}
                       </button>
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
                           isUrgent ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-sky-50 text-sky-700 border-sky-200'
                         }`}
                       >
                         {isUrgent && <AlertCircle className="w-3 h-3" />}
                         {DAILY_TASK_PRIORITY_LABELS[task.priority] || 'Trung bình'}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${stCls}`}>
+                      <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${stCls}`}>
                         {DAILY_TASK_STATUS_LABELS[task.status] || task.status}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-500 flex flex-wrap gap-3">
+                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2.5 pt-0.5">
                       <span>Ngày tạo: {task.createdDate}</span>
-                      {task.dueDate && <span>Ngày kết thúc: {task.dueDate}</span>}
+                      {task.dueDate && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-slate-800 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
+                          Hạn kết thúc: {task.dueDate}
+                        </span>
+                      )}
+                      {deadlineBadge && (
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] ${deadlineBadge.cls}`}>
+                          {deadlineBadge.label}
+                        </span>
+                      )}
                     </div>
                   </div>
 

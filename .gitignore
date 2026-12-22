@@ -8,8 +8,10 @@ backend/target/
 # Environment & Secrets
 .env
 .env.prod
+.env.dev
 .env.local
 .env.*.local
+uploads/
 
 # Logs & OS Temp
 logs/

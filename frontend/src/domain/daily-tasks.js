@@ -435,3 +435,40 @@ export function buildDailyTasksOverview(tasks = [], users = [], options = {}) {
     }
   };
 }
+
+export function getDailyTaskDeadlineBadge(dueDate, status, todayIso = getTodayIsoVn()) {
+  if (!dueDate) return null;
+  if (status === DAILY_TASK_STATUSES.COMPLETED) {
+    return { label: 'Đã hoàn thành', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+  if (status === DAILY_TASK_STATUSES.CANCELLED) {
+    return { label: 'Đã hủy', cls: 'bg-slate-100 text-slate-500 border-slate-200' };
+  }
+  const dueMs = Date.parse(`${String(dueDate).slice(0, 10)}T00:00:00Z`);
+  const todayMs = Date.parse(`${String(todayIso).slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(dueMs) || !Number.isFinite(todayMs)) return null;
+
+  const diffDays = Math.round((dueMs - todayMs) / 86400000);
+  if (diffDays < 0) {
+    return {
+      label: `Quá hạn ${Math.abs(diffDays)} ngày`,
+      cls: 'bg-rose-50 text-rose-700 border-rose-300 font-bold'
+    };
+  }
+  if (diffDays === 0) {
+    return {
+      label: 'Hạn hôm nay',
+      cls: 'bg-amber-100 text-amber-900 border-amber-300 font-bold'
+    };
+  }
+  if (diffDays <= 2) {
+    return {
+      label: `Còn ${diffDays} ngày`,
+      cls: 'bg-amber-50 text-amber-800 border-amber-200 font-semibold'
+    };
+  }
+  return {
+    label: `Còn ${diffDays} ngày`,
+    cls: 'bg-blue-50 text-blue-700 border-blue-200 font-semibold'
+  };
+}
