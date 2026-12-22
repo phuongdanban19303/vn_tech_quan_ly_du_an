@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   LayoutDashboard,
   ListTodo,
@@ -14,8 +14,10 @@ import {
   ClipboardCheck,
   UserCheck,
   PieChart,
-  FileText
+  FileText,
+  ArrowLeftRight
 } from 'lucide-react';
+import ProjectPickerModal from './ProjectPickerModal.jsx';
 
 const COMPANY_NAV = [
   { id: 'bidding', label: 'Đấu thầu & Nhận dự án', icon: Gavel },
@@ -54,7 +56,9 @@ export default function Sidebar({
   onCloseMobile,
   isLeader = true
 }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
   const companyItems = isLeader ? COMPANY_NAV : COMPANY_NAV.filter((item) => item.id !== 'portfolio');
+  const activeProject = projects.find((p) => p.id === activeProjectId) || null;
   return (
     <>
       {mobileOpen && (
@@ -163,22 +167,33 @@ export default function Sidebar({
               </div>
               <div className="px-1 space-y-1">
                 <div className="text-[11px] text-slate-400 px-1">Dự án đang theo dõi</div>
-                <select
+                <button
+                  type="button"
                   aria-label="Chọn dự án"
-                  value={activeProjectId}
-                  onChange={(e) => onSelectProject(e.target.value)}
-                  className="w-full rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-2 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  disabled={projects.length === 0}
+                  onClick={() => setPickerOpen(true)}
+                  title={activeProject ? `[${activeProject.code}] ${activeProject.name}` : 'Chưa được phân dự án'}
+                  className="w-full text-left rounded-lg bg-slate-800 hover:bg-slate-700/90 border border-slate-700 hover:border-blue-500/70 px-2.5 py-2 transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer group"
                 >
-                  {projects.length === 0 ? (
-                    <option value="">Chưa được phân dự án</option>
+                  {activeProject ? (
+                    <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
+                          <span className="font-mono text-[11px] font-bold text-blue-300 truncate">
+                            {activeProject.code}
+                          </span>
+                        </span>
+                        <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white shrink-0" />
+                      </div>
+                      <div className="text-xs font-medium text-white truncate">
+                        {activeProject.name}
+                      </div>
+                    </div>
                   ) : (
-                    projects.map((proj) => (
-                      <option key={proj.id} value={proj.id}>
-                        [{proj.code}] {proj.name}
-                      </option>
-                    ))
+                    <div className="text-xs font-medium text-slate-400">Chưa được phân dự án</div>
                   )}
-                </select>
+                </button>
               </div>
             </div>
 
@@ -242,6 +257,14 @@ export default function Sidebar({
           Hệ thống Quản lý Dự án · Java 21 + PostgreSQL
         </div>
       </aside>
+
+      <ProjectPickerModal
+        open={pickerOpen}
+        projects={projects}
+        activeProjectId={activeProjectId}
+        onSelectProject={onSelectProject}
+        onClose={() => setPickerOpen(false)}
+      />
     </>
   );
 }
