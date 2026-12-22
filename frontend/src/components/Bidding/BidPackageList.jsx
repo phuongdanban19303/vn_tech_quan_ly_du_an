@@ -17,6 +17,8 @@ import {
   isBiddingStepCode
 } from '../../domain/project-tasks.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import PaginationBar from '../Common/PaginationBar.jsx';
+import { usePagination } from '../../hooks/usePagination.js';
 
 const TASK_STEPS_FOR_MODAL = [
   PROJECT_TASK_STEPS.DT_B1,
@@ -130,6 +132,11 @@ export default function BidPackageList({
       return `${pkg.code} ${pkg.displayName}`.toLowerCase().includes(q);
     }
     return true;
+  });
+
+  const pagination = usePagination(filtered, {
+    defaultPageSize: 10,
+    resetKey: `${periodFilter}|${statusFilter}|${query}`
   });
 
   const inspectedItem = enriched.find((x) => x.pkg.id === inspectPkgId) || null;
@@ -310,7 +317,7 @@ export default function BidPackageList({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filtered.map(({ pkg, step3Eval }) => {
+              {pagination.pageItems.map(({ pkg, step3Eval }) => {
                 const statusMeta = OVERALL_BID_STATUS_LABELS[pkg.overallStatus] || OVERALL_BID_STATUS_LABELS.step1_quoting;
                 const summary = getCurrentStepSummary(pkg, step3Eval);
 
@@ -386,6 +393,13 @@ export default function BidPackageList({
           </table>
         </div>
       </div>
+
+      <PaginationBar
+        {...pagination}
+        itemLabel="gói thầu"
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
 
       {/* Modal xem nhanh thông tin bước hiện tại khi bấm vào cột Trạng thái */}
       {inspectedItem && (

@@ -4,6 +4,8 @@ import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 import { SYSTEM_ROLES, SYSTEM_ROLE_LABELS } from '../domain/auth-rbac.js';
 import { useToast } from '../contexts/ToastContext.jsx';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const EMPTY_FORM = {
   fullName: '',
@@ -40,6 +42,7 @@ export default function UsersPage({
   const [tgLoading, setTgLoading] = useState(false);
   const [tgTestMessage, setTgTestMessage] = useState('');
   const [tgSending, setTgSending] = useState(false);
+  const pagination = usePagination(users, { defaultPageSize: 10 });
 
   useEffect(() => {
     if (!isLeader || !onFetchTelegramStatus) return;
@@ -157,7 +160,7 @@ export default function UsersPage({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {users.map((u) => {
+        {pagination.pageItems.map((u) => {
           const roleAssignments = [
             ...(projectTasks || [])
               .filter((t) => t && t.assigneeId === u.id)
@@ -274,6 +277,13 @@ export default function UsersPage({
           );
         })}
       </div>
+
+      <PaginationBar
+        {...pagination}
+        itemLabel="nhân sự"
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
 
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">

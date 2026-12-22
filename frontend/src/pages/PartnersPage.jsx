@@ -3,6 +3,8 @@ import { Plus, Phone, CreditCard, FileSpreadsheet } from 'lucide-react';
 import { PARTNER_TYPES } from '../domain/partners-locations.js';
 import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const TABS = [
   { type: PARTNER_TYPES.CONTRACTOR, label: 'Nhà thầu / Liên danh' },
@@ -34,6 +36,11 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
       if (!`${p.code} ${p.name} ${p.address || ''}`.toLowerCase().includes(kw)) return false;
     }
     return true;
+  });
+
+  const pagination = usePagination(filtered, {
+    defaultPageSize: 10,
+    resetKey: `${activeType}|${searchQuery || ''}`
   });
 
   const openCreate = () => {
@@ -130,7 +137,7 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-        {filtered.map((p) => (
+        {pagination.pageItems.map((p) => (
           <div key={p.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 flex flex-col justify-between">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -171,6 +178,13 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
           </div>
         ))}
       </div>
+
+      <PaginationBar
+        {...pagination}
+        itemLabel="đối tác"
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
 
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">

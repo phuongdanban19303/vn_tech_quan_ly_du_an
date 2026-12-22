@@ -29,6 +29,8 @@ import {
 } from '../domain/project-documents.js';
 import { PROJECT_TASK_STEP_LABELS, PROJECT_TASK_STEPS } from '../domain/project-tasks.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const STEP_OPTIONS = [
   PROJECT_TASK_STEPS.DT_B1,
@@ -138,6 +140,11 @@ export default function ProjectDocumentsPage({
       return true;
     });
   }, [scopedDocs, statusFilter]);
+
+  const pagination = usePagination(filteredDocs, {
+    defaultPageSize: 10,
+    resetKey: `${projectFilter}|${phaseFilter}|${stepFilter}|${statusFilter}|${searchQuery}`
+  });
 
   const summary = useMemo(
     () => summarizeProjectDocuments(scopedDocs.map((x) => x.doc), todayIso),
@@ -379,7 +386,7 @@ export default function ProjectDocumentsPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredDocs.map(({ doc, ev }) => {
+                {pagination.pageItems.map(({ doc, ev }) => {
                   const proj = doc.projectId ? projectMap.get(doc.projectId) : null;
                   const bid = doc.bidPackageId ? bidMap.get(doc.bidPackageId) : null;
                   const owner = doc.assigneeId ? userMap.get(doc.assigneeId) : null;
@@ -547,6 +554,13 @@ export default function ProjectDocumentsPage({
           </div>
         )}
       </div>
+
+      <PaginationBar
+        {...pagination}
+        itemLabel="tài liệu"
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
 
       {/* Upload Modal (with optional late reason when overdue) */}
       {uploadTargetDoc && (

@@ -14,7 +14,7 @@ export const backendAdapter = {
     return apiRequest('/api/auth/demo-accounts', { skipAuth: true });
   },
 
-  async login(identifier, password) {
+  async login(identifier, password, remember = true) {
     const res = await apiRequest('/api/auth/login', {
       method: 'POST',
       body: { identifier, password },
@@ -22,7 +22,7 @@ export const backendAdapter = {
     });
     const token = res?.accessToken || res?.token;
     if (token) {
-      setJwtToken(token);
+      setJwtToken(token, remember);
     }
     return res;
   },

@@ -841,9 +841,9 @@ export default function App() {
     }
   };
 
-  const handleLogin = async (identifier, password) => {
+  const handleLogin = async (identifier, password, remember = true) => {
     if (backendMode === 'live') {
-      const res = await backendAdapter.login(identifier, password);
+      const res = await backendAdapter.login(identifier, password, remember);
       const nextState = await syncFromBackend(res.user);
       const nextProjects = nextState.projects || [];
       setActiveProjectId(nextProjects[0]?.id || '');

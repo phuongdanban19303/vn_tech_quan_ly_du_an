@@ -12,6 +12,12 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     render(<App />);
     expect(screen.getByText(/Đăng nhập hệ thống/i)).toBeInTheDocument();
 
+    fireEvent.change(screen.getByLabelText(/Email hoặc Tên đăng nhập/i), {
+      target: { value: 'minh.nv@vntech.vn' }
+    });
+    fireEvent.change(screen.getByLabelText(/^Mật khẩu$/i), {
+      target: { value: '123456' }
+    });
     fireEvent.click(screen.getByRole('button', { name: /^Đăng nhập$/i }));
 
     expect(screen.getAllByText(/Báo cáo tổng Các dự án/i).length).toBeGreaterThanOrEqual(1);
@@ -46,9 +52,10 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     fireEvent.click(taskNavButtons[0]);
     expect(screen.getAllByText(/Kế hoạch & Giao việc Toàn trình/i).length).toBeGreaterThanOrEqual(1);
 
-    // Chỉ thấy dự án được phân công (Yên Bài 04)
-    const projectSelect = screen.getByLabelText(/Chọn dự án/i);
-    expect(projectSelect.options.length).toBeGreaterThanOrEqual(1);
+    // Chỉ thấy dự án được phân công (Yên Bài 04) qua nút mở Modal chọn dự án
+    const projectButton = screen.getByRole('button', { name: /Chọn dự án/i });
+    expect(projectButton).toBeInTheDocument();
+    expect(projectButton).toHaveTextContent(/YB04/i);
 
     // Chuyển sang Quy trình Cấp hàng (5 Bước)
     fireEvent.click(screen.getByRole('button', { name: /Quy trình Cấp hàng \(5 Bước\)/i }));

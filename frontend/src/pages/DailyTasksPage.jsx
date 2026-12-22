@@ -30,6 +30,8 @@ import {
 } from '../domain/daily-tasks.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
 import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const STATUS_BADGE = {
   backlog: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -130,6 +132,11 @@ export default function DailyTasksPage({
       return true;
     });
   }, [tasks, activeSubTab, scopeFilter, priorityFilter, assigneeFilter, searchQuery, currentUser, userMap]);
+
+  const pagination = usePagination(filteredTasks, {
+    defaultPageSize: 10,
+    resetKey: `${activeSubTab}|${scopeFilter}|${priorityFilter}|${assigneeFilter}|${searchQuery}`
+  });
 
   const runSafe = async (fn) => {
     setErrorMsg('');
@@ -464,17 +471,19 @@ export default function DailyTasksPage({
         </div>
       ) : (
         <div className="space-y-2.5">
-          {filteredTasks.map((task) => {
+          {pagination.pageItems.map((task) => {
             const assignee = task.assigneeId ? userMap.get(task.assigneeId) : null;
             const editable = canEditDailyTask(currentUser, task);
             const isUrgent = task.priority === DAILY_TASK_PRIORITIES.URGENT;
             const stCls = STATUS_BADGE[task.status] || STATUS_BADGE.backlog;
             const deadlineBadge = getDailyTaskDeadlineBadge(task.dueDate, task.status, todayIso);
-            const leftBorderCls = isUrgent
-              ? 'border-l-rose-500'
-              : (task.status === DAILY_TASK_STATUSES.COMPLETED
-                ? 'border-l-emerald-500'
-                : (task.status === DAILY_TASK_STATUSES.IN_PROGRESS ? 'border-l-amber-500' : 'border-l-slate-300'));
+            const leftBorderCls = task.status === DAILY_TASK_STATUSES.COMPLETED
+              ? 'border-l-emerald-500'
+              : (task.status === DAILY_TASK_STATUSES.CANCELLED
+                ? 'border-l-slate-300'
+                : (isUrgent
+                  ? 'border-l-rose-500'
+                  : (task.status === DAILY_TASK_STATUSES.IN_PROGRESS ? 'border-l-amber-500' : 'border-l-slate-300')));
 
             return (
               <div
@@ -595,6 +604,12 @@ export default function DailyTasksPage({
               </div>
             );
           })}
+          <PaginationBar
+            {...pagination}
+            itemLabel="công việc"
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
       )}
 

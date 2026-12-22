@@ -17,6 +17,8 @@ import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const DAILY_STATUS_META = {
   backlog: { label: 'Tồn đọng', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -89,6 +91,11 @@ export default function DailyDocumentsPage({
       return true;
     });
   }, [allAttachments, statusFilter, assigneeFilter, searchQuery, userMap]);
+
+  const pagination = usePagination(filteredRows, {
+    defaultPageSize: 10,
+    resetKey: `${statusFilter}|${assigneeFilter}|${searchQuery}`
+  });
 
   const stats = useMemo(() => {
     const taskIdsWithFiles = new Set();
@@ -258,7 +265,7 @@ export default function DailyDocumentsPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredRows.map(({ key, task, attachment, index }) => {
+                {pagination.pageItems.map(({ key, task, attachment, index }) => {
                   const owner = task.assigneeId ? userMap.get(task.assigneeId) : null;
                   const st = DAILY_STATUS_META[task.status] || DAILY_STATUS_META.backlog;
                   const fileName = attachment.fileName || attachment.name || 'Tệp đính kèm';
@@ -344,6 +351,13 @@ export default function DailyDocumentsPage({
           </div>
         )}
       </div>
+
+      <PaginationBar
+        {...pagination}
+        itemLabel="tài liệu"
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
 
       {/* Upload Modal */}
       {showUploadModal && (

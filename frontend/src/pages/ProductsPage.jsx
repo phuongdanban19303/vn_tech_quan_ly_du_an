@@ -3,6 +3,8 @@ import { Plus, FileSpreadsheet, Package, Search, Pencil } from 'lucide-react';
 import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import { formatVnd } from '../utils/formatters.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const CATEGORY_OPTIONS = [
   { value: 'DIEN_TU_CNTT', label: 'Điện tử & CNTT' },
@@ -56,6 +58,11 @@ export default function ProductsPage({
       return true;
     });
   }, [products, originFilter, installFilter, effectiveQuery]);
+
+  const pagination = usePagination(filtered, {
+    defaultPageSize: 20,
+    resetKey: `${originFilter}|${installFilter}|${effectiveQuery}`
+  });
 
   const openCreate = () => {
     setEditing(null);
@@ -203,7 +210,7 @@ export default function ProductsPage({
                   </td>
                 </tr>
               ) : (
-                filtered.map((p) => (
+                pagination.pageItems.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 px-3 font-mono font-semibold text-slate-700">{p.sku}</td>
                     <td className="py-2.5 px-3">
@@ -263,6 +270,13 @@ export default function ProductsPage({
           </table>
         </div>
       </div>
+
+      <PaginationBar
+        {...pagination}
+        itemLabel="sản phẩm"
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
 
       {/* Create / Edit Modal */}
       {showModal && (

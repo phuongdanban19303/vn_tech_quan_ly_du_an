@@ -18,6 +18,8 @@ import {
   getDailyTaskDeadlineBadge,
   getTodayIsoVn
 } from '../domain/daily-tasks.js';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
 
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
@@ -67,6 +69,11 @@ export default function MyDailyTasksPage({
     if (!currentUser) return [];
     return tasks.filter((t) => t && t.assigneeId === currentUser.id);
   }, [tasks, currentUser]);
+
+  const pagination = usePagination(myTasks, {
+    defaultPageSize: 10,
+    resetKey: currentUser?.id || ''
+  });
 
   const stats = useMemo(() => {
     let inProgress = 0;
@@ -180,15 +187,17 @@ export default function MyDailyTasksPage({
           </div>
         ) : (
           <div className="space-y-2.5">
-            {myTasks.map((task) => {
+            {pagination.pageItems.map((task) => {
               const isUrgent = task.priority === DAILY_TASK_PRIORITIES.URGENT;
               const stCls = STATUS_BADGE[task.status] || STATUS_BADGE.backlog;
               const deadlineBadge = getDailyTaskDeadlineBadge(task.dueDate, task.status, todayIso);
-              const leftBorderCls = isUrgent
-                ? 'border-l-rose-500'
-                : (task.status === DAILY_TASK_STATUSES.COMPLETED
-                  ? 'border-l-emerald-500'
-                  : (task.status === DAILY_TASK_STATUSES.IN_PROGRESS ? 'border-l-amber-500' : 'border-l-slate-300'));
+              const leftBorderCls = task.status === DAILY_TASK_STATUSES.COMPLETED
+                ? 'border-l-emerald-500'
+                : (task.status === DAILY_TASK_STATUSES.CANCELLED
+                  ? 'border-l-slate-300'
+                  : (isUrgent
+                    ? 'border-l-rose-500'
+                    : (task.status === DAILY_TASK_STATUSES.IN_PROGRESS ? 'border-l-amber-500' : 'border-l-slate-300')));
 
               return (
                 <div
@@ -259,6 +268,12 @@ export default function MyDailyTasksPage({
                 </div>
               );
             })}
+            <PaginationBar
+              {...pagination}
+              itemLabel="công việc"
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+            />
           </div>
         )
       ) : (
