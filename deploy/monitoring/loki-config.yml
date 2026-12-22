@@ -43,6 +43,6 @@ compactor:
   delete_request_store: filesystem
 
 limits_config:
-  retention_period: 720h # Tu xoa log cu sau 30 ngay (1 thang)
+  retention_period: 480h # Tu xoa log cu sau 20 ngay
   ingestion_rate_mb: 8
   ingestion_burst_size_mb: 16
