@@ -115,7 +115,7 @@ public class TelegramBotService {
         String text = hasText(rawMessage)
                 ? rawMessage.trim()
                 : "✅ Kết nối thành công Bot Telegram Hệ thống Quản lý Công việc VN Tech!";
-        boolean ok = telegramBotClient.sendMessage(botToken, groupChatId, truncateMessage(text));
+        boolean ok = telegramBotClient.sendMessage(botToken, groupChatId, truncateMessage(text), buildQuickActionKeyboard());
         if (!ok) {
             throw DomainException.badRequest(
                     ErrorCode.INVALID_INPUT,
@@ -232,7 +232,37 @@ public class TelegramBotService {
         if (!isBotReady() || !hasText(chatId) || !hasText(text)) {
             return;
         }
-        Map<String, Object> inlineKeyboard = Map.of(
+        telegramBotClient.sendMessage(botToken, chatId, truncateMessage(text), buildInlineMenuKeyboard());
+        if (isPrivateChat) {
+            Map<String, Object> replyKeyboard = Map.of(
+                    "keyboard", List.of(
+                            List.of(Map.of("text", "📋 Việc của tôi"), Map.of("text", "📅 Hôm nay")),
+                            List.of(Map.of("text", "⏳ Tồn đọng"), Map.of("text", "⚠️ Quá hạn")),
+                            List.of(Map.of("text", "❓ Hướng dẫn"))
+                    ),
+                    "resize_keyboard", true
+            );
+            telegramBotClient.sendMessage(botToken, chatId, "👇 Hoặc chọn nhanh ở bàn phím bên dưới:", replyKeyboard);
+        }
+    }
+
+    private static Map<String, Object> buildQuickActionKeyboard() {
+        return Map.of(
+                "inline_keyboard", List.of(
+                        List.of(
+                                Map.of("text", "📋 Việc của tôi", "callback_data", "cmd:/viectoi"),
+                                Map.of("text", "📅 Hôm nay", "callback_data", "cmd:/homnay")
+                        ),
+                        List.of(
+                                Map.of("text", "⏳ Tồn đọng", "callback_data", "cmd:/tondong"),
+                                Map.of("text", "⚠️ Quá hạn", "callback_data", "cmd:/quahan")
+                        )
+                )
+        );
+    }
+
+    private static Map<String, Object> buildInlineMenuKeyboard() {
+        return Map.of(
                 "inline_keyboard", List.of(
                         List.of(
                                 Map.of("text", "📋 Việc của tôi", "callback_data", "cmd:/viectoi"),
@@ -247,18 +277,6 @@ public class TelegramBotService {
                         )
                 )
         );
-        telegramBotClient.sendMessage(botToken, chatId, truncateMessage(text), inlineKeyboard);
-        if (isPrivateChat) {
-            Map<String, Object> replyKeyboard = Map.of(
-                    "keyboard", List.of(
-                            List.of(Map.of("text", "📋 Việc của tôi"), Map.of("text", "📅 Hôm nay")),
-                            List.of(Map.of("text", "⏳ Tồn đọng"), Map.of("text", "⚠️ Quá hạn")),
-                            List.of(Map.of("text", "❓ Hướng dẫn"))
-                    ),
-                    "resize_keyboard", true
-            );
-            telegramBotClient.sendMessage(botToken, chatId, "👇 Hoặc chọn nhanh ở bàn phím bên dưới:", replyKeyboard);
-        }
     }
 
     private static String resolveMenuOrSlashCommand(String rawText) {
@@ -385,7 +403,7 @@ public class TelegramBotService {
         if (!isBotReady() || !hasText(chatId) || !hasText(text)) {
             return;
         }
-        telegramBotClient.sendMessage(botToken, chatId, truncateMessage(text));
+        telegramBotClient.sendMessage(botToken, chatId, truncateMessage(text), buildQuickActionKeyboard());
     }
 
     private Optional<UserEntity> findAuthorizedUser(String chatId, String senderUsername) {
