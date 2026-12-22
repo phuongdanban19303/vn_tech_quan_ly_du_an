@@ -50,24 +50,24 @@ jobs:
     runs-on: self-hosted
     steps:
       - name: Pull, Build Frontend & Restart Dev Stack
-        shell: powershell
+        shell: bash
         run: |
-          $ErrorActionPreference = "Stop"
-          $env:Path += ";C:\Program Files\nodejs"
-          $devDir = "D:\vntech-dev"
-          if (-not (Test-Path $devDir)) {
-            throw "Chua co thu muc $devDir. Hay clone nhanh dev ve $devDir va tao .env.dev theo huong dan."
-          }
-          Set-Location $devDir
+          set -euo pipefail
+          DEV_DIR="/opt/vntech/dev"
+          if [ ! -d "$DEV_DIR" ]; then
+            echo "Chua co thu muc $DEV_DIR. Hay clone nhanh dev ve $DEV_DIR va tao .env.dev theo huong dan." >&2
+            exit 1
+          fi
+          cd "$DEV_DIR"
           git fetch origin dev
           git checkout dev
           git reset --hard origin/dev
 
-          Set-Location "$devDir\frontend"
-          npm.cmd ci
-          npm.cmd run build
+          cd "$DEV_DIR/frontend"
+          npm ci
+          npm run build
 
-          Set-Location $devDir
+          cd "$DEV_DIR"
           docker compose -f docker-compose.dev.yml --env-file .env.dev -p vntech-dev up -d --build
 
   deploy-prod:
@@ -77,19 +77,22 @@ jobs:
     runs-on: self-hosted
     steps:
       - name: Pull, Build Frontend & Restart Prod Stack
-        shell: powershell
+        shell: bash
         run: |
-          $ErrorActionPreference = "Stop"
-          $env:Path += ";C:\Program Files\nodejs"
-          $prodDir = "C:\Users\VIET-NAM\Documents\vn_tech_quan_ly_du_an"
-          Set-Location $prodDir
+          set -euo pipefail
+          PROD_DIR="/opt/vntech/prod"
+          if [ ! -d "$PROD_DIR" ]; then
+            echo "Chua co thu muc $PROD_DIR. Hay clone nhanh main ve $PROD_DIR va tao .env.prod theo huong dan." >&2
+            exit 1
+          fi
+          cd "$PROD_DIR"
           git fetch origin main
           git checkout main
           git reset --hard origin/main
 
-          Set-Location "$prodDir\frontend"
-          npm.cmd ci
-          npm.cmd run build
+          cd "$PROD_DIR/frontend"
+          npm ci
+          npm run build
 
-          Set-Location $prodDir
+          cd "$PROD_DIR"
           docker compose -f docker-compose.prod.yml --env-file .env.prod --profile tunnel up -d --build
