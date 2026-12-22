@@ -510,14 +510,34 @@ public class FulfillmentService {
         }
 
         String assigneeId = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người phụ trách giao nhận").getId();
-        LocationNodeEntity location = locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm giao nhận");
-        String incidentNote = ValidationUtils.optionalString(asString(body.get("incidentNote")));
+        String rawDestNodeId = asString(body.get("locationNodeId"));
         String procurementBatchId = body.get("procurementBatchId") != null && !asString(body.get("procurementBatchId")).isBlank()
                 ? asString(body.get("procurementBatchId")).trim()
                 : null;
         ProcurementBatchEntity linkedProc = procurementBatchId != null
                 ? procurementRepository.findById(procurementBatchId).filter(p -> projectId.equals(p.getProjectId())).orElse(null)
                 : null;
+
+        String destType = body.get("deliveryDestinationType") != null && !asString(body.get("deliveryDestinationType")).isBlank()
+                ? ValidationUtils.requireEnum(asString(body.get("deliveryDestinationType")), DELIVERY_DESTINATION_TYPES, "Hình thức địa điểm NCC bàn giao")
+                : "DIRECT_TO_SITE";
+        String hubLocationNote = ValidationUtils.optionalString(asString(body.get("hubLocationNote")));
+        if ("COMPANY_WAREHOUSE".equals(destType) && hubLocationNote.isBlank()) {
+            hubLocationNote = DEFAULT_COMPANY_WAREHOUSE_LABEL;
+        } else if ("OTHER_HUB".equals(destType) && hubLocationNote.isBlank()) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "TH3 (Điểm tập kết khác) bắt buộc nhập tên / địa chỉ điểm tập kết.");
+        }
+
+        LocationNodeEntity location = null;
+        if (rawDestNodeId != null && !rawDestNodeId.isBlank()) {
+            location = locationsService.assertValidLeafLocation(rawDestNodeId, projectId, "Điểm nhận hàng");
+        } else if (linkedProc != null && linkedProc.getDestinationLocationNodeId() != null && !linkedProc.getDestinationLocationNodeId().isBlank()) {
+            location = locationsService.assertValidLeafLocation(linkedProc.getDestinationLocationNodeId(), projectId, "Điểm lắp đặt");
+        } else if ("DIRECT_TO_SITE".equals(destType)) {
+            throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "TH1 (Chở thẳng điểm lắp đặt) bắt buộc chọn điểm lắp đặt trên Cây địa điểm.");
+        }
+
+        String incidentNote = ValidationUtils.optionalString(asString(body.get("incidentNote")));
 
         List<Map<String, Object>> items = validateOptionalDeliveryItems(body.get("items"), projectId, incidentNote);
         String explicitBatchName = ValidationUtils.optionalString(asString(body.get("batchName")));
@@ -535,12 +555,12 @@ public class FulfillmentService {
                 : (linkedProc != null ? Boolean.TRUE.equals(linkedProc.getRequiresInstallation()) : true);
 
         String offsiteWarehouseNote = ValidationUtils.optionalString(asString(body.get("offsiteWarehouseNote")));
-        int[] splitPercents = validateSplitPercentages(
+        int[] splitPercents = computeSplitPercentsFromItemsOrBody(
+                items,
                 body.containsKey("siteReceivedPercent") ? asInt(body.get("siteReceivedPercent")) : null,
                 body.containsKey("offsiteStoredPercent") ? asInt(body.get("offsiteStoredPercent")) : null,
                 offsiteWarehouseNote,
-                incidentNote,
-                items
+                incidentNote
         );
 
         double shippingCost = body.get("shippingCost") != null
@@ -557,10 +577,6 @@ public class FulfillmentService {
                 ? ValidationUtils.requireEnum(asString(body.get("status")), DELIVERY_STATUSES, "Trạng thái giao nhận")
                 : "scheduled";
 
-        Map<String, Object> primaryContact = location.getContacts() != null && !location.getContacts().isEmpty()
-                ? location.getContacts().get(0)
-                : Map.of();
-
         DeliveryBatchEntity entity = new DeliveryBatchEntity();
         entity.setId(body.get("id") != null && !asString(body.get("id")).isBlank()
                 ? asString(body.get("id")).trim()
@@ -574,9 +590,11 @@ public class FulfillmentService {
         entity.setOffsiteStoredPercent(splitPercents[1]);
         entity.setOffsiteWarehouseNote(offsiteWarehouseNote);
         entity.setAssigneeId(assigneeId);
-        entity.setLocationNodeId(location.getId());
-        entity.setReceiverContactName(firstNonBlank(asString(body.get("receiverContactName")), asString(primaryContact.get("contactName"))));
-        entity.setReceiverContactPhone(firstNonBlank(asString(body.get("receiverContactPhone")), asString(primaryContact.get("phone"))));
+        entity.setDeliveryDestinationType(destType);
+        entity.setHubLocationNote(hubLocationNote);
+        entity.setLocationNodeId(location != null ? location.getId() : null);
+        entity.setReceiverContactName(ValidationUtils.optionalString(asString(body.get("receiverContactName"))));
+        entity.setReceiverContactPhone(ValidationUtils.optionalString(asString(body.get("receiverContactPhone"))));
         entity.setPlannedDeliveryAt(ValidationUtils.optionalIsoOrDate(asString(body.get("plannedDeliveryAt")), "Ngày dự kiến giao"));
         entity.setDeliveredAt(ValidationUtils.optionalIsoOrDate(asString(body.get("deliveredAt")), "Ngày giao thực tế"));
         entity.setDeliveryTermsNote(ValidationUtils.optionalString(asString(body.get("deliveryTermsNote"))));
@@ -623,8 +641,17 @@ public class FulfillmentService {
             }
             batch.setAssigneeId(nextAssignee);
         }
+        if (body.containsKey("deliveryDestinationType") && body.get("deliveryDestinationType") != null && !asString(body.get("deliveryDestinationType")).isBlank()) {
+            batch.setDeliveryDestinationType(ValidationUtils.requireEnum(asString(body.get("deliveryDestinationType")), DELIVERY_DESTINATION_TYPES, "Hình thức địa điểm NCC bàn giao"));
+        }
+        if (body.containsKey("hubLocationNote")) {
+            batch.setHubLocationNote(ValidationUtils.optionalString(asString(body.get("hubLocationNote"))));
+        }
         if (body.containsKey("locationNodeId")) {
-            batch.setLocationNodeId(locationsService.assertValidLeafLocation(asString(body.get("locationNodeId")), projectId, "Điểm giao nhận").getId());
+            String rawLoc = asString(body.get("locationNodeId"));
+            batch.setLocationNodeId(rawLoc != null && !rawLoc.isBlank()
+                    ? locationsService.assertValidLeafLocation(rawLoc, projectId, "Điểm giao nhận").getId()
+                    : null);
         }
         if (body.containsKey("procurementBatchId")) {
             String rawProcId = asString(body.get("procurementBatchId"));
@@ -653,8 +680,16 @@ public class FulfillmentService {
         }
         if (body.containsKey("items")) {
             batch.setItems(validateOptionalDeliveryItems(body.get("items"), projectId, batch.getIncidentNote()));
-        }
-        if (body.containsKey("siteReceivedPercent") || body.containsKey("offsiteStoredPercent")) {
+            int[] derived = computeSplitPercentsFromItemsOrBody(
+                    batch.getItems(),
+                    body.containsKey("siteReceivedPercent") ? asInt(body.get("siteReceivedPercent")) : null,
+                    body.containsKey("offsiteStoredPercent") ? asInt(body.get("offsiteStoredPercent")) : null,
+                    batch.getOffsiteWarehouseNote(),
+                    batch.getIncidentNote()
+            );
+            batch.setSiteReceivedPercent(derived[0]);
+            batch.setOffsiteStoredPercent(derived[1]);
+        } else if (body.containsKey("siteReceivedPercent") || body.containsKey("offsiteStoredPercent")) {
             int[] splitPercents = validateSplitPercentages(
                     body.containsKey("siteReceivedPercent") ? asInt(body.get("siteReceivedPercent")) : null,
                     body.containsKey("offsiteStoredPercent") ? asInt(body.get("offsiteStoredPercent")) : null,
@@ -896,7 +931,7 @@ public class FulfillmentService {
             task.setWorkTitle(ValidationUtils.requireNonEmpty(asString(body.get("workTitle")), "Tên hạng mục / lô thi công"));
         }
         if (body.containsKey("items")) {
-            task.setItems(validateOptionalConstructionItems(body.get("items"), projectId));
+            task.setItems(validateOptionalConstructionItems(body.get("items"), projectId, task.getId()));
         }
         if (body.containsKey("usesExternalWorkers") && body.get("usesExternalWorkers") != null) {
             task.setUsesExternalWorkers(Boolean.TRUE.equals(body.get("usesExternalWorkers")));
@@ -906,7 +941,18 @@ public class FulfillmentService {
             task.setExternalWorkers(validateExternalWorkers(Boolean.TRUE.equals(task.getUsesExternalWorkers()), rawWorkers));
         }
         if (body.containsKey("constructionStatus")) {
-            task.setConstructionStatus(validateConstructionStatus(asString(body.get("constructionStatus"))));
+            String nextStatus = validateConstructionStatus(asString(body.get("constructionStatus")));
+            task.setConstructionStatus(nextStatus);
+            if ("da_xong".equals(nextStatus) && !body.containsKey("items")) {
+                List<Map<String, Object>> completedItems = new ArrayList<>();
+                for (Map<String, Object> it : copyList(task.getItems())) {
+                    int qty = asInt(it.get("qty")) != null ? asInt(it.get("qty")) : 0;
+                    Map<String, Object> next = new LinkedHashMap<>(it);
+                    next.put("completedQty", qty);
+                    completedItems.add(next);
+                }
+                task.setItems(completedItems);
+            }
         }
         if (body.containsKey("promisedHandoverAt")) {
             task.setPromisedHandoverAt(ValidationUtils.optionalIsoOrDate(asString(body.get("promisedHandoverAt")), "Ngày cam kết bàn giao"));
@@ -1221,10 +1267,13 @@ public class FulfillmentService {
                         && !"completed".equals(a.getFulfillmentStatus())
                         && !"accepted".equals(a.getFulfillmentStatus()));
         boolean unfinishedConstruction = constructions.stream()
-                .anyMatch(c -> !"da_xong".equals(c.getConstructionStatus()) || !Boolean.TRUE.equals(c.getHandoverConfirmed()));
+                .anyMatch(c -> "dang_nhan_lam".equals(c.getConstructionStatus())
+                        || ("da_xong".equals(c.getConstructionStatus()) && !Boolean.TRUE.equals(c.getHandoverConfirmed())));
+        boolean hasUnresolvedFailedTicket = constructions.stream()
+                .anyMatch(c -> "khong_lam_duoc".equals(c.getConstructionStatus())) && unfinishedInstallAlloc;
         boolean unfinishedInstallBatch = allocs.isEmpty() && hasUnfinishedInstallBatches(procs, dels, constructions);
 
-        if (unfinishedInstallAlloc || unfinishedConstruction || unfinishedInstallBatch) {
+        if (unfinishedInstallAlloc || unfinishedConstruction || hasUnresolvedFailedTicket || unfinishedInstallBatch) {
             throw DomainException.conflict(
                     ErrorCode.CONSTRUCTION_NOT_COMPLETED,
                     "Chưa thể đóng nghiệm thu vì còn Lô Có LĐ / phiếu Bước 4 Thi công chưa hoàn thành."
@@ -1290,16 +1339,22 @@ public class FulfillmentService {
             List<ConstructionTaskEntity> related = conByAlloc.getOrDefault(alloc.getId(), List.of());
             int installed = 0;
             for (ConstructionTaskEntity t : related) {
-                if ("da_xong".equals(t.getConstructionStatus()) && Boolean.TRUE.equals(t.getHandoverConfirmed())) {
-                    for (Map<String, Object> it : t.getItems()) {
-                        if (alloc.getId().equals(asString(it.get("allocationId")))) {
-                            installed += asInt(it.get("qty")) != null ? asInt(it.get("qty")) : 0;
-                        }
+                for (Map<String, Object> it : t.getItems()) {
+                    if (alloc.getId().equals(asString(it.get("allocationId")))) {
+                        int qty = asInt(it.get("qty")) != null ? asInt(it.get("qty")) : 0;
+                        Integer rawComp = asInt(it.get("completedQty"));
+                        int comp = rawComp != null
+                                ? Math.min(qty, Math.max(0, rawComp))
+                                : ("da_xong".equals(t.getConstructionStatus()) ? qty : 0);
+                        installed += "da_xong".equals(t.getConstructionStatus()) ? Math.max(comp, qty) : comp;
                     }
                 }
             }
             alloc.setInstalledQty(Math.min(installed, received));
-            if (related.stream().anyMatch(t -> "khong_lam_duoc".equals(t.getConstructionStatus()))) {
+            boolean hasActiveTask = related.stream().anyMatch(t -> "dang_nhan_lam".equals(t.getConstructionStatus()));
+            if (installed >= alloc.getTotalQty() && !hasActiveTask) {
+                alloc.setFulfillmentStatus("completed");
+            } else if (related.stream().anyMatch(t -> "khong_lam_duoc".equals(t.getConstructionStatus())) && !hasActiveTask) {
                 alloc.setFulfillmentStatus("installation_failed");
             } else if (installed >= alloc.getTotalQty()) {
                 alloc.setFulfillmentStatus("completed");
@@ -1551,24 +1606,26 @@ public class FulfillmentService {
                 ? ValidationUtils.optionalString(asString(body.get("destinationContactPhone")))
                 : (current != null && current.getDestinationContactPhone() != null ? current.getDestinationContactPhone() : "");
 
-        if ("DIRECT_TO_SITE".equals(destType)) {
-            LocationNodeEntity loc = locationsService.assertValidLeafLocation(destNodeId, projectId, "Điểm lắp đặt nhận hàng (TH1)");
+        if ("DIRECT_TO_SITE".equals(destType) && destNodeId != null && !destNodeId.isBlank()) {
+            LocationNodeEntity loc = locationsService.assertValidLeafLocation(destNodeId, projectId, "Điểm lắp đặt");
             destNodeId = loc.getId();
             if (hubNote.isBlank()) {
                 hubNote = loc.getName();
             }
-            Map<String, Object> c = loc.getContacts() != null && !loc.getContacts().isEmpty() ? loc.getContacts().get(0) : Map.of();
-            if (contactName.isBlank()) contactName = ValidationUtils.optionalString(asString(c.get("contactName")));
-            if (contactPhone.isBlank()) contactPhone = ValidationUtils.optionalString(asString(c.get("phone")));
         } else if ("COMPANY_WAREHOUSE".equals(destType)) {
-            destNodeId = null;
+            if (destNodeId != null && !destNodeId.isBlank()) {
+                destNodeId = locationsService.assertValidLeafLocation(destNodeId, projectId, "Điểm lắp đặt").getId();
+            }
             if (hubNote.isBlank()) {
                 hubNote = DEFAULT_COMPANY_WAREHOUSE_LABEL;
             }
         } else {
-            destNodeId = null;
-            if (hasExplicitType && hubNote.isBlank()) {
-                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Vui lòng nhập tên / địa chỉ điểm tập kết khác (TH3).");
+            if (destNodeId != null && !destNodeId.isBlank()) {
+                LocationNodeEntity loc = locationsService.assertValidLeafLocation(destNodeId, projectId, "Điểm lắp đặt");
+                destNodeId = loc.getId();
+                if (hubNote.isBlank()) {
+                    hubNote = loc.getName();
+                }
             }
         }
 
@@ -1693,24 +1750,61 @@ public class FulfillmentService {
                 );
             }
             String offsiteNote = ValidationUtils.optionalString(asString(map.get("offsiteWarehouseNote")));
-            if (offsiteQty > 0 && offsiteNote.isEmpty() && incidentNote.isEmpty()) {
-                throw DomainException.badRequest(
-                        ErrorCode.INVALID_INPUT,
-                        "Khi gửi hàng kho tạm (offsiteStoredQty > 0) bắt buộc nhập ghi chú kho tạm hoặc ghi chú phát sinh."
-                );
+            String tempTransferStatus = ValidationUtils.optionalString(asString(map.get("tempTransferStatus")));
+            if (offsiteQty == 0) {
+                tempTransferStatus = "NONE";
+            } else if (!"IN_TEMP_WAREHOUSE".equals(tempTransferStatus) && !"TRANSFERRED_TO_SITE".equals(tempTransferStatus)) {
+                tempTransferStatus = "IN_TEMP_WAREHOUSE";
             }
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("allocationId", allocId);
+            if (map.get("productId") != null) {
+                row.put("productId", asString(map.get("productId")));
+            }
+            if (map.get("productName") != null) {
+                row.put("productName", asString(map.get("productName")));
+            }
             row.put("totalDeliveredQty", totalQty);
             row.put("siteReceivedQty", siteQty);
             row.put("offsiteStoredQty", offsiteQty);
             row.put("offsiteWarehouseNote", offsiteNote);
+            row.put("tempTransferStatus", tempTransferStatus);
             normalized.add(row);
         }
         return normalized;
     }
 
+    private int[] computeSplitPercentsFromItemsOrBody(
+            List<Map<String, Object>> items,
+            Integer siteRaw,
+            Integer offsiteRaw,
+            String offsiteNote,
+            String incidentNote
+    ) {
+        if (items != null && !items.isEmpty() && siteRaw == null && offsiteRaw == null) {
+            int total = 0;
+            int atSite = 0;
+            for (Map<String, Object> row : items) {
+                int q = asInt(row.get("totalDeliveredQty")) != null ? asInt(row.get("totalDeliveredQty")) : 0;
+                int s = asInt(row.get("siteReceivedQty")) != null ? asInt(row.get("siteReceivedQty")) : q;
+                int off = asInt(row.get("offsiteStoredQty")) != null ? asInt(row.get("offsiteStoredQty")) : 0;
+                String st = asString(row.get("tempTransferStatus"));
+                total += q;
+                atSite += "TRANSFERRED_TO_SITE".equals(st) ? (s + off) : s;
+            }
+            if (total > 0) {
+                int sitePct = Math.round((atSite * 100f) / total);
+                return new int[]{sitePct, Math.max(0, 100 - sitePct)};
+            }
+        }
+        return validateSplitPercentages(siteRaw, offsiteRaw, offsiteNote, incidentNote, items);
+    }
+
     private List<Map<String, Object>> validateOptionalConstructionItems(Object raw, String projectId) {
+        return validateOptionalConstructionItems(raw, projectId, null);
+    }
+
+    private List<Map<String, Object>> validateOptionalConstructionItems(Object raw, String projectId, String editingTaskId) {
         if (raw == null) {
             return new ArrayList<>();
         }
@@ -1721,12 +1815,50 @@ public class FulfillmentService {
             return new ArrayList<>();
         }
         List<ProjectAllocationEntity> allocs = new ArrayList<>(allocationRepository.findByProjectId(projectId));
+        List<ConstructionTaskEntity> existingTasks = constructionRepository.findByProjectId(projectId);
+        List<DeliveryBatchEntity> deliveries = deliveryRepository.findByProjectId(projectId);
+
+        Map<String, Integer> assignedByAlloc = new HashMap<>();
+        for (ConstructionTaskEntity task : existingTasks) {
+            if (editingTaskId != null && editingTaskId.equals(task.getId())) continue;
+            String st = task.getConstructionStatus();
+            for (Map<String, Object> it : task.getItems()) {
+                String aId = asString(it.get("allocationId"));
+                if (aId == null || aId.isBlank()) continue;
+                int q = asInt(it.get("qty")) != null ? asInt(it.get("qty")) : 0;
+                Integer rawComp = asInt(it.get("completedQty"));
+                int comp = rawComp != null ? Math.min(q, Math.max(0, rawComp)) : ("da_xong".equals(st) ? q : 0);
+                int effectiveAssigned = "khong_lam_duoc".equals(st) ? comp : q;
+                assignedByAlloc.merge(aId, effectiveAssigned, Integer::sum);
+            }
+        }
+
+        Map<String, Integer> deliveredByAlloc = new HashMap<>();
+        for (DeliveryBatchEntity del : deliveries) {
+            if (Boolean.FALSE.equals(del.getRequiresInstallation())) continue;
+            for (Map<String, Object> it : del.getItems()) {
+                String aId = asString(it.get("allocationId"));
+                if (aId == null || aId.isBlank()) continue;
+                int q = asInt(it.get("totalDeliveredQty")) != null ? asInt(it.get("totalDeliveredQty")) : 0;
+                deliveredByAlloc.merge(aId, q, Integer::sum);
+            }
+        }
+
         List<Map<String, Object>> normalized = new ArrayList<>();
         for (Object entry : list) {
             if (!(entry instanceof Map<?, ?> map)) {
                 throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Hạng mục thi công không hợp lệ.");
             }
             int qty = ValidationUtils.requirePositiveInt(asInt(map.get("qty")), "Số lượng thi công");
+            int completedQty = map.get("completedQty") != null
+                    ? ValidationUtils.requireNonNegativeInt(asInt(map.get("completedQty")), "SL đã lắp xong")
+                    : 0;
+            if (completedQty > qty) {
+                throw DomainException.badRequest(
+                        ErrorCode.INVALID_INPUT,
+                        "SL đã lắp xong (" + completedQty + ") không được vượt quá SL giao (" + qty + ")."
+                );
+            }
             ProjectAllocationEntity alloc = resolveOrAutoCreateAllocation(projectId, map, allocs, qty);
             String allocId = alloc.getId();
             if (Boolean.FALSE.equals(alloc.getRequiresInstallation())) {
@@ -1735,7 +1867,30 @@ public class FulfillmentService {
                         "Hạng mục \"" + allocId + "\" thuộc nhóm Không lắp đặt (Không LĐ), không được lập phiếu Bước 4 Thi công."
                 );
             }
-            normalized.add(Map.of("allocationId", allocId, "qty", qty));
+            int alreadyAssigned = assignedByAlloc.getOrDefault(allocId, 0);
+            int maxCeiling = Math.max(alloc.getTotalQty() != null ? alloc.getTotalQty() : 0, deliveredByAlloc.getOrDefault(allocId, 0));
+            if (maxCeiling > 0 && alreadyAssigned + qty > maxCeiling) {
+                int remaining = Math.max(0, maxCeiling - alreadyAssigned);
+                throw DomainException.badRequest(
+                        ErrorCode.INVALID_INPUT,
+                        "SL giao (" + qty + ") vượt quá SL chưa giao còn lại (" + remaining + ") của hạng mục \"" + allocId + "\"."
+                );
+            }
+            assignedByAlloc.merge(allocId, qty, Integer::sum);
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("allocationId", allocId);
+            String productId = firstNonBlank(asString(map.get("productId")), alloc.getProductId());
+            if (productId != null && !productId.isBlank()) {
+                row.put("productId", productId);
+            }
+            String productName = asString(map.get("productName"));
+            if (productName != null && !productName.isBlank()) {
+                row.put("productName", productName.trim());
+            }
+            row.put("qty", qty);
+            row.put("completedQty", completedQty);
+            normalized.add(row);
         }
         return normalized;
     }

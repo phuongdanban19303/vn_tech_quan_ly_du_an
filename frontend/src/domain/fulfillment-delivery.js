@@ -676,3 +676,124 @@ export function applyDeliveryAndClassifyAllocations(allocations = [], deliveries
     };
   });
 }
+
+export const TEMP_TRANSFER_STATUSES = Object.freeze({
+  NONE: 'NONE',
+  IN_TEMP_WAREHOUSE: 'IN_TEMP_WAREHOUSE',
+  TRANSFERRED_TO_SITE: 'TRANSFERRED_TO_SITE'
+});
+
+const VALID_TEMP_TRANSFER_STATUSES = Object.values(TEMP_TRANSFER_STATUSES);
+
+export function normalizeItemSplitsFromItems(items = [], existingSplits = []) {
+  if (!Array.isArray(items)) return [];
+  const existingMap = new Map(
+    (Array.isArray(existingSplits) ? existingSplits : [])
+      .filter((s) => s && (s.productId || s.productName))
+      .map((s) => [s.productId || s.productName, s])
+  );
+
+  return items
+    .filter((item) => item && (item.productId || item.productName))
+    .map((item) => {
+      const key = item.productId || item.productName;
+      const orderedQty = Math.max(0, Number(item.orderedQty ?? item.qty ?? 0) || 0);
+      const prev = existingMap.get(key);
+      if (prev) {
+        const receivedQty = Math.min(orderedQty, Math.max(0, Number(prev.receivedQty ?? orderedQty) || 0));
+        const tempWarehouseQty = Math.max(0, orderedQty - receivedQty);
+        const tempTransferStatus =
+          tempWarehouseQty === 0
+            ? TEMP_TRANSFER_STATUSES.NONE
+            : (VALID_TEMP_TRANSFER_STATUSES.includes(prev.tempTransferStatus) && prev.tempTransferStatus !== TEMP_TRANSFER_STATUSES.NONE
+              ? prev.tempTransferStatus
+              : TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE);
+        return {
+          productId: item.productId || prev.productId || '',
+          productName: item.productName || prev.productName || '',
+          orderedQty,
+          receivedQty,
+          tempWarehouseQty,
+          tempWarehouseNote: tempWarehouseQty > 0 ? String(prev.tempWarehouseNote || '').trim() : '',
+          tempTransferStatus
+        };
+      }
+      return {
+        productId: item.productId || '',
+        productName: item.productName || '',
+        orderedQty,
+        receivedQty: orderedQty,
+        tempWarehouseQty: 0,
+        tempWarehouseNote: '',
+        tempTransferStatus: TEMP_TRANSFER_STATUSES.NONE
+      };
+    });
+}
+
+export function validateItemSplits(splits = []) {
+  if (!Array.isArray(splits)) {
+    throw new DomainError(ERROR_CODES.INVALID_INPUT, 400, 'Danh sách số lượng giao nhận theo sản phẩm phải là mảng.');
+  }
+  return splits.map((entry, idx) => {
+    const row = requireObject(entry, `dòng sản phẩm #${idx + 1}`);
+    const orderedQty = requireNumber(row.orderedQty, 'Số lượng đặt mua', 0, true);
+    const receivedQty = requireNumber(row.receivedQty, 'Số lượng nhận tại điểm', 0, true);
+    const tempWarehouseQty = requireNumber(row.tempWarehouseQty, 'Số lượng gửi kho tạm', 0, true);
+    if (receivedQty + tempWarehouseQty !== orderedQty) {
+      throw new DomainError(
+        ERROR_CODES.INVALID_INPUT,
+        400,
+        `Tổng SL nhận tại điểm và gửi kho tạm của "${row.productName || row.productId || `#${idx + 1}`}" phải bằng SL đặt (${orderedQty}).`
+      );
+    }
+    const tempTransferStatus =
+      tempWarehouseQty === 0
+        ? TEMP_TRANSFER_STATUSES.NONE
+        : (VALID_TEMP_TRANSFER_STATUSES.includes(row.tempTransferStatus) && row.tempTransferStatus !== TEMP_TRANSFER_STATUSES.NONE
+          ? row.tempTransferStatus
+          : TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE);
+
+    return {
+      productId: row.productId || '',
+      productName: row.productName || '',
+      orderedQty,
+      receivedQty,
+      tempWarehouseQty,
+      tempWarehouseNote: tempWarehouseQty > 0 ? String(row.tempWarehouseNote || '').trim() : '',
+      tempTransferStatus
+    };
+  });
+}
+
+export function summarizeItemSplits(splits = []) {
+  if (!Array.isArray(splits) || splits.length === 0) {
+    return { totalOrderedQty: 0, totalReceivedAtSiteQty: 0, inTempWarehouseQty: 0, transferredQty: 0, allAtSite: true };
+  }
+  let totalOrderedQty = 0;
+  let totalReceivedAtSiteQty = 0;
+  let inTempWarehouseQty = 0;
+  let transferredQty = 0;
+
+  for (const row of splits) {
+    if (!row) continue;
+    const ordered = Number(row.orderedQty || 0);
+    const received = Number(row.receivedQty || 0);
+    const temp = Number(row.tempWarehouseQty || 0);
+    totalOrderedQty += ordered;
+    if (temp > 0 && row.tempTransferStatus === TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE) {
+      totalReceivedAtSiteQty += received + temp;
+      transferredQty += temp;
+    } else {
+      totalReceivedAtSiteQty += received;
+      inTempWarehouseQty += temp;
+    }
+  }
+
+  return {
+    totalOrderedQty,
+    totalReceivedAtSiteQty,
+    inTempWarehouseQty,
+    transferredQty,
+    allAtSite: inTempWarehouseQty === 0
+  };
+}

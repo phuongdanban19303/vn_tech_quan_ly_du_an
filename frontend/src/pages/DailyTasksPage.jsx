@@ -110,7 +110,13 @@ export default function DailyTasksPage({
     return tasks.filter((t) => {
       if (!t) return false;
       if (activeSubTab === 'backlog' && t.status !== DAILY_TASK_STATUSES.BACKLOG) return false;
+      if (activeSubTab === 'in_progress' && t.status !== DAILY_TASK_STATUSES.IN_PROGRESS) return false;
       if (activeSubTab === 'completed' && t.status !== DAILY_TASK_STATUSES.COMPLETED) return false;
+      if (
+        activeSubTab === 'done_or_cancelled'
+        && t.status !== DAILY_TASK_STATUSES.COMPLETED
+        && t.status !== DAILY_TASK_STATUSES.CANCELLED
+      ) return false;
       if (scopeFilter === 'open' && t.assigneeId) return false;
       if (scopeFilter === 'mine' && (!currentUser || t.assigneeId !== currentUser.id)) return false;
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
@@ -226,26 +232,52 @@ export default function DailyTasksPage({
 
   return (
     <div className="space-y-4">
-      {/* KPI Strip */}
+      {/* KPI Strip (Clickable Filters) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('all')}
+          className={`text-left bg-white border rounded-xl p-3.5 cursor-pointer transition hover:shadow-sm ${
+            activeSubTab === 'all' ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'
+          }`}
+        >
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng việc hàng ngày</div>
           <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">{counts.total} việc</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('backlog')}
+          className={`text-left bg-white border rounded-xl p-3.5 cursor-pointer transition hover:shadow-sm ${
+            activeSubTab === 'backlog' ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'
+          }`}
+        >
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Đang tồn đọng</div>
           <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">{counts.backlog} việc</div>
-        </div>
-        <div className="bg-white border border-amber-200 bg-amber-50/40 rounded-xl p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('in_progress')}
+          className={`text-left border bg-amber-50/40 rounded-xl p-3.5 cursor-pointer transition hover:shadow-sm ${
+            activeSubTab === 'in_progress' ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-amber-200'
+          }`}
+        >
           <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Đang thực hiện</div>
           <div className="text-lg font-bold text-amber-800 mt-0.5 tabular-nums">{counts.inProgress} việc</div>
-        </div>
-        <div className="bg-white border border-emerald-200 bg-emerald-50/40 rounded-xl p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('done_or_cancelled')}
+          className={`text-left border bg-emerald-50/40 rounded-xl p-3.5 cursor-pointer transition hover:shadow-sm ${
+            activeSubTab === 'done_or_cancelled' || activeSubTab === 'completed'
+              ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+              : 'border-emerald-200'
+          }`}
+        >
           <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Hoàn thành / Hủy</div>
           <div className="text-lg font-bold text-emerald-800 mt-0.5 tabular-nums">
             {counts.completed} xong · {counts.cancelled} hủy
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Header + 4 Tabs + Filters */}

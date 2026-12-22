@@ -195,6 +195,8 @@ export default function FulfillmentPage({
           constructions={constructions}
           procurements={procurements}
           deliveries={deliveries}
+          allocations={allocations}
+          products={products}
           partners={partners}
           locations={locations}
           users={users}

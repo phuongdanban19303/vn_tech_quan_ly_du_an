@@ -175,7 +175,7 @@ export default function Step5AcceptancePanel({
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500">Đối chiếu chứng từ Bước 1 (CO-CQ / GTCNXX)</div>
           <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">
-            {totalStep1Docs} file từ {procurements.length} lô nhập ({batchGate?.summary?.deliveredBatches ?? deliveries.filter((d) => d.status === 'delivered').length} lô đã giao)
+            {totalStep1Docs} file từ {procurements.length} đơn hàng nhập ({batchGate?.summary?.deliveredBatches ?? deliveries.filter((d) => d.status === 'delivered').length} đơn hàng đã giao)
           </div>
         </div>
       </div>

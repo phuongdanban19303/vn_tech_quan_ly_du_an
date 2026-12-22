@@ -72,29 +72,20 @@ const DOC_LABELS = {
 };
 
 function getDestinationMeta(batch, locMap) {
-  const type = batch.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.OTHER_HUB;
-  if (type === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE) {
+  if (batch.destinationLocationNodeId) {
     const loc = locMap.get(batch.destinationLocationNodeId);
     return {
       icon: MapPin,
       badgeCls: 'bg-sky-50 text-sky-800 border-sky-200',
-      label: `TH1 · Giao thẳng điểm: ${loc?.name || batch.hubLocationNote || batch.destinationLocationNodeId || 'Điểm trường'}`,
-      subNote: 'Dừng tại Bước 1'
-    };
-  }
-  if (type === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE) {
-    return {
-      icon: Building2,
-      badgeCls: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-      label: `TH2 · Về Kho Công ty: ${batch.hubLocationNote || 'Kho chính Công ty'}`,
-      subNote: 'Phân phát tiếp ở B2'
+      label: `Địa điểm lắp đặt: ${loc?.name || batch.hubLocationNote || batch.destinationLocationNodeId}`,
+      subNote: 'Chuyển sang B2 giao nhận'
     };
   }
   return {
-    icon: Warehouse,
-    badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
-    label: `TH3 · Điểm tập kết khác: ${batch.hubLocationNote || 'Điểm tập kết dự án'}`,
-    subNote: 'Phân phát tiếp ở B2'
+    icon: MapPin,
+    badgeCls: 'bg-slate-50 text-slate-700 border-slate-200',
+    label: batch.hubLocationNote ? `Địa điểm lắp đặt: ${batch.hubLocationNote}` : 'Chưa chọn điểm lắp đặt',
+    subNote: 'Chuyển sang B2 giao nhận'
   };
 }
 
@@ -450,7 +441,7 @@ export default function Step1ProcurementPanel({
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
                   }`}
                 >
-                  <strong>{row.assigneeName}</strong>: {row.orderCount} đơn · {row.totalUnits} ĐV ·{' '}
+                  <strong>{row.assigneeName}</strong>: {row.orderCount} đơn · {row.totalUnits} SP ·{' '}
                   <span className="tabular-nums">{formatVnd(row.totalAmount)}</span>
                 </button>
               ))}
@@ -537,12 +528,6 @@ export default function Step1ProcurementPanel({
                           <span>{destMeta.label}</span>
                           <span className="text-[10px] opacity-80 font-normal">({destMeta.subNote})</span>
                         </span>
-                        {(batch.destinationContactName || batch.destinationContactPhone) && (
-                          <span className="text-[11px] text-slate-500">
-                            Người nhận: <strong>{batch.destinationContactName || '—'}</strong>
-                            {batch.destinationContactPhone ? ` (${batch.destinationContactPhone})` : ''}
-                          </span>
-                        )}
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">
                           Thuế: {batch.taxType === 'TRUC_TIEP' ? 'Thu trực tiếp' : (batch.taxType === 'KHONG_CO' ? 'Không có' : 'VAT')}
                         </span>

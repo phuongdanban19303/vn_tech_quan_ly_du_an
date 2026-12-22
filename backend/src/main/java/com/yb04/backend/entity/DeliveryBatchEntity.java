@@ -55,7 +55,13 @@ public class DeliveryBatchEntity {
     @Column(name = "assignee_id", nullable = false, length = 64)
     private String assigneeId;
 
-    @Column(name = "location_node_id", nullable = false, length = 64)
+    @Column(name = "delivery_destination_type", length = 32)
+    private String deliveryDestinationType = "DIRECT_TO_SITE";
+
+    @Column(name = "hub_location_note", length = 255)
+    private String hubLocationNote = "";
+
+    @Column(name = "location_node_id", length = 64)
     private String locationNodeId;
 
     @Column(name = "receiver_contact_name")
@@ -117,6 +123,10 @@ public class DeliveryBatchEntity {
     public void setOffsiteWarehouseNote(String offsiteWarehouseNote) { this.offsiteWarehouseNote = offsiteWarehouseNote != null ? offsiteWarehouseNote : ""; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
+    public String getDeliveryDestinationType() { return deliveryDestinationType; }
+    public void setDeliveryDestinationType(String deliveryDestinationType) { this.deliveryDestinationType = deliveryDestinationType; }
+    public String getHubLocationNote() { return hubLocationNote; }
+    public void setHubLocationNote(String hubLocationNote) { this.hubLocationNote = hubLocationNote; }
     public String getLocationNodeId() { return locationNodeId; }
     public void setLocationNodeId(String locationNodeId) { this.locationNodeId = locationNodeId; }
     public String getReceiverContactName() { return receiverContactName; }

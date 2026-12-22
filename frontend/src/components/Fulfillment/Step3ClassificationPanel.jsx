@@ -82,7 +82,7 @@ export default function Step3ClassificationPanel({
       } else if (batch.deliveryBatchId) {
         await onUpdateDelivery(batch.deliveryBatchId, { requiresInstallation: nextValue });
       }
-      toast.success('Đã cập nhật phân loại lắp đặt cho lô hàng.');
+      toast.success('Đã cập nhật phân loại lắp đặt cho đơn hàng.');
     } catch (err) {
       toast.error(err?.message || 'Không thể cập nhật phân loại lắp đặt.');
     }
@@ -97,7 +97,7 @@ export default function Step3ClassificationPanel({
     try {
       await onUpdateProcurement(batch.procurementBatchId, { originScope: nextScope });
     } catch (err) {
-      toast.error(err?.message || 'Không thể đổi nguồn gốc lô hàng.');
+      toast.error(err?.message || 'Không thể đổi nguồn gốc đơn hàng.');
     }
   };
 
@@ -171,10 +171,10 @@ export default function Step3ClassificationPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-slate-900">
-            Bước 3: Danh sách sản phẩm Cần lắp đặt / Không cần lắp đặt theo Lô hàng
+            Bước 3: Danh sách sản phẩm Cần lắp đặt / Không cần lắp đặt theo Đơn hàng
           </h3>
           <p className="text-xs text-slate-500">
-            Xem trực tiếp từng sản phẩm trong lô hàng có cần lắp đặt hay không, chỉnh sửa phân loại hoặc thêm ghi chú nếu cần.
+            Xem trực tiếp từng sản phẩm trong đơn hàng có cần lắp đặt hay không, chỉnh sửa phân loại hoặc thêm ghi chú nếu cần.
           </p>
         </div>
 
@@ -218,10 +218,10 @@ export default function Step3ClassificationPanel({
               <div className="flex items-center justify-between gap-2 mb-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
                   <PackageCheck className="w-4 h-4" />
-                  Lô Không lắp đặt (Không LĐ)
+                  Đơn hàng Không lắp đặt (Không LĐ)
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold tabular-nums">
-                  {nonInstallBatches.length} lô hàng
+                  {nonInstallBatches.length} đơn hàng
                 </span>
               </div>
               <div className="text-[11px] text-emerald-700 font-medium">
@@ -238,10 +238,10 @@ export default function Step3ClassificationPanel({
               <div className="flex items-center justify-between gap-2 mb-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-800">
                   <Wrench className="w-4 h-4" />
-                  Lô Có lắp đặt (Có LĐ)
+                  Đơn hàng Có lắp đặt (Có LĐ)
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-bold tabular-nums">
-                  {installBatches.length} lô hàng
+                  {installBatches.length} đơn hàng
                 </span>
               </div>
               <div className="text-[11px] text-blue-700 font-medium">
@@ -253,7 +253,7 @@ export default function Step3ClassificationPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-slate-600 font-medium flex items-center gap-1.5">
               <GitFork className="w-3.5 h-3.5 text-blue-600" />
-              Lọc nhanh danh sách lô ({filtered.length}/{batches.length} lô):
+              Lọc nhanh danh sách đơn hàng ({filtered.length}/{batches.length} đơn hàng):
             </span>
             <div className="flex items-center gap-1">
               {[
@@ -280,7 +280,7 @@ export default function Step3ClassificationPanel({
       {/* Main View: Batches & Their Products Directly Visible */}
       {filtered.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl py-8 text-center text-xs text-slate-500">
-          Chưa có lô hàng nào trong nhóm này. Hãy tạo Lô nhập mua ở Bước 1.
+          Chưa có đơn hàng nào trong nhóm này. Hãy tạo Đơn nhập mua ở Bước 1.
         </div>
       ) : (
         <div className="space-y-4">
@@ -338,7 +338,7 @@ export default function Step3ClassificationPanel({
                             type="button"
                             onClick={() => handleCycleOrigin(batch)}
                             className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${originMeta.cls}`}
-                            title="Bấm để đổi phạm vi nguồn gốc lô"
+                            title="Bấm để đổi phạm vi nguồn gốc đơn hàng"
                           >
                             {originMeta.label}
                           </button>
@@ -352,7 +352,7 @@ export default function Step3ClassificationPanel({
                               : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           }`}
                         >
-                          {batch.requiresInstallation ? 'Lô: Có LĐ' : 'Lô: Không LĐ'}
+                          {batch.requiresInstallation ? 'Đơn hàng: Có LĐ' : 'Đơn hàng: Không LĐ'}
                         </button>
                       </>
                     )}
@@ -364,7 +364,7 @@ export default function Step3ClassificationPanel({
                   <div className="border-t border-slate-200">
                     {resolvedItems.length === 0 ? (
                       <div className="px-4 py-4 text-xs text-slate-400 italic">
-                        Lô hàng này chưa có danh sách mặt hàng chi tiết.
+                        Đơn hàng này chưa có danh sách mặt hàng chi tiết.
                       </div>
                     ) : (
                       <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">

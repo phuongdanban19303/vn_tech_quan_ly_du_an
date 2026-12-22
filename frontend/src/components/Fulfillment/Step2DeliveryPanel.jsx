@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Plus, Upload, CheckCircle2, AlertTriangle, Warehouse, MapPin, FileText, ChevronDown, ChevronRight, FileSpreadsheet, Eye, Share2, Trash2 } from 'lucide-react';
-import { DELIVERY_STATUSES } from '../../domain/fulfillment-delivery.js';
+import { Plus, Upload, CheckCircle2, AlertTriangle, Warehouse, MapPin, Building2, FileText, ChevronDown, ChevronRight, FileSpreadsheet, Eye, Trash2, ArrowRightCircle } from 'lucide-react';
+import { DELIVERY_STATUSES, TEMP_TRANSFER_STATUSES } from '../../domain/fulfillment-delivery.js';
+import { DELIVERY_DESTINATION_TYPES } from '../../domain/fulfillment-procurement.js';
 import {
   buildDistributionDraftsFromBatch,
   getReadyToDistributeBatches
@@ -67,6 +68,7 @@ export default function Step2DeliveryPanel({
   const [distReceipts, setDistReceipts] = useState([]);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [itemSplits, setItemSplits] = useState([]);
+  const [hasTempSplit, setHasTempSplit] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const readyHubBatches = getReadyToDistributeBatches(procurements, deliveries);
 
@@ -209,10 +211,10 @@ export default function Step2DeliveryPanel({
     batchName: procurements[0]?.batchName || '',
     requiresInstallation: procurements[0] ? procurements[0].requiresInstallation !== false : true,
     assigneeId: users[0]?.id || '',
-    locationNodeId: leafLocations[0]?.id || '',
+    deliveryDestinationType: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE,
+    locationNodeId: procurements[0]?.destinationLocationNodeId || leafLocations[0]?.id || '',
+    hubLocationNote: 'Kho chính Công ty',
     plannedDeliveryAt: new Date().toISOString().slice(0, 10),
-    siteReceivedPercent: 100,
-    offsiteStoredPercent: 0,
     offsiteWarehouseNote: '',
     incidentNote: '',
     shippingCost: 0,
@@ -220,17 +222,20 @@ export default function Step2DeliveryPanel({
     extraCostAmount: 0
   });
 
-  const buildSplitsForProc = (proc, offsitePct = 0) => {
+  const buildSplitsForProc = (proc) => {
     if (!proc || !Array.isArray(proc.items) || proc.items.length === 0) return [];
     return proc.items.map((it) => {
       const total = Number(it.qty) || 1;
-      const off = Math.round((total * offsitePct) / 100);
+      const prod = it.productId ? productMap.get(it.productId) : null;
       return {
         allocationId: it.allocationId || null,
         productId: it.productId || null,
+        productName: it.productName || prod?.name || it.productCode || 'Sản phẩm',
         totalDeliveredQty: total,
-        siteReceivedQty: total - off,
-        offsiteStoredQty: off
+        siteReceivedQty: total,
+        offsiteStoredQty: 0,
+        offsiteWarehouseNote: '',
+        tempTransferStatus: TEMP_TRANSFER_STATUSES.NONE
       };
     });
   };
@@ -247,17 +252,18 @@ export default function Step2DeliveryPanel({
   const handleOpenCreate = () => {
     setErrorMsg('');
     const firstProc = procurements[0] || null;
-    setItemSplits(buildSplitsForProc(firstProc, 0));
+    setItemSplits(buildSplitsForProc(firstProc));
+    setHasTempSplit(false);
     setForm((prev) => ({
       ...prev,
       code: `GN-${project.code}-${String(deliveries.length + 1).padStart(2, '0')}`,
       assigneeId: prev.assigneeId || users[0]?.id || '',
-      locationNodeId: prev.locationNodeId || leafLocations[0]?.id || '',
+      deliveryDestinationType: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE,
+      locationNodeId: firstProc?.destinationLocationNodeId || prev.locationNodeId || leafLocations[0]?.id || '',
+      hubLocationNote: 'Kho chính Công ty',
       procurementBatchId: firstProc?.id || '',
       batchName: firstProc?.batchName || '',
       requiresInstallation: firstProc ? firstProc.requiresInstallation !== false : true,
-      siteReceivedPercent: 100,
-      offsiteStoredPercent: 0,
       offsiteWarehouseNote: '',
       incidentNote: '',
       shippingCost: 0,
@@ -271,11 +277,12 @@ export default function Step2DeliveryPanel({
   const handleSelectProcurement = (procId) => {
     const selected = procMap.get(procId);
     if (selected) {
-      setItemSplits(buildSplitsForProc(selected, Number(form.offsiteStoredPercent || 0)));
+      setItemSplits(buildSplitsForProc(selected));
       setForm((prev) => ({
         ...prev,
         procurementBatchId: procId,
         batchName: selected.batchName || `Lô ${selected.code}`,
+        locationNodeId: selected.destinationLocationNodeId || prev.locationNodeId,
         requiresInstallation: selected.requiresInstallation !== false
       }));
       return;
@@ -287,27 +294,44 @@ export default function Step2DeliveryPanel({
   const handleCreate = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    if (form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && !form.locationNodeId) {
+      setErrorMsg('TH1 (Chở thẳng điểm lắp đặt) bắt buộc chọn Điểm lắp đặt trên Cây địa điểm.');
+      return;
+    }
+    if (form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && !form.hubLocationNote.trim()) {
+      setErrorMsg('TH3 (Điểm tập kết khác) bắt buộc nhập tên / địa chỉ điểm tập kết.');
+      return;
+    }
     try {
       const extraCosts = form.extraCostName.trim()
         ? [{ name: form.extraCostName.trim(), amount: Number(form.extraCostAmount || 0) }]
         : [];
-      const payloadItems = itemSplits.map((sp) => ({
-        allocationId: sp.allocationId,
-        totalDeliveredQty: Number(sp.totalDeliveredQty),
-        siteReceivedQty: Number(sp.siteReceivedQty),
-        offsiteStoredQty: Number(sp.offsiteStoredQty),
-        offsiteWarehouseNote: Number(sp.offsiteStoredQty) > 0 ? form.offsiteWarehouseNote : ''
-      }));
+      const payloadItems = itemSplits.map((sp) => {
+        const offQty = Number(sp.offsiteStoredQty || 0);
+        const siteQty = Number(sp.siteReceivedQty || 0);
+        return {
+          allocationId: sp.allocationId,
+          productId: sp.productId,
+          productName: sp.productName,
+          totalDeliveredQty: Number(sp.totalDeliveredQty),
+          siteReceivedQty: siteQty,
+          offsiteStoredQty: offQty,
+          offsiteWarehouseNote: offQty > 0 ? (sp.offsiteWarehouseNote?.trim() || form.offsiteWarehouseNote.trim() || 'Kho tạm') : '',
+          tempTransferStatus: offQty > 0 ? (sp.tempTransferStatus || TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE) : TEMP_TRANSFER_STATUSES.NONE
+        };
+      });
       await onCreateDelivery({
         code: form.code,
         procurementBatchId: form.procurementBatchId || null,
         batchName: form.batchName,
         requiresInstallation: form.requiresInstallation,
         assigneeId: form.assigneeId,
-        locationNodeId: form.locationNodeId,
+        deliveryDestinationType: form.deliveryDestinationType,
+        locationNodeId: form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE ? form.locationNodeId : (form.locationNodeId || null),
+        hubLocationNote: form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
+          ? (form.hubLocationNote.trim() || 'Kho chính Công ty')
+          : form.hubLocationNote.trim(),
         plannedDeliveryAt: form.plannedDeliveryAt || null,
-        siteReceivedPercent: Number(form.siteReceivedPercent),
-        offsiteStoredPercent: Number(form.offsiteStoredPercent),
         offsiteWarehouseNote: form.offsiteWarehouseNote,
         incidentNote: form.incidentNote,
         shippingCost: Number(form.shippingCost || 0),
@@ -319,6 +343,20 @@ export default function Step2DeliveryPanel({
       setShowCreate(false);
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tạo đợt giao nhận.');
+    }
+  };
+
+  const handleMarkItemTransferredToSite = async (delivery, itemIndex) => {
+    setErrorMsg('');
+    try {
+      const nextItems = (delivery.items || []).map((it, idx) =>
+        idx === itemIndex
+          ? { ...it, tempTransferStatus: TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE }
+          : it
+      );
+      await onUpdateDelivery(delivery.id, { items: nextItems });
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể cập nhật trạng thái chuyển kho tạm.');
     }
   };
 
@@ -392,9 +430,9 @@ export default function Step2DeliveryPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold text-slate-900">Bước 2: Giao nhận theo Lô hàng, Chia Kho tạm (%) &amp; Chi phí Vận chuyển</h3>
+          <h3 className="text-sm font-bold text-slate-900">Bước 2: Giao nhận thực tế từ NCC, 3 Trường hợp &amp; Theo dõi Kho tạm theo Sản phẩm</h3>
           <p className="text-xs text-slate-500">
-            Chọn trực tiếp <strong>Lô hàng từ Bước 1</strong> (hoặc nhập tên lô), chia tỷ lệ <strong>% tại điểm nhận / % gửi kho tạm</strong>, tự cộng chi phí vận chuyển và bắt buộc có <strong>Biên bản giao nhận</strong>.
+            Chọn <strong>Đơn hàng từ Bước 1</strong>, chỉ định <strong>Người phụ trách nhận</strong> (nhân sự công ty), chọn 3 TH bàn giao và nhập số lượng nhận/gửi kho tạm theo từng sản phẩm.
           </p>
         </div>
         {isLeader && (
@@ -428,66 +466,7 @@ export default function Step2DeliveryPanel({
         </div>
       )}
 
-      {/* Hub-and-Spoke Ready Batches from Step 1 */}
-      {readyHubBatches.length > 0 && (() => {
-        const pendingCount = readyHubBatches.filter((h) => !h.isFullyDistributed).length;
-        return (
-          <div className="bg-blue-50/60 border border-blue-200 rounded-xl p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
-                  <Share2 className="w-3.5 h-3.5 text-blue-600" />
-                  Lô hàng từ Bước 1 đã về Điểm tập kết ({readyHubBatches.length} lô · {pendingCount > 0 ? `${pendingCount} lô còn hàng cần phân phát` : 'Đã phân phát đủ 100%'})
-                </div>
-                <div className="text-[11px] text-blue-800/80">
-                  Lấy tự động từ các lô đã chốt <strong>Đã nhập hàng</strong> ở Bước 1 &amp; tự trừ số lượng đã chia xuống các điểm nhỏ bên dưới.
-                </div>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {readyHubBatches.map(({ batch, distributedCount, totalBatchQty, distributedQty, remainingQty, isFullyDistributed }) => (
-                <div key={batch.id} className="bg-white border border-blue-100 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                  <div className="min-w-0">
-                    <div className="font-bold text-slate-900 truncate">
-                      <span className="font-mono text-slate-500 mr-1.5">{batch.code}</span>
-                      {batch.batchName}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {formatDestinationLabel(batch) ? `${formatDestinationLabel(batch)} · ` : ''}
-                      {totalBatchQty > 0
-                        ? `Đã phân phát ${distributedQty}/${totalBatchQty} ĐV (${distributedCount} đợt)`
-                        : (batch.quantitySummary || `${(batch.items || []).length} mặt hàng`)}
-                      {' · '}
-                      <span className={isFullyDistributed ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                        {isFullyDistributed
-                          ? 'Đã phân phát đủ 100%'
-                          : (totalBatchQty > 0 ? `Còn ${remainingQty} ĐV chờ phân phát` : 'Chờ phân phát')}
-                      </span>
-                    </div>
-                  </div>
-                  {isFullyDistributed ? (
-                    <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Đã phân phát đủ
-                    </span>
-                  ) : (
-                    isLeader && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenDistribute(batch)}
-                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                      >
-                        <Share2 className="w-3 h-3" />
-                        {distributedCount > 0 ? 'Phân phát phần còn lại' : 'Phân phát lô này'}
-                      </button>
-                    )
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-      })()}
+      {/* Ready-to-deliver list replaced by direct Create Delivery flow per SPEC-022 */}
 
       {deliveries.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
@@ -544,15 +523,26 @@ export default function Step2DeliveryPanel({
                       )}
                     </div>
 
-                    <div className="text-xs text-slate-700 flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <strong>{loc?.name || del.locationNodeId}</strong>
-                      <span className="text-slate-500">
-                        • Đầu mối nhận: {del.receiverContactName || '—'} ({del.receiverContactPhone || '—'})
-                      </span>
+                    <div className="text-xs text-slate-700 flex flex-wrap items-center gap-1.5">
+                      {del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE ? (
+                        <>
+                          <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          <strong>TH2 · Về Kho Công ty: {del.hubLocationNote || 'Kho chính Công ty'}</strong>
+                        </>
+                      ) : del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB ? (
+                        <>
+                          <Warehouse className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <strong>TH3 · Điểm tập kết khác: {del.hubLocationNote || 'Kho tập kết'}</strong>
+                        </>
+                      ) : (
+                        <>
+                          <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <strong>TH1 · Điểm lắp đặt: {loc?.name || del.locationNodeId || 'Điểm trường'}</strong>
+                        </>
+                      )}
                     </div>
                     <div className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
-                      <strong>Phụ trách giao nhận:</strong>
+                      <strong>Người phụ trách nhận:</strong>
                       {isLeader ? (
                         <select
                           aria-label={`Phụ trách giao nhận ${del.code}`}
@@ -568,7 +558,7 @@ export default function Step2DeliveryPanel({
                         <span>{assignee?.fullName || del.assigneeId}</span>
                       )}
                       <span>• Ngày giao: <strong>{del.deliveredAt || del.plannedDeliveryAt || '—'}</strong></span>
-                      {linkedProc && <span className="ml-1 text-slate-500">• Từ lô B1: <strong>{linkedProc.code}</strong></span>}
+                      {linkedProc && <span className="ml-1 text-slate-500">• Từ đơn B1: <strong>{linkedProc.code}</strong></span>}
                     </div>
                   </div>
 
@@ -589,54 +579,53 @@ export default function Step2DeliveryPanel({
                   </div>
                 </div>
 
-                {/* Percentage Split Bar (Site vs Offsite Warehouse) */}
+                {/* Compact Quantity & Percentage Summary (No cluttered progress bar) */}
                 <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-700">Phân bổ nhận hàng của Lô tại điểm trường</span>
-                    <span className="tabular-nums">
-                      <strong className="text-emerald-700">{sitePct}% tại điểm nhận</strong>
-                      {offsitePct > 0 && (
-                        <>
-                          {' · '}
-                          <strong className="text-amber-700">{offsitePct}% gửi kho tạm</strong>
-                        </>
-                      )}
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden flex">
-                    <div className="bg-emerald-500 h-full" style={{ width: `${sitePct}%` }} />
-                    {offsitePct > 0 && <div className="bg-amber-500 h-full" style={{ width: `${offsitePct}%` }} />}
-                  </div>
+                  {(() => {
+                    const delItems = Array.isArray(del.items) ? del.items : [];
+                    const totalQty = delItems.reduce((s, it) => s + Number(it.totalDeliveredQty || 0), 0);
+                    const inTempQty = delItems.reduce(
+                      (s, it) => s + (it.tempTransferStatus === TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE ? 0 : Number(it.offsiteStoredQty || 0)),
+                      0
+                    );
+                    const atSiteQty = Math.max(0, totalQty - inTempQty);
+                    const computedSitePct = totalQty > 0 ? Math.round((atSiteQty * 100) / totalQty) : sitePct;
+                    const computedTempPct = totalQty > 0 ? Math.max(0, 100 - computedSitePct) : offsitePct;
+                    return (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {delItems.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(del.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                          >
+                            {expandedIds.has(del.id) ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                            Xem chi tiết SP ({delItems.length})
+                          </button>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold tabular-nums">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            Tại điểm nhận: {totalQty > 0 ? `${atSiteQty}/${totalQty} SP (${computedSitePct}%)` : `${computedSitePct}%`}
+                          </span>
+                          {(inTempQty > 0 || (totalQty === 0 && offsitePct > 0)) && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-semibold tabular-nums">
+                              <Warehouse className="w-3.5 h-3.5 text-amber-600" />
+                              Đang gửi kho tạm: {totalQty > 0 ? `${inTempQty}/${totalQty} SP (${computedTempPct}%)` : `${computedTempPct}%`}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {(del.offsiteWarehouseNote || del.incidentNote) && (
                     <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
                       <strong>Ghi chú kho tạm / phát sinh:</strong> {del.offsiteWarehouseNote || del.incidentNote}
                     </div>
                   )}
 
-                  {/* Contextual Offsite Item Badges + Expandable Full Item List */}
                   {(del.items || []).length > 0 && (
-                    <div className="pt-1 space-y-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {del.items
-                          .filter((it) => (it.offsiteStoredQty || 0) > 0)
-                          .map((it, idx) => {
-                            const alloc = allocMap.get(it.allocationId);
-                            const prod = alloc ? productMap.get(alloc.productId) : null;
-                            return (
-                              <span key={idx} className="px-2 py-0.5 rounded bg-amber-100/80 text-amber-900 text-[11px] font-medium">
-                                {prod?.name || it.allocationId}: gửi kho <strong>{it.offsiteStoredQty}/{it.totalDeliveredQty}</strong>
-                              </span>
-                            );
-                          })}
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(del.id)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                        >
-                          {expandedIds.has(del.id) ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-                          Xem chi tiết SP ({del.items.length})
-                        </button>
-                      </div>
+                    <div className="space-y-2">
 
                       {expandedIds.has(del.id) && (
                         <div className="overflow-x-auto border border-slate-200 rounded bg-white">
@@ -645,20 +634,50 @@ export default function Step2DeliveryPanel({
                               <tr>
                                 <th className="py-1.5 px-2.5 font-semibold">Mặt hàng</th>
                                 <th className="py-1.5 px-2.5 font-semibold text-right">Tổng giao</th>
-                                <th className="py-1.5 px-2.5 font-semibold text-right">Tại điểm nhận</th>
+                                <th className="py-1.5 px-2.5 font-semibold text-right">Nhận tại điểm</th>
                                 <th className="py-1.5 px-2.5 font-semibold text-right">Gửi kho tạm</th>
+                                <th className="py-1.5 px-2.5 font-semibold">Kho tạm &amp; Trạng thái</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
                               {del.items.map((it, idx) => {
                                 const alloc = allocMap.get(it.allocationId);
                                 const prod = alloc ? productMap.get(alloc.productId) : null;
+                                const offQty = Number(it.offsiteStoredQty || 0);
+                                const isTransferred = it.tempTransferStatus === TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE;
                                 return (
                                   <tr key={idx}>
-                                    <td className="py-1.5 px-2.5 font-medium text-slate-900">{prod?.name || it.allocationId}</td>
+                                    <td className="py-1.5 px-2.5 font-medium text-slate-900">{it.productName || prod?.name || it.allocationId}</td>
                                     <td className="py-1.5 px-2.5 text-right font-bold tabular-nums">{it.totalDeliveredQty}</td>
                                     <td className="py-1.5 px-2.5 text-right text-emerald-700 font-semibold tabular-nums">{it.siteReceivedQty}</td>
-                                    <td className="py-1.5 px-2.5 text-right text-amber-700 font-semibold tabular-nums">{it.offsiteStoredQty}</td>
+                                    <td className="py-1.5 px-2.5 text-right text-amber-700 font-semibold tabular-nums">{offQty}</td>
+                                    <td className="py-1.5 px-2.5">
+                                      {offQty === 0 ? (
+                                        <span className="text-[11px] text-emerald-700 font-medium">Đủ tại điểm nhận</span>
+                                      ) : isTransferred ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                                          <CheckCircle2 className="w-3 h-3" />
+                                          Đã chuyển về điểm lắp đặt ({it.offsiteWarehouseNote || del.offsiteWarehouseNote || 'Kho tạm'})
+                                        </span>
+                                      ) : (
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+                                            <Warehouse className="w-3 h-3" />
+                                            Đang ở kho tạm: {it.offsiteWarehouseNote || del.offsiteWarehouseNote || 'Chưa ghi tên'}
+                                          </span>
+                                          {editable && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleMarkItemTransferredToSite(del, idx)}
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-semibold cursor-pointer"
+                                            >
+                                              <ArrowRightCircle className="w-3 h-3" />
+                                              Đã chuyển về điểm lắp đặt
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
+                                    </td>
                                   </tr>
                                 );
                               })}
@@ -936,13 +955,13 @@ export default function Step2DeliveryPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Lô hàng từ Bước 1 (tùy chọn)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Đơn hàng từ Bước 1 (tùy chọn)</label>
               <select
                 value={form.procurementBatchId}
                 onChange={(e) => handleSelectProcurement(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
               >
-                <option value="">— Tự nhập tên lô độc lập —</option>
+                <option value="">— Tự nhập tên đơn hàng độc lập —</option>
                 {procurements.map((p) => (
                   <option key={p.id} value={p.id}>
                     [{p.code}] {p.batchName || p.code} ({p.requiresInstallation === false ? 'Không LĐ' : 'Có LĐ'})
@@ -953,7 +972,7 @@ export default function Step2DeliveryPanel({
 
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên lô hàng giao nhận *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đơn hàng giao nhận *</label>
                 <input
                   type="text"
                   required
@@ -976,107 +995,187 @@ export default function Step2DeliveryPanel({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm nhận hàng (Nút lá trên Cây địa điểm) *</label>
-              <LocationTreeSelect
-                locations={projectLocations}
-                value={form.locationNodeId}
-                onChange={(val) => setForm({ ...form, locationNodeId: val })}
-                leafOnly
-                ariaLabel="Điểm nhận hàng"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nhận tại điểm (%)</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={form.siteReceivedPercent}
-                  onChange={(e) => {
-                    const site = Math.max(0, Math.min(100, Number(e.target.value || 0)));
-                    setForm({ ...form, siteReceivedPercent: site, offsiteStoredPercent: 100 - site });
-                  }}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums"
-                />
+            <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50/40 p-3">
+              <label className="block text-xs font-bold text-slate-900">Địa điểm Nhà cung cấp bàn giao hàng (3 trường hợp) *</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {[
+                  { type: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE, label: 'TH1: Điểm lắp đặt', icon: MapPin },
+                  { type: DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE, label: 'TH2: Kho Công ty', icon: Building2 },
+                  { type: DELIVERY_DESTINATION_TYPES.OTHER_HUB, label: 'TH3: Điểm tập kết khác', icon: Warehouse }
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  const active = form.deliveryDestinationType === opt.type;
+                  return (
+                    <button
+                      key={opt.type}
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          deliveryDestinationType: opt.type,
+                          hubLocationNote:
+                            opt.type === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
+                              ? 'Kho chính Công ty'
+                              : (opt.type === DELIVERY_DESTINATION_TYPES.OTHER_HUB && prev.hubLocationNote === 'Kho chính Công ty' ? '' : prev.hubLocationNote)
+                        }))
+                      }
+                      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer ${
+                        active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Gửi kho tạm (%)</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={form.offsiteStoredPercent}
-                  onChange={(e) => {
-                    const off = Math.max(0, Math.min(100, Number(e.target.value || 0)));
-                    setForm({ ...form, offsiteStoredPercent: off, siteReceivedPercent: 100 - off });
-                    if (form.procurementBatchId) {
-                      setItemSplits(buildSplitsForProc(procMap.get(form.procurementBatchId), off));
-                    }
-                  }}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums"
-                />
-              </div>
-            </div>
 
-            {Number(form.offsiteStoredPercent) > 0 && itemSplits.length > 0 && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 space-y-1.5">
-                <div className="text-xs font-bold text-amber-900">Chi tiết SL gửi kho tạm từng mặt hàng trong lô:</div>
-                <div className="space-y-1 max-h-32 overflow-y-auto">
-                  {itemSplits.map((sp, idx) => {
-                    const al = allocMap.get(sp.allocationId);
-                    const p = al ? productMap.get(al.productId) : null;
-                    return (
-                      <div key={sp.allocationId} className="grid grid-cols-12 items-center gap-2 text-xs bg-white px-2 py-1 rounded border border-amber-200">
-                        <span className="col-span-6 truncate font-medium text-slate-800">{p?.name || sp.allocationId} (Tổng {sp.totalDeliveredQty})</span>
-                        <div className="col-span-3 flex items-center gap-1">
-                          <span className="text-[10px] text-slate-500">Điểm:</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max={sp.totalDeliveredQty}
-                            value={sp.siteReceivedQty}
-                            onChange={(e) => {
-                              const site = Math.max(0, Math.min(sp.totalDeliveredQty, Number(e.target.value || 0)));
-                              setItemSplits((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, siteReceivedQty: site, offsiteStoredQty: row.totalDeliveredQty - site } : row))
-                              );
-                            }}
-                            className="w-full rounded border border-slate-300 px-1 py-0.5 text-xs tabular-nums"
-                          />
-                        </div>
-                        <div className="col-span-3 flex items-center gap-1">
-                          <span className="text-[10px] text-amber-700">Kho:</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max={sp.totalDeliveredQty}
-                            value={sp.offsiteStoredQty}
-                            onChange={(e) => {
-                              const off = Math.max(0, Math.min(sp.totalDeliveredQty, Number(e.target.value || 0)));
-                              setItemSplits((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, offsiteStoredQty: off, siteReceivedQty: row.totalDeliveredQty - off } : row))
-                              );
-                            }}
-                            className="w-full rounded border border-amber-300 px-1 py-0.5 text-xs tabular-nums"
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
+              {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm lắp đặt (Cây địa điểm) *</label>
+                  <LocationTreeSelect
+                    locations={projectLocations}
+                    value={form.locationNodeId}
+                    onChange={(val) => setForm({ ...form, locationNodeId: val })}
+                    leafOnly
+                    ariaLabel="Điểm nhận hàng"
+                  />
                 </div>
+              )}
+
+              {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tên &amp; Địa chỉ Điểm tập kết khác *</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.hubLocationNote}
+                    onChange={(e) => setForm({ ...form, hubLocationNote: e.target.value })}
+                    placeholder="VD: Kho tạm UBND xã Yên Bài..."
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
+                  />
+                </div>
+              )}
+            </div>
+
+            {itemSplits.length > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={hasTempSplit}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setHasTempSplit(checked);
+                      if (!checked) {
+                        setItemSplits((prev) =>
+                          prev.map((row) => ({
+                            ...row,
+                            siteReceivedQty: row.totalDeliveredQty,
+                            offsiteStoredQty: 0,
+                            offsiteWarehouseNote: '',
+                            tempTransferStatus: TEMP_TRANSFER_STATUSES.NONE
+                          }))
+                        );
+                      }
+                    }}
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                  <span>Có gửi một phần sang kho tạm / kho khác (điểm nhận không đủ chứa)</span>
+                </label>
+
+                {!hasTempSplit ? (
+                  <div className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-1.5 font-medium">
+                    Mặc định nhận đủ 100% số lượng ({itemSplits.reduce((s, r) => s + Number(r.totalDeliveredQty || 0), 0)} SP) tại điểm đã chọn.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {itemSplits.map((sp, idx) => {
+                      const al = allocMap.get(sp.allocationId);
+                      const p = sp.productId ? productMap.get(sp.productId) : (al ? productMap.get(al.productId) : null);
+                      const total = Number(sp.totalDeliveredQty || 0);
+                      const off = Number(sp.offsiteStoredQty || 0);
+                      const site = Math.max(0, total - off);
+                      const sitePctRow = total > 0 ? Math.round((site * 100) / total) : 100;
+                      const offPctRow = total > 0 ? Math.max(0, 100 - sitePctRow) : 0;
+                      const hasTemp = off > 0;
+                      return (
+                        <div key={sp.productId || sp.allocationId || idx} className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-2 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="font-semibold text-slate-900">
+                                {sp.productName || p?.name || sp.allocationId}
+                              </div>
+                              <div className="text-[11px] text-slate-500 tabular-nums">
+                                Tổng đặt: <strong>{total}</strong> · Nhận tại điểm: <strong className="text-emerald-700">{site} ({sitePctRow}%)</strong>
+                                {hasTemp && (
+                                  <> · Gửi kho: <strong className="text-amber-700">{off} ({offPctRow}%)</strong></>
+                                )}
+                              </div>
+                            </div>
+                            <label className="flex items-center gap-1.5">
+                              <span className="text-[11px] text-amber-800 font-semibold">SL gửi kho tạm:</span>
+                              <input
+                                type="number"
+                                min="0"
+                                max={total}
+                                value={off}
+                                onChange={(e) => {
+                                  const nextOff = Math.max(0, Math.min(total, Number(e.target.value || 0)));
+                                  const nextSite = total - nextOff;
+                                  setItemSplits((prev) =>
+                                    prev.map((row, i) => (i === idx ? {
+                                      ...row,
+                                      siteReceivedQty: nextSite,
+                                      offsiteStoredQty: nextOff,
+                                      tempTransferStatus: nextOff > 0 ? (row.tempTransferStatus === TEMP_TRANSFER_STATUSES.NONE ? TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE : row.tempTransferStatus) : TEMP_TRANSFER_STATUSES.NONE
+                                    } : row))
+                                  );
+                                }}
+                                className="w-16 rounded border border-amber-300 px-1.5 py-1 text-xs tabular-nums text-right"
+                              />
+                            </label>
+                          </div>
+                          {hasTemp && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-slate-100">
+                              <input
+                                type="text"
+                                value={sp.offsiteWarehouseNote || ''}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setItemSplits((prev) => prev.map((row, i) => (i === idx ? { ...row, offsiteWarehouseNote: val } : row)));
+                                }}
+                                placeholder="Tên kho tạm cho sản phẩm này..."
+                                className="w-full rounded border border-amber-300 px-2 py-1 text-[11px]"
+                              />
+                              <select
+                                value={sp.tempTransferStatus || TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setItemSplits((prev) => prev.map((row, i) => (i === idx ? { ...row, tempTransferStatus: val } : row)));
+                                }}
+                                className="w-full rounded border border-amber-300 px-2 py-1 text-[11px] bg-white"
+                              >
+                                <option value={TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE}>Đang ở kho tạm</option>
+                                <option value={TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE}>Đã chuyển về điểm lắp đặt</option>
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Ghi chú kho tạm / phát sinh (bắt buộc nếu gửi kho tạm &gt; 0%)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Ghi chú chung kho tạm / giao nhận</label>
               <input
                 type="text"
                 value={form.offsiteWarehouseNote}
                 onChange={(e) => setForm({ ...form, offsiteWarehouseNote: e.target.value })}
-                placeholder="VD: Điểm nhận chỉ chứa được 50%, 50% gửi kho phụ Ba Vì..."
+                placeholder="VD: Kho trường chỉ nhận được 7 chiếc, 3 chiếc gửi kho tạm..."
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
               />
             </div>
@@ -1169,7 +1268,7 @@ export default function Step2DeliveryPanel({
           context={{ project, users, locations: projectLocations, procurements, deliveries, allocations }}
           previewColumns={[
             { key: 'code', label: 'Mã đợt' },
-            { key: 'batchName', label: 'Tên lô' },
+            { key: 'batchName', label: 'Tên đơn hàng' },
             { key: 'locationLabel', label: 'Điểm nhận' },
             { key: 'siteReceivedPercent', label: '% Điểm / Gửi nhờ', render: (r) => `${r.siteReceivedPercent}% / ${r.offsiteStoredPercent}%` },
             { key: 'shippingCost', label: 'CP Vận chuyển', render: (r) => formatVnd(r.shippingCost || 0) }

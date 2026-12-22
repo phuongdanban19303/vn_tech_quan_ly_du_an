@@ -26,27 +26,6 @@ import { readXlsxRowsFromArrayBuffer } from '../../utils/xlsxReader.js';
 import { downloadXlsxTemplate } from '../../utils/xlsxWriter.js';
 import LocationTreeSelect from '../Common/LocationTreeSelect.jsx';
 
-const DESTINATION_OPTIONS = [
-  {
-    type: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE,
-    shortLabel: 'TH1: Chở thẳng Điểm lắp đặt',
-    hint: 'NCC giao thẳng xuống điểm trường trong Cây địa điểm (dừng tại Bước 1)',
-    icon: MapPin
-  },
-  {
-    type: DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE,
-    shortLabel: 'TH2: Về Kho Công ty',
-    hint: 'NCC giao về kho/trụ sở chính công ty để phân phát ở Bước 2',
-    icon: Building2
-  },
-  {
-    type: DELIVERY_DESTINATION_TYPES.OTHER_HUB,
-    shortLabel: 'TH3: Điểm tập kết khác',
-    hint: 'NCC giao tới kho tạm / bãi tập kết riêng để phân phát ở Bước 2',
-    icon: Warehouse
-  }
-];
-
 function computeNextPoCode(projectCode, procurements = []) {
   const existing = new Set((procurements || []).map((p) => String(p.code || '').toUpperCase()));
   let seq = (procurements || []).length + 1;
@@ -237,32 +216,11 @@ export default function Step1OrderFormModal({
     }
   };
 
-  const handleDestinationTypeChange = (nextType) => {
-    setForm((prev) => ({
-      ...prev,
-      deliveryDestinationType: nextType,
-      hubLocationNote:
-        nextType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
-          ? (prev.hubLocationNote && prev.hubLocationNote !== '' ? prev.hubLocationNote : 'Kho chính Công ty')
-          : nextType === DELIVERY_DESTINATION_TYPES.OTHER_HUB
-            ? (prev.hubLocationNote === 'Kho chính Công ty' ? '' : prev.hubLocationNote)
-            : prev.hubLocationNote
-    }));
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     if (selectedEntries.length === 0) {
       setErrorMsg('Vui lòng tích chọn ít nhất 1 mặt hàng từ danh mục (hoặc Import Excel vào Đơn).');
-      return;
-    }
-    if (form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && !form.destinationLocationNodeId) {
-      setErrorMsg('TH1 (Chở thẳng điểm lắp đặt) bắt buộc chọn 1 điểm nhận hàng từ Cây địa điểm dự án.');
-      return;
-    }
-    if (form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && !form.hubLocationNote.trim()) {
-      setErrorMsg('TH3 (Điểm tập kết khác) bắt buộc nhập tên / địa chỉ điểm tập kết.');
       return;
     }
 
@@ -283,23 +241,19 @@ export default function Step1OrderFormModal({
       batchName: autoName,
       originScope,
       requiresInstallation,
-      quantitySummary: `${selectedEntries.length} mặt hàng · ${totalUnits} ĐV`,
+      quantitySummary: `${selectedEntries.length} mặt hàng · ${totalUnits} SP`,
       assigneeId: form.assigneeId,
       assigneeRole: form.assigneeRole,
       supplierId: form.supplierId,
       orderedAt: form.orderedAt,
       supplierPromisedAt: form.supplierPromisedAt || null,
-      deliveryDestinationType: form.deliveryDestinationType,
-      destinationLocationNodeId:
-        form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE
-          ? form.destinationLocationNodeId
-          : null,
-      hubLocationNote:
-        form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
-          ? (form.hubLocationNote.trim() || 'Kho chính Công ty')
-          : form.hubLocationNote.trim(),
-      destinationContactName: form.destinationContactName.trim(),
-      destinationContactPhone: form.destinationContactPhone.trim(),
+      deliveryDestinationType: form.destinationLocationNodeId
+        ? DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE
+        : DELIVERY_DESTINATION_TYPES.OTHER_HUB,
+      destinationLocationNodeId: form.destinationLocationNodeId || null,
+      hubLocationNote: '',
+      destinationContactName: '',
+      destinationContactPhone: '',
       routeNote: form.routeNote.trim(),
       taxType: form.taxType,
       expectedDocTypes: form.expectedDocTypes,
@@ -429,76 +383,35 @@ export default function Step1OrderFormModal({
             </div>
           </div>
 
-          {/* 3 Delivery Destination Cases (TH1 / TH2 / TH3) */}
-          <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 space-y-3">
-            <div className="font-bold text-slate-900">Địa điểm Nhà cung cấp bàn giao hàng (3 trường hợp) *</div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-              {DESTINATION_OPTIONS.map((opt) => {
-                const Icon = opt.icon;
-                const active = form.deliveryDestinationType === opt.type;
-                return (
-                  <button
-                    key={opt.type}
-                    type="button"
-                    onClick={() => handleDestinationTypeChange(opt.type)}
-                    className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${active
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
-                      }`}
-                  >
-                    <div className="flex items-center gap-1.5 font-bold">
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span>{opt.shortLabel}</span>
-                    </div>
-                    <div className={`text-[11px] mt-0.5 ${active ? 'text-blue-100' : 'text-slate-500'}`}>
-                      {opt.hint}
-                    </div>
-                  </button>
-                );
-              })}
+          {/* Install Location (from Location Tree) */}
+          <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 space-y-2.5">
+            <div className="font-bold text-slate-900 flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-blue-600" />
+              Địa điểm lắp đặt của đơn hàng (Cây địa điểm)
             </div>
-
-            {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white rounded-lg p-3 border border-blue-100">
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Chọn Điểm lắp đặt / Điểm trường nhận hàng (Cây địa điểm) *
-                  </label>
-                  <LocationTreeSelect
-                    locations={projectLocations}
-                    value={form.destinationLocationNodeId}
-                    onChange={(locId) => setForm({ ...form, destinationLocationNodeId: locId })}
-                    leafOnly
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Ghi chú nhận tại điểm</label>
-                  <input
-                    type="text"
-                    value={form.routeNote}
-                    onChange={(e) => setForm({ ...form, routeNote: e.target.value })}
-                    placeholder="VD: Giao giờ hành chính..."
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-                  />
-                </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white rounded-lg p-3 border border-blue-100">
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Chọn Điểm lắp đặt / Điểm trường (Cây địa điểm dự án)
+                </label>
+                <LocationTreeSelect
+                  locations={projectLocations}
+                  value={form.destinationLocationNodeId}
+                  onChange={(locId) => setForm({ ...form, destinationLocationNodeId: locId })}
+                  leafOnly
+                />
               </div>
-            )}
-
-            {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && (
-              <div className="bg-white rounded-lg p-3 border border-blue-100">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Tên &amp; Địa chỉ Điểm tập kết khác *</label>
-                  <input
-                    type="text"
-                    required
-                    value={form.hubLocationNote}
-                    onChange={(e) => setForm({ ...form, hubLocationNote: e.target.value })}
-                    placeholder="VD: Kho tạm UBND xã Yên Bài..."
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-                  />
-                </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Ghi chú địa điểm lắp đặt</label>
+                <input
+                  type="text"
+                  value={form.routeNote}
+                  onChange={(e) => setForm({ ...form, routeNote: e.target.value })}
+                  placeholder="VD: Lắp tầng 2 phòng học..."
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                />
               </div>
-            )}
+            </div>
           </div>
 
           {/* 159-Item Product Picker + Direct Excel Import */}
@@ -657,7 +570,7 @@ export default function Step1OrderFormModal({
 
             <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-600">
-                Đã chọn <strong>{selectedEntries.length}</strong> mặt hàng · Tổng <strong>{totalUnits}</strong> ĐV
+                Đã chọn <strong>{selectedEntries.length}</strong> mặt hàng · Tổng <strong>{totalUnits}</strong> SP
               </span>
               <span className="font-bold text-blue-700 text-sm tabular-nums">
                 Tổng Thành tiền Đơn: {formatVnd(totalAmount)}
