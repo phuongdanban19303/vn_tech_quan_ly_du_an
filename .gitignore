@@ -9,6 +9,7 @@ backend/target/
 .env
 .env.prod
 .env.dev
+.env.monitoring
 .env.local
 .env.*.local
 uploads/
