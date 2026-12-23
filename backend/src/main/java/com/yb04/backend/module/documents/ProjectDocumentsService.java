@@ -192,8 +192,6 @@ public class ProjectDocumentsService {
             String createdAt
     ) {
         if (stepMap == null) return;
-        Object rawFiles = stepMap.get("files");
-        if (!(rawFiles instanceof List<?> files)) return;
         String defaultDocType = switch (stepCode) {
             case "DT_B1" -> "BAO_GIA";
             case "DT_B2" -> "DU_TOAN";
@@ -201,22 +199,67 @@ public class ProjectDocumentsService {
             case "DT_B4" -> "HOP_DONG";
             default -> "KHAC";
         };
-        int idx = 0;
-        for (Object item : files) {
-            if (!(item instanceof Map<?, ?> rawFile)) continue;
-            idx++;
-            Map<String, Object> file = copyMap(rawFile);
-            String fileName = file.get("fileName") != null ? String.valueOf(file.get("fileName")) : ("Tài liệu " + stepCode + " #" + idx);
-            String docType = file.get("docType") != null && !String.valueOf(file.get("docType")).isBlank()
-                    ? String.valueOf(file.get("docType"))
-                    : defaultDocType;
-            out.add(buildSourceDoc(
-                    "src-bid-" + bidPackageId + "-" + stepCode + "-" + idx,
-                    projectId, bidPackageId, null,
-                    phase, stepCode, docType,
-                    fileName,
-                    defaultAssigneeId, null, file, createdAt
-            ));
+        String stepAssigneeId = switch (stepCode) {
+            case "DT_B4" -> firstNonBlank(asString(stepMap.get("signerId")), defaultAssigneeId);
+            default -> firstNonBlank(asString(stepMap.get("assigneeId")), defaultAssigneeId);
+        };
+
+        // Direct files array (DT_B1, DT_B2, DT_B4, or optional flat files on DT_B3)
+        Object rawFiles = stepMap.get("files");
+        if (rawFiles instanceof List<?> files) {
+            int idx = 0;
+            for (Object item : files) {
+                if (!(item instanceof Map<?, ?> rawFile)) continue;
+                idx++;
+                Map<String, Object> file = copyMap(rawFile);
+                String fileName = file.get("fileName") != null ? String.valueOf(file.get("fileName")) : ("Tài liệu " + stepCode + " #" + idx);
+                String docType = file.get("docType") != null && !String.valueOf(file.get("docType")).isBlank()
+                        ? String.valueOf(file.get("docType"))
+                        : defaultDocType;
+                String uploaderOrOwner = firstNonBlank(asString(file.get("uploadedBy")), stepAssigneeId);
+                out.add(buildSourceDoc(
+                        "src-bid-" + bidPackageId + "-" + stepCode + "-" + idx,
+                        projectId, bidPackageId, null,
+                        phase, stepCode, docType,
+                        fileName,
+                        uploaderOrOwner, null, file, createdAt
+                ));
+            }
+        }
+
+        // Nested requiredDocuments[*].files (DT_B3 Checklist 6 bộ hồ sơ)
+        if ("DT_B3".equals(stepCode) && stepMap.get("requiredDocuments") instanceof List<?> reqDocs) {
+            int docIdx = 0;
+            for (Object rawDoc : reqDocs) {
+                if (!(rawDoc instanceof Map<?, ?> docMap)) continue;
+                docIdx++;
+                Object docFilesObj = docMap.get("files");
+                if (!(docFilesObj instanceof List<?> docFiles) || docFiles.isEmpty()) continue;
+
+                String docId = docMap.get("id") != null && !String.valueOf(docMap.get("id")).isBlank()
+                        ? String.valueOf(docMap.get("id")).trim()
+                        : ("doc" + docIdx);
+                String docName = docMap.get("name") != null ? String.valueOf(docMap.get("name")).trim() : ("Hồ sơ #" + docIdx);
+                String docOwner = firstNonBlank(asString(docMap.get("ownerId")), stepAssigneeId);
+                String docDue = asString(docMap.get("targetDueAt"));
+
+                int fileIdx = 0;
+                for (Object item : docFiles) {
+                    if (!(item instanceof Map<?, ?> rawFile)) continue;
+                    fileIdx++;
+                    Map<String, Object> file = copyMap(rawFile);
+                    String fileName = file.get("fileName") != null ? String.valueOf(file.get("fileName")) : ("Tệp #" + fileIdx);
+                    String title = docName.isEmpty() ? fileName : (docName + " — " + fileName);
+                    String assignee = firstNonBlank(docOwner, asString(file.get("uploadedBy")));
+                    out.add(buildSourceDoc(
+                            "src-bid-" + bidPackageId + "-DT_B3-" + docId + "-" + fileIdx,
+                            projectId, bidPackageId, null,
+                            phase, stepCode, "HO_SO_THAU",
+                            title,
+                            assignee, docDue, file, createdAt
+                    ));
+                }
+            }
         }
     }
 

@@ -84,15 +84,6 @@ export function updateStep1Quotation(pkg, patch, { users = [] } = {}) {
     ? assertEnumValue(updates.sendStatus, STEP1_SEND_STATUSES, 'Trạng thái gửi báo giá')
     : prevStep1.sendStatus;
 
-  const files = Array.isArray(prevStep1.files) ? prevStep1.files : [];
-  if (sendStatus === 'da_gui' && files.length === 0) {
-    throw new DomainError(
-      ERROR_CODES.MISSING_REQUIRED_FILE,
-      400,
-      'Phải tải lên ít nhất 1 file báo giá trước khi chuyển sang Đã gửi.'
-    );
-  }
-
   const result = updates.result !== undefined
     ? assertEnumValue(updates.result, STEP1_RESULTS, 'Kết quả báo giá')
     : prevStep1.result;
@@ -196,16 +187,8 @@ export function updateStep2Estimation(pkg, patch, { users = [], now = new Date()
     ? assertEnumValue(updates.status, STEP2_STATUSES, 'Trạng thái Bước 2')
     : prevStep2.status;
 
-  const files = Array.isArray(prevStep2.files) ? prevStep2.files : [];
   if (status === 'completed') {
     requireNonEmptyString(assigneeId, 'Người lập dự toán');
-    if (files.length === 0) {
-      throw new DomainError(
-        ERROR_CODES.MISSING_REQUIRED_FILE,
-        400,
-        'Phải tải lên ít nhất 1 file dự toán trước khi hoàn tất Bước 2.'
-      );
-    }
   }
 
   let completedAt = updates.completedAt !== undefined

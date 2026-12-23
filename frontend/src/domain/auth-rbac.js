@@ -11,7 +11,7 @@ export const SYSTEM_ROLES = Object.freeze({
 });
 
 export const SYSTEM_ROLE_LABELS = Object.freeze({
-  LEADER: 'Leader dự án',
+  LEADER: 'Admin',
   STAFF: 'Nhân viên'
 });
 

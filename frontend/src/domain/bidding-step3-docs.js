@@ -530,13 +530,6 @@ export function reviewBidDocument(pkg, docId, input) {
   assertDocumentNotApproved(existing);
 
   const nextStatus = assertEnumValue(data.status, ['approved', 'revision_needed'], 'Trạng thái rà soát');
-  if (existing.files.length === 0) {
-    throw new DomainError(
-      ERROR_CODES.MISSING_REQUIRED_FILE,
-      400,
-      'Chưa có file đính kèm để rà soát hồ sơ này.'
-    );
-  }
 
   const nextDocs = [...step3.requiredDocuments];
   nextDocs[index] = {
@@ -672,19 +665,6 @@ export function finalizeStep3Result(pkg, input, { now = new Date().toISOString()
   const resultNote = data.resultNote !== undefined
     ? optionalString(data.resultNote, 'Ghi chú kết quả đấu thầu')
     : step3.resultNote;
-
-  if (result === 'duyet') {
-    const missingRequired = step3.requiredDocuments.filter(
-      (doc) => doc.isRequired !== false && doc.files.length === 0
-    );
-    if (missingRequired.length > 0) {
-      throw new DomainError(
-        ERROR_CODES.INCOMPLETE_REQUIRED_DOCUMENTS,
-        409,
-        `Chưa đủ hồ sơ bắt buộc để duyệt: còn thiếu ${missingRequired.map((d) => d.name).join(', ')}.`
-      );
-    }
-  }
 
   let nextOverallStatus = current.overallStatus;
   let nextStepStatus = step3.stepStatus;

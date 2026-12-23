@@ -26,17 +26,21 @@ public class FileStorageController {
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ApiResponse<Map<String, Object>> uploadMultipart(@RequestParam("file") MultipartFile file) {
-        return ApiResponse.ok(fileStorageService.storeMultipart(file), "Đã tải file lên máy chủ.");
+    public ApiResponse<Map<String, Object>> uploadMultipart(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "relativePath", required = false) String relativePath
+    ) {
+        return ApiResponse.ok(fileStorageService.storeMultipart(file, relativePath), "Đã tải file lên máy chủ.");
     }
 
     @PostMapping(value = "/upload-base64", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ApiResponse<Map<String, Object>> uploadBase64(@RequestBody Map<String, Object> body) {
         String fileName = body != null && body.get("fileName") != null ? String.valueOf(body.get("fileName")) : "";
         String mimeType = body != null && body.get("mimeType") != null ? String.valueOf(body.get("mimeType")) : "";
+        String relativePath = body != null && body.get("relativePath") != null ? String.valueOf(body.get("relativePath")) : null;
         Object rawContent = body != null ? (body.get("dataUrl") != null ? body.get("dataUrl") : body.get("contentBase64")) : null;
         String dataUrl = rawContent != null ? String.valueOf(rawContent) : "";
-        return ApiResponse.ok(fileStorageService.storeBase64(fileName, mimeType, dataUrl), "Đã tải file lên máy chủ.");
+        return ApiResponse.ok(fileStorageService.storeBase64(fileName, mimeType, dataUrl, relativePath), "Đã tải file lên máy chủ.");
     }
 
     @GetMapping("/{fileId}/content")

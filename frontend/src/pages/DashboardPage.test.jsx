@@ -35,7 +35,7 @@ describe('T10: DashboardPage — Tổng quan Dự án với 4 biểu đồ tươ
 
   it('khi chuyển sang dự án BV26, Tổng quan Dự án hiển thị đúng dữ liệu Triển khai của BV26', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Chọn dự án/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Đổi nhanh dự án/i }));
     fireEvent.click(screen.getByRole('button', { name: /Dự án Thiết bị Trường học Ba Vì 2026/i }));
 
     expect(screen.getAllByText(/Dự án Thiết bị Trường học Ba Vì 2026/i).length).toBeGreaterThanOrEqual(1);

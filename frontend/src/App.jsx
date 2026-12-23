@@ -40,15 +40,25 @@ import MyDailyTasksPage from './pages/MyDailyTasksPage.jsx';
 import DailyOverviewPage from './pages/DailyOverviewPage.jsx';
 import DailyDocumentsPage from './pages/DailyDocumentsPage.jsx';
 import ProjectDocumentsPage from './pages/ProjectDocumentsPage.jsx';
+import ProjectsHubPage from './pages/ProjectsHubPage.jsx';
+import {
+  buildUnifiedProjectEntities,
+  filterProjectScopedTasks,
+  resolveEntityContext
+} from './utils/workspaceContext.js';
 
 const ACTIVE_TAB_STORAGE_KEY = 'yb04_active_tab_v1';
 const ACTIVE_PROJECT_STORAGE_KEY = 'yb04_active_project_v1';
+const ACTIVE_ENTITY_STORAGE_KEY = 'yb04_active_entity_v1';
 const VALID_TABS = new Set([
+  'projects_hub',
   'portfolio',
   'bidding',
+  'documents',
   'daily_tasks',
   'my_daily_tasks',
   'daily_overview',
+  'daily_documents',
   'dashboard',
   'tasks',
   'fulfillment',
@@ -128,13 +138,17 @@ export default function App() {
     }
     return accessibleProjects[0]?.id || state.projects[0]?.id || '';
   });
+  const [activeEntityKey, setActiveEntityKey] = useState(() => (
+    isTestEnv ? '' : readStoredValue(ACTIVE_ENTITY_STORAGE_KEY, '')
+  ));
   const [activeTab, setActiveTab] = useState(() => {
     if (!isTestEnv && initialRoute.tab && initialRoute.tab !== 'login') {
       const normalized = normalizeRouteTab(initialRoute.tab);
-      return VALID_TABS.has(normalized) ? normalized : 'dashboard';
+      return VALID_TABS.has(normalized) ? normalized : 'projects_hub';
     }
-    const saved = normalizeRouteTab(readStoredValue(ACTIVE_TAB_STORAGE_KEY, 'dashboard'));
-    return VALID_TABS.has(saved) ? saved : 'dashboard';
+    const fallback = isTestEnv ? 'dashboard' : 'projects_hub';
+    const saved = normalizeRouteTab(readStoredValue(ACTIVE_TAB_STORAGE_KEY, fallback));
+    return VALID_TABS.has(saved) ? saved : fallback;
   });
   const [tasksInitialEntityFilter, setTasksInitialEntityFilter] = useState(() => (
     !isTestEnv && normalizeRouteTab(initialRoute.tab) === 'tasks' && initialRoute.projectId
@@ -169,11 +183,12 @@ export default function App() {
     if (authenticatedUser) {
       store.setAuthenticatedUser(authenticatedUser);
     }
-    const [projects, users] = await Promise.all([
+    const [projects, users, bidPackages] = await Promise.all([
       backendAdapter.fetchProjects(),
-      backendAdapter.fetchUsers()
+      backendAdapter.fetchUsers(),
+      backendAdapter.fetchBidPackages().catch(() => [])
     ]);
-    const nextState = store.mergeSlice({ projects, users });
+    const nextState = store.mergeSlice({ projects, users, bidPackages });
     refresh();
     return nextState;
   }, [store]);
@@ -187,6 +202,15 @@ export default function App() {
     }
 
     const task = (async () => {
+      if (tab === 'projects_hub') {
+        const [projects, bidPackages] = await Promise.all([
+          backendAdapter.fetchProjects(),
+          backendAdapter.fetchBidPackages()
+        ]);
+        store.mergeSlice({ projects, bidPackages });
+        refresh();
+        return;
+      }
       if (tab === 'bidding') {
         const bidPackages = await backendAdapter.fetchBidPackages();
         store.mergeSlice({ bidPackages });
@@ -499,7 +523,7 @@ export default function App() {
   };
 
   const activeProject = accessibleProjects.find((p) => p.id === activeProjectId) || accessibleProjects[0] || null;
-  const effectiveTab = !leaderMode && ['portfolio', 'products', 'partners', 'users'].includes(activeTab)
+  const effectiveTab = !leaderMode && ['portfolio', 'users'].includes(activeTab)
     ? 'dashboard'
     : (activeTab === 'allocations' ? 'fulfillment' : activeTab);
   const projectAllocations = state.allocations.filter((a) => a.projectId === activeProject?.id);
@@ -820,6 +844,9 @@ export default function App() {
         await syncFromBackend();
       }
       setActiveProjectId(created.id);
+      setActiveEntityKey(`proj:${created.id}`);
+      writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `proj:${created.id}`);
+      setActiveTab('dashboard');
       setShowNewProject(false);
       setNewProjectForm({
         sourceBidPackageId: '',
@@ -847,14 +874,18 @@ export default function App() {
       const nextState = await syncFromBackend(res.user);
       const nextProjects = nextState.projects || [];
       setActiveProjectId(nextProjects[0]?.id || '');
-      setActiveTab('dashboard');
+      setActiveEntityKey('');
+      writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, '');
+      setActiveTab('projects_hub');
       notify(`Xin chào ${res.user.fullName}! (JWT đã xác thực)`);
       return;
     }
     const loggedIn = store.login(identifier, password);
     const nextProjects = getAccessibleProjects(loggedIn, store.getState());
     setActiveProjectId(nextProjects[0]?.id || '');
-    setActiveTab('dashboard');
+    setActiveEntityKey('');
+    writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, '');
+    setActiveTab('projects_hub');
     refresh();
     notify(`Xin chào ${loggedIn.fullName}!`);
   };
@@ -926,6 +957,36 @@ export default function App() {
     );
   }
 
+  const unifiedEntities = buildUnifiedProjectEntities(unifiedWorkspaceProjects, unifiedWorkspaceBids);
+  const resolvedActiveEntity = activeEntityKey
+    ? resolveEntityContext(unifiedEntities, activeEntityKey)
+    : (isTestEnv && ['dashboard', 'fulfillment', 'locations', 'tasks', 'documents'].includes(effectiveTab) && activeProject
+      ? resolveEntityContext(unifiedEntities, `proj:${activeProject.id}`)
+      : null);
+
+  const openEntityContext = (entity, preferredTab = null) => {
+    if (!entity) return;
+    setActiveEntityKey(entity.key);
+    writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, entity.key);
+    if (entity.projectId) {
+      setActiveProjectId(entity.projectId);
+    }
+    if (entity.bidPackageId) {
+      setBiddingJump({ bidId: entity.bidPackageId, step: null, stamp: Date.now() });
+    }
+    if (preferredTab) {
+      setActiveTab(preferredTab);
+      return;
+    }
+    setActiveTab(entity.projectId ? 'dashboard' : 'bidding');
+  };
+
+  const exitEntityContext = () => {
+    setActiveEntityKey('');
+    writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, '');
+    setActiveTab('projects_hub');
+  };
+
   return (
     <AuthProvider
       currentUser={currentUser}
@@ -950,13 +1011,31 @@ export default function App() {
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
         projects={accessibleProjects}
+        unifiedEntities={unifiedEntities}
+        activeEntity={resolvedActiveEntity}
         activeProjectId={activeProject?.id || ''}
-        onSelectProject={(id) => setActiveProjectId(id)}
+        onSelectProject={(id) => {
+          setActiveProjectId(id);
+          const match = resolveEntityContext(unifiedEntities, `proj:${id}`);
+          if (match) {
+            setActiveEntityKey(match.key);
+            writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, match.key);
+          }
+        }}
+        onSelectEntity={(entity) => openEntityContext(entity)}
+        onExitEntity={exitEntityContext}
         onOpenNewProject={handleOpenNewProjectModal}
         activeTab={effectiveTab}
         onSelectTab={(nextTab) => {
-          if (nextTab === 'tasks') {
+          if (nextTab === 'tasks' && !resolvedActiveEntity) {
             setTasksInitialEntityFilter('ALL');
+          }
+          if (nextTab === 'bidding' && resolvedActiveEntity?.bidPackageId) {
+            setBiddingJump({ bidId: resolvedActiveEntity.bidPackageId, step: null, stamp: Date.now() });
+          }
+          if (nextTab === 'projects_hub') {
+            exitEntityContext();
+            return;
           }
           setActiveTab(nextTab);
         }}
@@ -1008,7 +1087,40 @@ export default function App() {
         />
 
         <main className="flex-1 p-4 sm:p-6">
-          {!activeProject && ['dashboard', 'fulfillment', 'locations'].includes(effectiveTab) && (
+          {effectiveTab === 'projects_hub' && (
+            <ProjectsHubPage
+              entities={unifiedEntities}
+              searchQuery={searchQuery}
+              isLeader={leaderMode}
+              onOpenEntity={(entity) => openEntityContext(entity)}
+              onCreateNew={handleOpenNewProjectModal}
+              onCreateBidPackage={() => {
+                setActiveEntityKey('');
+                writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, '');
+                setActiveTab('bidding');
+              }}
+            />
+          )}
+
+          {!activeProject && effectiveTab === 'fulfillment' && resolvedActiveEntity && !resolvedActiveEntity.isExecutionUnlocked && (
+            <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-amber-50/70 border border-amber-200 p-6 text-center space-y-3 shadow-sm">
+              <h2 className="text-base font-bold text-amber-950">GĐ2: Triển khai đang tạm khóa mềm</h2>
+              <p className="text-xs text-amber-900 leading-relaxed">
+                Gói thầu <strong>{resolvedActiveEntity.name}</strong> chưa ký hợp đồng ở GĐ1 (Bước 4). Hãy hoàn tất ký hợp đồng và chuyển giao sang Dự án triển khai để mở khóa 5 bước cấp hàng.
+              </p>
+              {resolvedActiveEntity.bidPackageId && (
+                <button
+                  type="button"
+                  onClick={() => openEntityContext(resolvedActiveEntity, 'bidding')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Quay về GĐ1: Đấu thầu
+                </button>
+              )}
+            </div>
+          )}
+
+          {!activeProject && ['dashboard', 'locations'].includes(effectiveTab) && (
             <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-2 shadow-sm">
               <h2 className="text-base font-bold text-slate-900">Chưa có dự án được phân công</h2>
               <p className="text-xs text-slate-600">
@@ -1019,11 +1131,14 @@ export default function App() {
 
           {effectiveTab === 'tasks' && (
             <ProjectTasksPage
+              project={resolvedActiveEntity?.linkedProject || null}
+              bidPackage={resolvedActiveEntity && !resolvedActiveEntity.projectId ? resolvedActiveEntity.linkedBid : null}
+              executionUnlocked={resolvedActiveEntity ? resolvedActiveEntity.isExecutionUnlocked : true}
               projects={unifiedWorkspaceProjects}
               bidPackages={unifiedWorkspaceBids}
               initialEntityFilter={tasksInitialEntityFilter}
               loading={workspaceLoading}
-              tasks={unifiedWorkspaceTasks}
+              tasks={resolvedActiveEntity ? filterProjectScopedTasks(unifiedWorkspaceTasks, resolvedActiveEntity) : unifiedWorkspaceTasks}
               users={state.users}
               searchQuery={searchQuery}
               onRefreshTasks={reloadWorkspaceTasks}
@@ -1102,7 +1217,14 @@ export default function App() {
                 setActiveTab('bidding');
               }}
               onOpenProject={(projectId) => {
+                const match = resolveEntityContext(unifiedEntities, `proj:${projectId}`);
+                if (match) {
+                  openEntityContext(match, 'dashboard');
+                  return;
+                }
                 setActiveProjectId(projectId);
+                setActiveEntityKey(`proj:${projectId}`);
+                writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `proj:${projectId}`);
                 setActiveTab('dashboard');
               }}
               onJumpToBiddingStep={(stepNum, bidId) => {
@@ -1209,6 +1331,7 @@ export default function App() {
           {effectiveTab === 'documents' && (
             <ProjectDocumentsPage
               documents={projectDocuments}
+              scopedEntity={resolvedActiveEntity}
               projects={unifiedWorkspaceProjects}
               bidPackages={unifiedWorkspaceBids}
               users={state.users}
@@ -1275,7 +1398,14 @@ export default function App() {
             <PortfolioReportPage
               getPortfolioReport={handleGetPortfolioReport}
               onOpenProject={(projectId) => {
+                const match = resolveEntityContext(unifiedEntities, `proj:${projectId}`);
+                if (match) {
+                  openEntityContext(match, 'dashboard');
+                  return;
+                }
                 setActiveProjectId(projectId);
+                setActiveEntityKey(`proj:${projectId}`);
+                writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `proj:${projectId}`);
                 setActiveTab('dashboard');
               }}
             />
@@ -1482,7 +1612,7 @@ export default function App() {
             />
           )}
 
-          {effectiveTab === 'products' && leaderMode && (
+          {effectiveTab === 'products' && (
             <ProductsPage
               products={state.products}
               searchQuery={searchQuery}
@@ -1561,7 +1691,7 @@ export default function App() {
             />
           )}
 
-          {effectiveTab === 'partners' && leaderMode && (
+          {effectiveTab === 'partners' && (
             <PartnersPage
               partners={state.partners}
               searchQuery={searchQuery}
@@ -1742,14 +1872,20 @@ export default function App() {
                   'Đã xóa đầu việc gói thầu.'
                 )
               }
-              onCreatePackage={(input) =>
-                runBidAction(
+              onCreatePackage={async (input) => {
+                const created = await runBidAction(
                   () => (backendMode === 'live'
                     ? backendAdapter.createBidPackage({ ...input, createdBy: input.createdBy || currentUser?.id })
                     : store.addBidPackage(input)),
                   'Đã tạo thư mục gói thầu mới.'
-                )
-              }
+                );
+                if (created?.id) {
+                  setActiveEntityKey(`bid:${created.id}`);
+                  writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `bid:${created.id}`);
+                  setBiddingJump({ bidId: created.id, step: 1, stamp: Date.now() });
+                }
+                return created;
+              }}
               onUpdateStep1={(bidId, patch) =>
                 runBidAction(
                   () => (backendMode === 'live'

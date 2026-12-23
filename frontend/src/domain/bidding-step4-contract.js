@@ -95,15 +95,7 @@ export function updateStep4Contract(pkg, patch, { users = [] } = {}) {
     ? assertEnumValue(updates.signStatus, STEP4_SIGN_STATUSES, 'Trạng thái ký hợp đồng')
     : prev.signStatus;
 
-  const files = Array.isArray(prev.files) ? prev.files : [];
   if (signStatus === 'da_ky') {
-    if (files.length === 0) {
-      throw new DomainError(
-        ERROR_CODES.MISSING_REQUIRED_FILE,
-        400,
-        'Phải tải lên ít nhất 1 file hợp đồng trước khi chuyển trạng thái Đã ký.'
-      );
-    }
     requireNonEmptyString(signerId, 'Người ký hợp đồng');
     requireNonEmptyString(signedAt, 'Thời gian ký hợp đồng');
   }

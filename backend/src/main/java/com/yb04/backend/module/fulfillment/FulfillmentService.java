@@ -2008,6 +2008,10 @@ public class FulfillmentService {
                 : "file-" + UUID.randomUUID().toString().substring(0, 8);
         file.put("id", providedId);
         file.put("fileName", fileName);
+        String relativePath = com.yb04.backend.module.files.FileStorageService.sanitizeRelativePath(asString(input.get("relativePath")));
+        if (!relativePath.isEmpty()) {
+            file.put("relativePath", relativePath);
+        }
         file.put("extension", ext);
         file.put("mimeType", input.get("mimeType") != null ? asString(input.get("mimeType")) : "application/octet-stream");
         file.put("sizeBytes", sizeBytes);

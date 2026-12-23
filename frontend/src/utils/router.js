@@ -15,6 +15,7 @@
 export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'fulfillment', 'locations']);
 export const LEADER_ONLY_TABS = new Set(['portfolio', 'products', 'partners', 'users']);
 export const GLOBAL_TABS = new Set([
+  'projects_hub',
   'tasks',
   'documents',
   'portfolio',
@@ -54,6 +55,9 @@ export function parseRoute(rawPath) {
   }
 
   const parts = clean.split('/').filter(Boolean);
+  if (parts.length === 1 && (parts[0] === 'projects' || parts[0] === 'projects_hub')) {
+    return { tab: 'projects_hub', projectId: '' };
+  }
   if (parts.length === 1 && (parts[0] === 'my-tasks' || parts[0] === 'my_tasks' || parts[0] === 'tasks')) {
     return { tab: 'tasks', projectId: '' };
   }
@@ -102,6 +106,7 @@ export function buildRoutePath({ tab, projectId = '' }) {
   if (tab === 'login') {
     return '/login';
   }
+  if (tab === 'projects_hub') return '/projects';
   if (tab === 'my_tasks' || tab === 'tasks') {
     return '/tasks';
   }

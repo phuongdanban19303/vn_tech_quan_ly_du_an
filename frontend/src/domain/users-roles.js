@@ -19,7 +19,7 @@ export const JOB_TITLE_SUGGESTIONS = Object.freeze([
 ]);
 
 export const DYNAMIC_ROLES = Object.freeze({
-  LEADER: 'Leader dự án',
+  LEADER: 'Admin',
   KE_TOAN: 'Kế toán / Đối tiền',
   KIEM_KE: 'Kiểm kê kho',
   TRIEN_KHAI: 'Triển khai / Lắp đặt',

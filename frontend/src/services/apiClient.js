@@ -150,9 +150,12 @@ export async function apiRequest(path, options = {}) {
   }
 }
 
-export async function uploadFileToServer(file) {
+export async function uploadFileToServer(file, relativePath = '') {
   const formData = new FormData();
   formData.append('file', file);
+  if (relativePath && String(relativePath).trim()) {
+    formData.append('relativePath', String(relativePath).trim());
+  }
   return apiRequest('/api/files/upload', {
     method: 'POST',
     body: formData,

@@ -47,6 +47,7 @@ public class BiddingService {
     private final BiddingSlaEvaluator slaEvaluator;
     private final AuthService authService;
     private final ProjectTaskRepository projectTaskRepository;
+    private final org.springframework.beans.factory.ObjectProvider<ProjectTasksService> projectTasksServiceProvider;
 
     public BiddingService(
             BidPackageRepository bidRepository,
@@ -54,7 +55,8 @@ public class BiddingService {
             ProjectsService projectsService,
             BiddingSlaEvaluator slaEvaluator,
             AuthService authService,
-            ProjectTaskRepository projectTaskRepository
+            ProjectTaskRepository projectTaskRepository,
+            org.springframework.beans.factory.ObjectProvider<ProjectTasksService> projectTasksServiceProvider
     ) {
         this.bidRepository = bidRepository;
         this.usersService = usersService;
@@ -62,6 +64,16 @@ public class BiddingService {
         this.slaEvaluator = slaEvaluator;
         this.authService = authService;
         this.projectTaskRepository = projectTaskRepository;
+        this.projectTasksServiceProvider = projectTasksServiceProvider;
+    }
+
+    private BidPackageEntity saveAndSyncTasks(BidPackageEntity pkg) {
+        BidPackageEntity saved = bidRepository.save(pkg);
+        ProjectTasksService tasksService = projectTasksServiceProvider != null ? projectTasksServiceProvider.getIfAvailable() : null;
+        if (tasksService != null) {
+            tasksService.syncStepTasksForBid(saved);
+        }
+        return saved;
     }
 
     public List<BidPackageEntity> findAll(String folderPeriod, String overallStatus, String query) {
@@ -258,9 +270,6 @@ public class BiddingService {
         }
         if (body.containsKey("sendStatus")) {
             String sendStatus = ValidationUtils.requireEnum(asString(body.get("sendStatus")), Set.of("chua_gui", "da_gui"), "Trạng thái gửi báo giá");
-            if ("da_gui".equals(sendStatus) && copyList(step1.get("files")).isEmpty()) {
-                throw DomainException.badRequest(ErrorCode.MISSING_REQUIRED_FILE, "Phải tải lên ít nhất 1 file báo giá trước khi gửi.");
-            }
             step1.put("sendStatus", sendStatus);
         }
         if (body.containsKey("result")) {
@@ -279,7 +288,7 @@ public class BiddingService {
             step1.put("resultNote", ValidationUtils.optionalString(asString(body.get("resultNote"))));
         }
         pkg.setStep1(step1);
-        return bidRepository.save(pkg);
+        return saveAndSyncTasks(pkg);
     }
 
     @Transactional
@@ -325,16 +334,13 @@ public class BiddingService {
         if (body.containsKey("status")) {
             String status = ValidationUtils.requireEnum(asString(body.get("status")), Set.of("not_started", "in_progress", "completed"), "Trạng thái Bước 2");
             if ("completed".equals(status)) {
-                if (copyList(step2.get("files")).isEmpty()) {
-                    throw DomainException.badRequest(ErrorCode.MISSING_REQUIRED_FILE, "Phải tải lên file dự toán trước khi hoàn thành Bước 2.");
-                }
                 step2.put("completedAt", OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString());
                 pkg.setOverallStatus("step3_bidding");
             }
             step2.put("status", status);
         }
         pkg.setStep2(step2);
-        return bidRepository.save(pkg);
+        return saveAndSyncTasks(pkg);
     }
 
     @Transactional
@@ -348,16 +354,6 @@ public class BiddingService {
         if (body.containsKey("result") && body.get("result") != null && !"pending".equals(body.get("result"))) {
             String result = ValidationUtils.requireEnum(asString(body.get("result")), Set.of("pending", "duyet", "bi_tu_choi"), "Kết quả Bước 3");
             if ("duyet".equals(result)) {
-                List<Map<String, Object>> docs = copyList(step3.get("requiredDocuments"));
-                boolean missingAny = docs.stream()
-                        .filter(d -> !Boolean.FALSE.equals(d.get("isRequired")))
-                        .anyMatch(d -> copyList(d.get("files")).isEmpty());
-                if (missingAny) {
-                    throw DomainException.conflict(
-                            ErrorCode.INCOMPLETE_REQUIRED_DOCUMENTS,
-                            "Chưa nộp đủ toàn bộ hồ sơ bắt buộc Bước 3, không thể chuyển Duyệt sang Bước 4."
-                    );
-                }
                 step3.put("stepStatus", "completed");
                 pkg.setOverallStatus("step4_contracting");
             } else if ("bi_tu_choi".equals(result)) {
@@ -369,7 +365,7 @@ public class BiddingService {
                 step3.put("resultNote", ValidationUtils.optionalString(asString(body.get("resultNote"))));
             }
             pkg.setStep3(step3);
-            return bidRepository.save(pkg);
+            return saveAndSyncTasks(pkg);
         }
 
         if (body.containsKey("assigneeId") && body.get("assigneeId") != null) {
@@ -434,7 +430,7 @@ public class BiddingService {
             step3.put("stepStatus", "in_progress");
         }
         pkg.setStep3(step3);
-        return bidRepository.save(pkg);
+        return saveAndSyncTasks(pkg);
     }
 
     @Transactional
@@ -590,9 +586,6 @@ public class BiddingService {
         assertDocNotApproved(doc);
 
         String status = ValidationUtils.requireEnum(asString(body.get("status")), Set.of("approved", "revision_needed"), "Trạng thái rà soát");
-        if ("approved".equals(status) && copyList(doc.get("files")).isEmpty()) {
-            throw DomainException.badRequest(ErrorCode.MISSING_REQUIRED_FILE, "Chưa có file đính kèm, không thể duyệt hồ sơ.");
-        }
         doc.put("status", status);
         if (body.containsKey("reviewNote")) {
             doc.put("reviewNote", ValidationUtils.optionalString(asString(body.get("reviewNote"))));
@@ -702,9 +695,6 @@ public class BiddingService {
         if (body.containsKey("signStatus")) {
             String signStatus = ValidationUtils.requireEnum(asString(body.get("signStatus")), Set.of("cho_ky", "da_ky"), "Trạng thái ký hợp đồng");
             if ("da_ky".equals(signStatus)) {
-                if (copyList(step4.get("files")).isEmpty()) {
-                    throw DomainException.badRequest(ErrorCode.MISSING_REQUIRED_FILE, "Phải tải lên ít nhất 1 file hợp đồng trước khi chuyển Đã ký.");
-                }
                 ValidationUtils.requireNonEmpty(asString(step4.get("signerId")), "Người ký hợp đồng");
                 ValidationUtils.requireNonEmpty(asString(step4.get("signedAt")), "Thời gian ký hợp đồng");
                 pkg.setOverallStatus("won_contract_signed");
@@ -714,7 +704,7 @@ public class BiddingService {
             step4.put("signStatus", signStatus);
         }
         pkg.setStep4(step4);
-        return bidRepository.save(pkg);
+        return saveAndSyncTasks(pkg);
     }
 
     @Transactional
@@ -901,6 +891,10 @@ public class BiddingService {
                 : "file-" + UUID.randomUUID().toString().substring(0, 8);
         file.put("id", providedId);
         file.put("fileName", fileName);
+        String relativePath = com.yb04.backend.module.files.FileStorageService.sanitizeRelativePath(asString(input.get("relativePath")));
+        if (!relativePath.isEmpty()) {
+            file.put("relativePath", relativePath);
+        }
         file.put("extension", ext);
         file.put("mimeType", input.get("mimeType") != null ? asString(input.get("mimeType")) : "application/octet-stream");
         file.put("sizeBytes", sizeBytes);

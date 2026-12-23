@@ -8,6 +8,7 @@ import {
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 
 const APPROVAL_META = {
   [ACCEPTANCE_APPROVAL_STATUSES.CHUA_NOP]: { label: 'Chưa nộp', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -59,16 +60,15 @@ export default function Step5AcceptancePanel({
     }
   };
 
-  const handleUpload = async (docId, event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const handleUploadSingle = async (docId, file, { relativePath } = {}) => {
     const payload = await prepareUploadedFilePayload(file, {
-      uploadedBy: dossier.assigneeId || users[0]?.id
+      uploadedBy: dossier.assigneeId || users[0]?.id,
+      relativePath: relativePath || ''
     });
     await runSafe(async () => {
       await onUploadFile(docId, payload);
-      event.target.value = '';
     });
+    return payload;
   };
 
   const handleAddCustomDoc = async (e) => {
@@ -279,11 +279,13 @@ export default function Step5AcceptancePanel({
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                             {canUploadThisDoc ? (
                               <>
-                                <label className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-medium cursor-pointer">
-                                  <Upload className="w-3 h-3" />
-                                  Tải file
-                                  <input type="file" className="hidden" onChange={(e) => handleUpload(doc.id, e)} />
-                                </label>
+                                <SmartFileUploader
+                                  buttonLabel="Tải file"
+                                  folderButtonLabel="Thư mục"
+                                  hint=""
+                                  existingFiles={files}
+                                  onUploadFile={(file, meta) => handleUploadSingle(doc.id, file, meta)}
+                                />
                                 {files.length === 0 && (
                                   <button
                                     type="button"

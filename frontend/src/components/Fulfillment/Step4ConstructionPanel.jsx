@@ -26,6 +26,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
 import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import LocationTreeSelect from '../Common/LocationTreeSelect.jsx';
 import ExcelImportModal from '../Common/ExcelImportModal.jsx';
 
@@ -320,18 +321,18 @@ export default function Step4ConstructionPanel({
     }
   };
 
-  const handleUploadCommitment = async (taskId, fileEvent) => {
-    const file = fileEvent.target.files?.[0];
-    if (!file) return;
+  const handleUploadCommitmentFile = async (taskId, file, { relativePath } = {}) => {
     setErrorMsg('');
     try {
       const payload = await prepareUploadedFilePayload(file, {
-        uploadedBy: users[0]?.id
+        uploadedBy: users[0]?.id,
+        relativePath: relativePath || ''
       });
       await onAddCommitmentFile(taskId, payload);
-      fileEvent.target.value = '';
+      return payload;
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tải văn bản cam kết.');
+      throw err;
     }
   };
 
@@ -811,11 +812,12 @@ export default function Step4ConstructionPanel({
                           <span className="text-rose-700 font-medium">Chưa có Cam kết thanh toán</span>
                         )}
                         {(isLeader || (editable && !commitmentLocked)) && (
-                          <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-purple-300 bg-white hover:bg-purple-50 text-xs font-medium text-purple-800 cursor-pointer">
-                            <Upload className="w-3.5 h-3.5" />
-                            Tải Cam kết
-                            <input type="file" className="hidden" onChange={(e) => handleUploadCommitment(task.id, e)} />
-                          </label>
+                          <SmartFileUploader
+                            buttonLabel="Tải Cam kết"
+                            folderButtonLabel="Thư mục"
+                            hint=""
+                            onUploadFile={(file, meta) => handleUploadCommitmentFile(task.id, file, meta)}
+                          />
                         )}
                       </div>
                     </div>
