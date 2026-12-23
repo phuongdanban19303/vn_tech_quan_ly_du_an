@@ -9,7 +9,7 @@ test('loadConfig sets safe Gemini defaults and parses numeric budgets', () => {
   });
 
   assert.equal(cfg.provider, 'google');
-  assert.equal(cfg.model, 'gemini-2.5-flash');
+  assert.equal(cfg.model, 'gemini-3.5-flash-lite');
   assert.equal(cfg.maxOutputTokens, 450);
   assert.equal(cfg.maxSteps, 4);
   assert.equal(cfg.maxTurnsPerUserDay, 50);
