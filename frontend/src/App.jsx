@@ -1102,7 +1102,99 @@ export default function App() {
             />
           )}
 
-          {!activeProject && effectiveTab === 'fulfillment' && resolvedActiveEntity && !resolvedActiveEntity.isExecutionUnlocked && (
+          {effectiveTab === 'dashboard' && resolvedActiveEntity && !resolvedActiveEntity.projectId && (
+            (() => {
+              const bid = resolvedActiveEntity.linkedBid;
+              const s1 = bid?.step1 || {};
+              const s2 = bid?.step2 || {};
+              const s3 = bid?.step3 || {};
+              const s4 = bid?.step4 || {};
+              const docs = Array.isArray(s3.requiredDocuments) ? s3.requiredDocuments : [];
+              const docsWithFile = docs.filter((d) => Array.isArray(d.files) && d.files.length > 0).length;
+              const openStep = (stepNum) => {
+                setBiddingJump({ bidId: resolvedActiveEntity.bidPackageId, step: stepNum, stamp: Date.now() });
+                setActiveTab('bidding');
+              };
+              return (
+                <div className="space-y-4">
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          {resolvedActiveEntity.code}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                          Đang ở GĐ1 · Đấu thầu
+                        </span>
+                      </div>
+                      <h2 className="text-lg font-bold text-slate-900">{resolvedActiveEntity.name}</h2>
+                      <p className="text-xs text-slate-500">
+                        Báo cáo biểu đồ đầy đủ 2 giai đoạn (tiền, hàng hóa, chi phí thi công) sẽ tự mở sau khi ký hợp đồng ở Bước 4 và chuyển giao sang GĐ2 Triển khai.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openEntityContext(resolvedActiveEntity, 'tasks')}
+                      className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Mở Kế hoạch &amp; Giao việc
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <button type="button" onClick={() => openStep(1)} className="text-left bg-white border border-slate-200 hover:border-indigo-400 rounded-xl p-4 space-y-1 cursor-pointer transition">
+                      <div className="text-[11px] font-semibold uppercase text-slate-500">Bước 1 · Báo giá</div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {s1.result === 'thanh_cong' ? 'Thành công' : s1.sendStatus === 'da_gui' ? 'Đã gửi' : 'Chưa gửi'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{Array.isArray(s1.files) ? s1.files.length : 0} file đính kèm</div>
+                    </button>
+                    <button type="button" onClick={() => openStep(2)} className="text-left bg-white border border-slate-200 hover:border-indigo-400 rounded-xl p-4 space-y-1 cursor-pointer transition">
+                      <div className="text-[11px] font-semibold uppercase text-slate-500">Bước 2 · Lập dự toán</div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {s2.status === 'completed' ? 'Hoàn thành' : s2.status === 'in_progress' ? 'Đang làm' : 'Chưa bắt đầu'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{Array.isArray(s2.files) ? s2.files.length : 0} file đính kèm</div>
+                    </button>
+                    <button type="button" onClick={() => openStep(3)} className="text-left bg-white border border-slate-200 hover:border-indigo-400 rounded-xl p-4 space-y-1 cursor-pointer transition">
+                      <div className="text-[11px] font-semibold uppercase text-slate-500">Bước 3 · Đấu thầu</div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {s3.result === 'duyet' ? 'Đã duyệt' : 'Đang chuẩn bị'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{docsWithFile}/{docs.length} bộ hồ sơ có file</div>
+                    </button>
+                    <button type="button" onClick={() => openStep(4)} className="text-left bg-white border border-slate-200 hover:border-indigo-400 rounded-xl p-4 space-y-1 cursor-pointer transition">
+                      <div className="text-[11px] font-semibold uppercase text-slate-500">Bước 4 · Ký hợp đồng</div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {s4.signStatus === 'da_ky' ? 'Đã ký HĐ' : 'Chờ ký'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{Array.isArray(s4.files) ? s4.files.length : 0} file hợp đồng</div>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+
+          {effectiveTab === 'locations' && resolvedActiveEntity && !resolvedActiveEntity.projectId && (
+            <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-amber-50/70 border border-amber-200 p-6 text-center space-y-3 shadow-sm">
+              <h2 className="text-base font-bold text-amber-950">Cây Địa điểm Triển khai đang tạm khóa</h2>
+              <p className="text-xs text-amber-900 leading-relaxed">
+                Gói thầu <strong>{resolvedActiveEntity.name}</strong> đang ở GĐ1 (Đấu thầu). Hãy hoàn tất ký hợp đồng ở Bước 4 và chuyển giao sang Dự án triển khai để cấu hình Cây Địa điểm.
+              </p>
+              {resolvedActiveEntity.bidPackageId && (
+                <button
+                  type="button"
+                  onClick={() => openEntityContext(resolvedActiveEntity, 'bidding')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Mở GĐ1: Đấu thầu
+                </button>
+              )}
+            </div>
+          )}
+
+          {effectiveTab === 'fulfillment' && resolvedActiveEntity && !resolvedActiveEntity.projectId && (
             <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-amber-50/70 border border-amber-200 p-6 text-center space-y-3 shadow-sm">
               <h2 className="text-base font-bold text-amber-950">GĐ2: Triển khai đang tạm khóa mềm</h2>
               <p className="text-xs text-amber-900 leading-relaxed">
@@ -1120,7 +1212,7 @@ export default function App() {
             </div>
           )}
 
-          {!activeProject && ['dashboard', 'locations'].includes(effectiveTab) && (
+          {!activeProject && !resolvedActiveEntity && ['dashboard', 'locations'].includes(effectiveTab) && (
             <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-2 shadow-sm">
               <h2 className="text-base font-bold text-slate-900">Chưa có dự án được phân công</h2>
               <p className="text-xs text-slate-600">
@@ -1411,7 +1503,7 @@ export default function App() {
             />
           )}
 
-          {effectiveTab === 'dashboard' && activeProject && (
+          {effectiveTab === 'dashboard' && activeProject && (!resolvedActiveEntity || Boolean(resolvedActiveEntity.projectId)) && (
             projectOverviewReport ? (
               <DashboardPage
                 project={activeProject}
@@ -1434,7 +1526,7 @@ export default function App() {
             )
           )}
 
-          {effectiveTab === 'fulfillment' && activeProject && (
+          {effectiveTab === 'fulfillment' && activeProject && (!resolvedActiveEntity || Boolean(resolvedActiveEntity.projectId)) && (
             <FulfillmentPage
               project={{ ...activeProject, __jumpStep: fulfillmentJump.step, __jumpStamp: fulfillmentJump.stamp }}
               allocations={projectAllocations}
@@ -1655,7 +1747,7 @@ export default function App() {
             />
           )}
 
-          {effectiveTab === 'locations' && activeProject && (
+          {effectiveTab === 'locations' && activeProject && (!resolvedActiveEntity || Boolean(resolvedActiveEntity.projectId)) && (
             <LocationsPage
               project={activeProject}
               locations={state.locations}

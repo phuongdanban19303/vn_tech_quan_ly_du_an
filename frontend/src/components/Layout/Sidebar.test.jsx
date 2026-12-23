@@ -57,9 +57,12 @@ describe('SPEC-026 F2: 2-tier Sidebar (Company vs Project context)', () => {
 
     expect(screen.getByText('BID-001')).toBeInTheDocument();
     expect(screen.getByText('Gói thầu Ba Vì')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tổng quan công việc hàng ngày/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tổng quan Dự án/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Kế hoạch & Giao việc/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /GĐ1: Đấu thầu/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /GĐ2: Triển khai/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cây Địa điểm Triển khai/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tài liệu Dự án/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Tất cả dự án/i }));

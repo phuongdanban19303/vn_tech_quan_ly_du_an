@@ -123,9 +123,7 @@ export default function Sidebar({
   const contextNavItems = useMemo(() => {
     if (!activeEntity) return [];
     const items = [];
-    if (activeEntity.projectId) {
-      items.push({ id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard });
-    }
+    items.push({ id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard });
     items.push({ id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo });
     if (activeEntity.bidPackageId) {
       items.push({ id: 'bidding', label: 'GĐ1: Đấu thầu (4 bước)', icon: Gavel });
@@ -136,9 +134,12 @@ export default function Sidebar({
       icon: Truck,
       locked: !activeEntity.isExecutionUnlocked
     });
-    if (activeEntity.projectId) {
-      items.push({ id: 'locations', label: 'Cây Địa điểm Triển khai', icon: FolderTree });
-    }
+    items.push({
+      id: 'locations',
+      label: 'Cây Địa điểm Triển khai',
+      icon: FolderTree,
+      locked: !activeEntity.projectId
+    });
     items.push({ id: 'documents', label: 'Tài liệu Dự án', icon: FileText });
     return items;
   }, [activeEntity]);
@@ -177,9 +178,17 @@ export default function Sidebar({
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-5">
+          {/* Group 1 (Always on top in BOTH modes): Daily Tasks */}
+          <div className="space-y-1">
+            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Công việc Hàng ngày
+            </div>
+            {DAILY_NAV.map(renderNavButton)}
+          </div>
+
           {activeEntity ? (
             /* MODE 2: INSIDE A SINGLE PROJECT / BID PACKAGE CONTEXT */
-            <div className="space-y-3">
+            <div className="pt-3 border-t border-slate-800 space-y-3">
               <button
                 type="button"
                 onClick={() => {
@@ -224,36 +233,27 @@ export default function Sidebar({
             </div>
           ) : (
             /* MODE 1: COMPANY-WIDE OVERVIEW (NO PROJECT SELECTED) */
-            <>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between px-2 pb-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Dự án &amp; Gói thầu
-                  </span>
-                  {isLeader && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenNewProject?.();
-                        onCloseMobile?.();
-                      }}
-                      className="inline-flex items-center gap-0.5 text-[11px] text-blue-400 hover:text-blue-300 font-semibold cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Mới
-                    </button>
-                  )}
-                </div>
-                {companyItems.map(renderNavButton)}
+            <div className="pt-3 border-t border-slate-800 space-y-1">
+              <div className="flex items-center justify-between px-2 pb-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Dự án &amp; Gói thầu
+                </span>
+                {isLeader && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenNewProject?.();
+                      onCloseMobile?.();
+                    }}
+                    className="inline-flex items-center gap-0.5 text-[11px] text-blue-400 hover:text-blue-300 font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Mới
+                  </button>
+                )}
               </div>
-
-              <div className="pt-3 border-t border-slate-800 space-y-1">
-                <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Công việc Hàng ngày
-                </div>
-                {DAILY_NAV.map(renderNavButton)}
-              </div>
-            </>
+              {companyItems.map(renderNavButton)}
+            </div>
           )}
 
           {/* Master data stays easy to reach in both modes */}
