@@ -55,12 +55,15 @@ describe('UsersPage Telegram Integration', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Sửa/i }));
     const tgInput = screen.getByLabelText('Username Telegram');
+    const chatIdInput = screen.getByLabelText('Telegram Chat ID');
     fireEvent.change(tgInput, { target: { value: '@Minh_Updated' } });
+    fireEvent.change(chatIdInput, { target: { value: '99887766' } });
     fireEvent.click(screen.getByRole('button', { name: /Lưu nhân sự/i }));
 
     await waitFor(() => {
       expect(onUpdateUser).toHaveBeenCalledWith('u-1', expect.objectContaining({
-        telegramUsername: '@Minh_Updated'
+        telegramUsername: '@Minh_Updated',
+        telegramChatId: '99887766'
       }));
     });
 

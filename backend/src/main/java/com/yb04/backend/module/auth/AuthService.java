@@ -308,6 +308,8 @@ public class AuthService {
         dto.put("username", resolveUsername(user));
         dto.put("systemRole", resolveSystemRole(user));
         dto.put("active", user.getActive());
+        dto.put("telegramUsername", user.getTelegramUsername() != null ? user.getTelegramUsername() : "");
+        dto.put("telegramChatId", user.getTelegramChatId() != null ? user.getTelegramChatId() : "");
         return dto;
     }
 

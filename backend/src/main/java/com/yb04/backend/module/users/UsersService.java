@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class UsersService {
     private static final Set<String> SYSTEM_ROLES = Set.of(AuthService.ROLE_LEADER, AuthService.ROLE_STAFF);
     private static final Pattern TELEGRAM_USERNAME_PATTERN = Pattern.compile("^[a-z0-9_]{5,32}$");
+    private static final Pattern TELEGRAM_CHAT_ID_PATTERN = Pattern.compile("^-?\\d{5,20}$");
     private final UserRepository userRepository;
 
     public UsersService(UserRepository userRepository) {
@@ -77,7 +78,7 @@ public class UsersService {
         entity.setPasswordHash(AuthService.hashPassword(rawPassword));
         entity.setActive(body.get("active") == null ? true : Boolean.TRUE.equals(body.get("active")));
         entity.setTelegramUsername(normalizeTelegramUsername(asString(body.get("telegramUsername"))));
-        entity.setTelegramChatId(ValidationUtils.optionalString(asString(body.get("telegramChatId"))));
+        entity.setTelegramChatId(normalizeTelegramChatId(asString(body.get("telegramChatId"))));
         return userRepository.save(entity);
     }
 
@@ -134,14 +135,32 @@ public class UsersService {
         if (body.containsKey("active") && body.get("active") != null) {
             current.setActive(Boolean.TRUE.equals(body.get("active")));
         }
+        boolean hasExplicitChatId = body.containsKey("telegramChatId");
         if (body.containsKey("telegramUsername")) {
             String normalizedTg = normalizeTelegramUsername(asString(body.get("telegramUsername")));
-            if (!normalizedTg.equals(current.getTelegramUsername())) {
+            if (!hasExplicitChatId && !normalizedTg.equals(current.getTelegramUsername())) {
                 current.setTelegramChatId("");
             }
             current.setTelegramUsername(normalizedTg);
         }
+        if (hasExplicitChatId) {
+            current.setTelegramChatId(normalizeTelegramChatId(asString(body.get("telegramChatId"))));
+        }
         return userRepository.save(current);
+    }
+
+    public static String normalizeTelegramChatId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String cleaned = raw.trim();
+        if (!TELEGRAM_CHAT_ID_PATTERN.matcher(cleaned).matches()) {
+            throw DomainException.badRequest(
+                    ErrorCode.INVALID_INPUT,
+                    "Telegram Chat ID không hợp lệ (chỉ gồm chữ số, ví dụ: 123456789)."
+            );
+        }
+        return cleaned;
     }
 
     public static String normalizeTelegramUsername(String raw) {
