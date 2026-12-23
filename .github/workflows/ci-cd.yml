@@ -75,6 +75,7 @@ jobs:
 
           cd "$DEV_DIR"
           docker compose -f docker-compose.dev.yml --env-file .env.dev -p vntech-dev up -d --build
+          docker compose -f docker-compose.dev.yml --env-file .env.dev -p vntech-dev exec -T nginx nginx -s reload || docker compose -f docker-compose.dev.yml --env-file .env.dev -p vntech-dev restart nginx
 
   deploy-prod:
     name: CD — Deploy nhánh main -> https://vntech.ap.vn
@@ -102,3 +103,4 @@ jobs:
 
           cd "$PROD_DIR"
           docker compose -f docker-compose.prod.yml --env-file .env.prod --profile tunnel up -d --build
+          docker compose -f docker-compose.prod.yml --env-file .env.prod --profile tunnel exec -T nginx nginx -s reload || docker compose -f docker-compose.prod.yml --env-file .env.prod --profile tunnel restart nginx
