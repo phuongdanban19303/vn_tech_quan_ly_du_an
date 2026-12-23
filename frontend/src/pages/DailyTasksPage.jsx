@@ -586,10 +586,11 @@ export default function DailyTasksPage({
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(task)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
+                      title="Chỉnh sửa"
+                      aria-label={`Chỉnh sửa việc ${task.title}`}
+                      className="p-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
-                      Chi tiết
                     </button>
                   )}
                   {(isLeader || (!task.assigneeId && task.createdBy === currentUser?.id)) && onDeleteTask && (
