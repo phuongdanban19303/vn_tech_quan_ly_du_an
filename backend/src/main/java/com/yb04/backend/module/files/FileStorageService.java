@@ -41,19 +41,32 @@ public class FileStorageService {
     }
 
     public Map<String, Object> storeMultipart(MultipartFile file) {
+        return storeMultipart(file, null);
+    }
+
+    public Map<String, Object> storeMultipart(MultipartFile file, String relativePath) {
         if (file == null || file.isEmpty()) {
             throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Vui lòng chọn file hợp lệ để tải lên.");
         }
         String originalName = sanitizeFileName(file.getOriginalFilename());
         validateFilePolicy(originalName, file.getSize());
         try {
-            return saveBytes(originalName, file.getContentType(), file.getBytes());
+            Map<String, Object> saved = saveBytes(originalName, file.getContentType(), file.getBytes());
+            String safeRelPath = sanitizeRelativePath(relativePath);
+            if (!safeRelPath.isEmpty()) {
+                saved.put("relativePath", safeRelPath);
+            }
+            return saved;
         } catch (IOException ex) {
             throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu file lên máy chủ.");
         }
     }
 
     public Map<String, Object> storeBase64(String fileName, String mimeType, String base64OrDataUrl) {
+        return storeBase64(fileName, mimeType, base64OrDataUrl, null);
+    }
+
+    public Map<String, Object> storeBase64(String fileName, String mimeType, String base64OrDataUrl, String relativePath) {
         String originalName = sanitizeFileName(fileName);
         if (base64OrDataUrl == null || base64OrDataUrl.isBlank()) {
             throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Nội dung file trống.");
@@ -76,7 +89,12 @@ public class FileStorageService {
             throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Nội dung Base64 của file không hợp lệ.");
         }
         validateFilePolicy(originalName, bytes.length);
-        return saveBytes(originalName, resolvedMime, bytes);
+        Map<String, Object> saved = saveBytes(originalName, resolvedMime, bytes);
+        String safeRelPath = sanitizeRelativePath(relativePath);
+        if (!safeRelPath.isEmpty()) {
+            saved.put("relativePath", safeRelPath);
+        }
+        return saved;
     }
 
     public StoredFileContent loadFileContent(String fileId) {
@@ -143,6 +161,26 @@ public class FileStorageService {
         if (BLOCKED_EXTENSIONS.contains(ext)) {
             throw new DomainException(ErrorCode.INVALID_FILE_TYPE, HttpStatus.BAD_REQUEST, "Định dạng file \"" + ext + "\" bị cấm tải lên vì lý do bảo mật.");
         }
+    }
+
+    public static String sanitizeRelativePath(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String normalized = raw.replace('\\', '/').trim();
+        String[] segments = normalized.split("/");
+        StringBuilder out = new StringBuilder();
+        for (String segment : segments) {
+            String cleaned = segment.trim();
+            if (cleaned.isEmpty() || ".".equals(cleaned) || "..".equals(cleaned)) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append('/');
+            }
+            out.append(cleaned);
+        }
+        return out.toString();
     }
 
     private String sanitizeFileName(String raw) {

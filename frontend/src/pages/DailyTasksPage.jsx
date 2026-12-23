@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import {
   DAILY_TASK_PRIORITIES,
@@ -29,6 +30,8 @@ import {
   getTodayIsoVn
 } from '../domain/daily-tasks.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
+import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
+import AttachmentFolderTree from '../components/Common/AttachmentFolderTree.jsx';
 import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
@@ -53,6 +56,7 @@ export default function DailyTasksPage({
 }) {
   const { currentUser } = useAuth();
   const { openFile } = useFileViewer();
+  const confirm = useConfirm();
   const isLeader = checkIsLeader(currentUser);
   const activeUsers = useMemo(() => users.filter((u) => u && u.active !== false), [users]);
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
@@ -177,22 +181,21 @@ export default function DailyTasksPage({
     setErrorMsg('');
   };
 
-  const handleUploadAttachment = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleUploadAttachmentFile = async (file, { relativePath } = {}) => {
     try {
       const attachment = await prepareUploadedFilePayload(file, {
         uploadedBy: currentUser?.id || '',
-        uploadedByName: currentUser?.fullName || ''
+        uploadedByName: currentUser?.fullName || '',
+        relativePath: relativePath || ''
       });
       setEditForm((prev) => ({
         ...prev,
-        attachments: [...(prev.attachments || []), { ...attachment, id: attachment.fileId || `att-${Date.now()}` }]
+        attachments: [...(prev.attachments || []), { ...attachment, id: attachment.fileId || `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }]
       }));
+      return attachment;
     } catch (err) {
       setErrorMsg(err?.message || 'Không thể tải tệp đính kèm.');
-    } finally {
-      e.target.value = '';
+      throw err;
     }
   };
 
@@ -583,17 +586,25 @@ export default function DailyTasksPage({
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(task)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
+                      title="Chỉnh sửa"
+                      aria-label={`Chỉnh sửa việc ${task.title}`}
+                      className="p-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
-                      Chi tiết
                     </button>
                   )}
                   {(isLeader || (!task.assigneeId && task.createdBy === currentUser?.id)) && onDeleteTask && (
                     <button
                       type="button"
                       aria-label={`Xóa việc ${task.title}`}
-                      onClick={() => runSafe(() => onDeleteTask(task.id))}
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Xác nhận xóa công việc',
+                          message: `Bạn có chắc chắn muốn xóa công việc "${task.title}"? Thao tác này không thể hoàn tác.`
+                        });
+                        if (!ok) return;
+                        runSafe(() => onDeleteTask(task.id));
+                      }}
                       className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -812,30 +823,24 @@ export default function DailyTasksPage({
               />
             </div>
 
-            <div className="text-xs space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-700">Tệp đính kèm ({editForm.attachments.length})</span>
-                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer font-medium text-slate-700">
-                  <FilePlus2 className="w-3.5 h-3.5" />
-                  Tải file
-                  <input type="file" className="hidden" onChange={handleUploadAttachment} />
-                </label>
-              </div>
+            <div className="text-xs space-y-2">
+              <div className="font-semibold text-slate-700">Tệp đính kèm ({editForm.attachments.length})</div>
+              <SmartFileUploader
+                buttonLabel="Tải file"
+                existingFiles={editForm.attachments}
+                onUploadFile={handleUploadAttachmentFile}
+              />
               {editForm.attachments.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {editForm.attachments.map((att, idx) => (
-                    <span key={att.id || att.fileId || idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px]">
-                      <span>{att.fileName || att.originalFileName}</span>
-                      <button
-                        type="button"
-                        onClick={() => setEditForm((p) => ({ ...p, attachments: p.attachments.filter((_, i) => i !== idx) }))}
-                        className="text-rose-600 cursor-pointer"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
+                <AttachmentFolderTree
+                  files={editForm.attachments}
+                  onOpenFile={openFileViewer}
+                  onRemoveFile={(target) =>
+                    setEditForm((p) => ({
+                      ...p,
+                      attachments: p.attachments.filter((att) => (att.id || att.fileId || att.fileName) !== (target.id || target.fileId || target.fileName))
+                    }))
+                  }
+                />
               )}
             </div>
 

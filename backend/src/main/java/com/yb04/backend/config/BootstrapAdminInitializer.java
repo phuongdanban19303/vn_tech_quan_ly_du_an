@@ -32,7 +32,7 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
             @Value("${app.bootstrap-admin.enabled:true}") boolean enabled,
             @Value("${app.bootstrap-admin.email:admin@yb04.vn}") String adminEmail,
             @Value("${app.bootstrap-admin.username:admin}") String adminUsername,
-            @Value("${app.bootstrap-admin.full-name:Leader Quản trị Hệ thống}") String adminFullName,
+            @Value("${app.bootstrap-admin.full-name:Admin}") String adminFullName,
             @Value("${app.bootstrap-admin.password:123456}") String adminPassword,
             UserRepository userRepository
     ) {
@@ -56,6 +56,13 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
     @Transactional
     public boolean ensureRootLeaderIfEmpty() {
         if (userRepository.count() > 0) {
+            userRepository.findById("user-admin").ifPresent(existing -> {
+                if ("Leader Quản trị Hệ thống".equals(existing.getFullName())) {
+                    existing.setFullName("Admin");
+                    userRepository.save(existing);
+                    LOGGER.info("Renamed legacy default admin display name to Admin.");
+                }
+            });
             return false;
         }
         UserEntity admin = new UserEntity();

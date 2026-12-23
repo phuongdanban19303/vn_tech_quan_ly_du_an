@@ -62,12 +62,13 @@ export async function prepareUploadedFilePayload(file, extra = {}) {
   }
 
   if (isBackendLiveMode()) {
-    const uploaded = await uploadFileToServer(file);
+    const uploaded = await uploadFileToServer(file, extra.relativePath || '');
     return {
       ...extra,
       fileId: uploaded.fileId || uploaded.id,
       fileUrl: uploaded.fileUrl,
       fileName: uploaded.fileName || file.name,
+      relativePath: uploaded.relativePath || extra.relativePath || '',
       sizeBytes: Math.max(uploaded.sizeBytes || file.size || 1024, 1),
       mimeType: uploaded.mimeType || mimeType,
       uploadedBy: uploaded.uploadedBy || extra.uploadedBy,

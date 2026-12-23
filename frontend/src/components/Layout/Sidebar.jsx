@@ -1,29 +1,30 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowLeftRight,
+  BarChart3,
+  Building2,
+  ClipboardCheck,
+  FileText,
+  FolderKanban,
+  FolderTree,
+  Gavel,
   LayoutDashboard,
   ListTodo,
-  BarChart3,
-  Truck,
+  Lock,
   Package,
-  FolderTree,
-  Building2,
-  Users,
-  Gavel,
-  Plus,
-  X,
-  ClipboardCheck,
-  UserCheck,
   PieChart,
-  FileText,
-  ArrowLeftRight
+  Plus,
+  Truck,
+  UserCheck,
+  Users,
+  X
 } from 'lucide-react';
 import ProjectPickerModal from './ProjectPickerModal.jsx';
 
-const COMPANY_NAV = [
-  { id: 'bidding', label: 'Đấu thầu & Nhận dự án', icon: Gavel },
-  { id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo },
-  { id: 'documents', label: 'Quản lý Tài liệu Dự án', icon: FileText },
-  { id: 'portfolio', label: 'Báo cáo tổng Các dự án', icon: BarChart3 }
+const COMPANY_PROJECT_NAV = [
+  { id: 'projects_hub', label: 'Danh sách Dự án & Gói thầu', icon: FolderKanban },
+  { id: 'portfolio', label: 'Báo cáo tổng quan Các dự án', icon: BarChart3, leaderOnly: true }
 ];
 
 const DAILY_NAV = [
@@ -33,22 +34,26 @@ const DAILY_NAV = [
   { id: 'daily_documents', label: 'Quản lý tài liệu hàng ngày', icon: FileText }
 ];
 
-const PROJECT_NAV = [
-  { id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard },
-  { id: 'locations', label: 'Cây Địa điểm Triển khai', icon: FolderTree },
-  { id: 'fulfillment', label: 'Quy trình Cấp hàng (5 Bước)', icon: Truck }
-];
-
 const MASTER_NAV = [
   { id: 'products', label: 'Danh mục Sản phẩm (SP gốc)', icon: Package },
   { id: 'partners', label: 'Nhà thầu / NCC / Thợ', icon: Building2 },
-  { id: 'users', label: 'Nhân sự & Phân quyền', icon: Users }
+  { id: 'users', label: 'Nhân sự & Phân quyền', icon: Users, leaderOnly: true }
 ];
 
+const STAGE_BADGE = {
+  bidding: { label: 'GĐ1 Đang đấu thầu', cls: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/30' },
+  execution: { label: 'GĐ2 Đang triển khai', cls: 'bg-sky-500/20 text-sky-200 border-sky-400/30' },
+  completed: { label: 'Đã hoàn thành', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' }
+};
+
 export default function Sidebar({
-  projects,
-  activeProjectId,
+  projects = [],
+  unifiedEntities = [],
+  activeEntity = null,
+  activeProjectId = '',
   onSelectProject,
+  onSelectEntity,
+  onExitEntity,
   onOpenNewProject,
   activeTab,
   onSelectTab,
@@ -57,8 +62,90 @@ export default function Sidebar({
   isLeader = true
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const companyItems = isLeader ? COMPANY_NAV : COMPANY_NAV.filter((item) => item.id !== 'portfolio');
-  const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+
+  const companyItems = COMPANY_PROJECT_NAV.filter((item) => !item.leaderOnly || isLeader);
+  const masterItems = MASTER_NAV.filter((item) => !item.leaderOnly || isLeader);
+
+  const pickerProjects = useMemo(() => {
+    if (Array.isArray(unifiedEntities) && unifiedEntities.length > 0) {
+      return unifiedEntities.map((e) => ({
+        id: e.key,
+        code: e.code,
+        name: e.name,
+        status: e.stage === 'completed' ? 'completed' : 'in_progress'
+      }));
+    }
+    return projects;
+  }, [unifiedEntities, projects]);
+
+  const handlePickerSelect = (selectedId) => {
+    if (onSelectEntity && Array.isArray(unifiedEntities) && unifiedEntities.length > 0) {
+      const target = unifiedEntities.find((e) => e.key === selectedId);
+      if (target) {
+        onSelectEntity(target);
+        return;
+      }
+    }
+    onSelectProject?.(selectedId);
+  };
+
+  const renderNavButton = (item) => {
+    const Icon = item.icon;
+    const isActive = activeTab === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          onSelectTab(item.id);
+          onCloseMobile?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+          isActive
+            ? 'bg-blue-600 text-white'
+            : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+        }`}
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          <Icon className="w-4 h-4 shrink-0" />
+          <span className="truncate">{item.label}</span>
+        </span>
+        {item.locked && (
+          <Lock
+            className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-amber-200' : 'text-amber-400'}`}
+            aria-label="Khóa mềm — chưa ký hợp đồng GĐ1"
+          />
+        )}
+      </button>
+    );
+  };
+
+  const contextNavItems = useMemo(() => {
+    if (!activeEntity) return [];
+    const items = [];
+    items.push({ id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard });
+    items.push({ id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo });
+    if (activeEntity.bidPackageId) {
+      items.push({ id: 'bidding', label: 'GĐ1: Đấu thầu (4 bước)', icon: Gavel });
+    }
+    items.push({
+      id: 'fulfillment',
+      label: 'GĐ2: Triển khai (5 bước)',
+      icon: Truck,
+      locked: !activeEntity.isExecutionUnlocked
+    });
+    items.push({
+      id: 'locations',
+      label: 'Cây Địa điểm Triển khai',
+      icon: FolderTree,
+      locked: !activeEntity.projectId
+    });
+    items.push({ id: 'documents', label: 'Tài liệu Dự án', icon: FileText });
+    return items;
+  }, [activeEntity]);
+
+  const stageMeta = activeEntity ? (STAGE_BADGE[activeEntity.stage] || STAGE_BADGE.bidding) : null;
+
   return (
     <>
       {mobileOpen && (
@@ -69,8 +156,9 @@ export default function Sidebar({
       )}
 
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'
-          }`}
+        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
       >
         <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
           <div>
@@ -89,168 +177,90 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* Navigation Groups */}
         <nav className="flex-1 overflow-y-auto p-3 space-y-5">
-          {/* Group 1: Standalone Daily Tasks (unrelated to Projects) */}
+          {/* Group 1 (Always on top in BOTH modes): Daily Tasks */}
           <div className="space-y-1">
             <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Công việc Hàng ngày
             </div>
-            {DAILY_NAV.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectTab(item.id);
-                    onCloseMobile();
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${isActive
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                    }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
+            {DAILY_NAV.map(renderNavButton)}
           </div>
 
-          {/* Group 2: Company-wide & Pre-Project (above Project Switcher) */}
-          <div className="pt-3 border-t border-slate-800 space-y-1">
-            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Toàn Công ty &amp; Tiền Dự án
-            </div>
-            {companyItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectTab(item.id);
-                    onCloseMobile();
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${isActive
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                    }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          {activeEntity ? (
+            /* MODE 2: INSIDE A SINGLE PROJECT / BID PACKAGE CONTEXT */
+            <div className="pt-3 border-t border-slate-800 space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onExitEntity?.();
+                  onCloseMobile?.();
+                }}
+                className="w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                Tất cả dự án
+              </button>
 
-          {/* Group 2: Single Project Space with Project Switcher */}
-          <div className="pt-3 border-t border-slate-800 space-y-2.5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Triển khai Dự án
-                </span>
-                {isLeader && (
-                  <button
-                    type="button"
-                    onClick={onOpenNewProject}
-                    className="inline-flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Mới
-                  </button>
+              <button
+                type="button"
+                aria-label="Đổi nhanh dự án"
+                onClick={() => setPickerOpen(true)}
+                title={`[${activeEntity.code}] ${activeEntity.name}`}
+                className="w-full text-left rounded-xl bg-slate-800 hover:bg-slate-700/90 border border-slate-700 hover:border-blue-500/70 p-2.5 space-y-1.5 transition cursor-pointer group"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-mono text-[11px] font-bold text-blue-300 truncate">
+                    {activeEntity.code}
+                  </span>
+                  <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white shrink-0" />
+                </div>
+                <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                  {activeEntity.name}
+                </div>
+                {stageMeta && (
+                  <span className={`inline-flex px-2 py-0.5 rounded-full border text-[10px] font-semibold ${stageMeta.cls}`}>
+                    {stageMeta.label}
+                  </span>
                 )}
+              </button>
+
+              <div className="space-y-1 pt-1">
+                <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Không gian Dự án
+                </div>
+                {contextNavItems.map(renderNavButton)}
               </div>
-              <div className="px-1 space-y-1">
-                <div className="text-[11px] text-slate-400 px-1">Dự án đang theo dõi</div>
+            </div>
+          ) : (
+            /* MODE 1: COMPANY-WIDE OVERVIEW (NO PROJECT SELECTED) */
+            <div className="pt-3 border-t border-slate-800 space-y-1">
+              <div className="flex items-center justify-between px-2 pb-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Dự án &amp; Gói thầu
+                </span>
                 <button
                   type="button"
-                  aria-label="Chọn dự án"
-                  disabled={projects.length === 0}
-                  onClick={() => setPickerOpen(true)}
-                  title={activeProject ? `[${activeProject.code}] ${activeProject.name}` : 'Chưa được phân dự án'}
-                  className="w-full text-left rounded-lg bg-slate-800 hover:bg-slate-700/90 border border-slate-700 hover:border-blue-500/70 px-2.5 py-2 transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer group"
+                  onClick={() => {
+                    onOpenNewProject?.();
+                    onCloseMobile?.();
+                  }}
+                  className="inline-flex items-center gap-0.5 text-[11px] text-blue-400 hover:text-blue-300 font-semibold cursor-pointer"
                 >
-                  {activeProject ? (
-                    <div className="space-y-0.5">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="inline-flex items-center gap-1.5 min-w-0">
-                          <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
-                          <span className="font-mono text-[11px] font-bold text-blue-300 truncate">
-                            {activeProject.code}
-                          </span>
-                        </span>
-                        <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white shrink-0" />
-                      </div>
-                      <div className="text-xs font-medium text-white truncate">
-                        {activeProject.name}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-xs font-medium text-slate-400">Chưa được phân dự án</div>
-                  )}
+                  <Plus className="w-3.5 h-3.5" />
+                  Mới
                 </button>
               </div>
-            </div>
-
-            <div className="space-y-1">
-              {PROJECT_NAV.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectTab(item.id);
-                      onCloseMobile();
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${isActive
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                      }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Group 3: Master Data (Leader only) */}
-          {isLeader && (
-            <div className="pt-3 border-t border-slate-800 space-y-1">
-              <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Danh mục Nền (Tạo trước)
-              </div>
-              {MASTER_NAV.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectTab(item.id);
-                      onCloseMobile();
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${isActive
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                      }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
+              {companyItems.map(renderNavButton)}
             </div>
           )}
+
+          {/* Master data stays easy to reach in both modes */}
+          <div className="pt-3 border-t border-slate-800 space-y-1">
+            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              {isLeader ? 'Danh mục Nền (Tạo trước)' : 'Danh mục Tra cứu'}
+            </div>
+            {masterItems.map(renderNavButton)}
+          </div>
         </nav>
 
         <div className="p-3 border-t border-slate-800 text-[11px] text-slate-400">
@@ -260,9 +270,9 @@ export default function Sidebar({
 
       <ProjectPickerModal
         open={pickerOpen}
-        projects={projects}
-        activeProjectId={activeProjectId}
-        onSelectProject={onSelectProject}
+        projects={pickerProjects}
+        activeProjectId={activeEntity?.key || activeProjectId}
+        onSelectProject={handlePickerSelect}
         onClose={() => setPickerOpen(false)}
       />
     </>

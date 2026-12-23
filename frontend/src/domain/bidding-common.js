@@ -213,9 +213,18 @@ export function validateDocumentAttachment(
     0
   );
 
+  const rawRelPath = typeof data.relativePath === 'string' ? data.relativePath : '';
+  const sanitizedRelPath = rawRelPath
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((part) => part.trim())
+    .filter((part) => part && part !== '.' && part !== '..')
+    .join('/');
+
   return {
     id: data.id ? requireNonEmptyString(data.id, 'ID file') : `file-${Date.now()}-${existingFiles.length + 1}`,
     fileName,
+    relativePath: sanitizedRelPath,
     extension,
     mimeType: optionalString(data.mimeType, 'MIME type') || 'application/octet-stream',
     sizeBytes,
@@ -224,6 +233,8 @@ export function validateDocumentAttachment(
     uploadedBy,
     note: optionalString(data.note, 'Ghi chú file'),
     storageRef: optionalString(data.storageRef, 'Đường dẫn lưu trữ'),
+    fileId: typeof data.fileId === 'string' ? data.fileId : undefined,
+    fileUrl: typeof data.fileUrl === 'string' ? data.fileUrl : undefined,
     dataUrl: typeof data.dataUrl === 'string' ? data.dataUrl : '',
     blobKey: typeof data.blobKey === 'string' ? data.blobKey : ''
   };

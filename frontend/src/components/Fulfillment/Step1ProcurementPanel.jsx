@@ -43,6 +43,8 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
 import { SYSTEM_ROLE_LABELS, isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import SmartFileUploader from '../Common/SmartFileUploader.jsx';
+import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
 import { readXlsxRowsFromArrayBuffer } from '../../utils/xlsxReader.js';
 import { downloadXlsxTemplate } from '../../utils/xlsxWriter.js';
 import ExcelImportModal from '../Common/ExcelImportModal.jsx';
@@ -203,19 +205,19 @@ export default function Step1ProcurementPanel({
     }
   };
 
-  const handleUploadDoc = async (batchId, docType, fileEvent) => {
-    const file = fileEvent.target.files?.[0];
-    if (!file) return;
+  const handleUploadDocFile = async (batchId, docType, file, { relativePath } = {}) => {
     setErrorMsg('');
     try {
       const payload = await prepareUploadedFilePayload(file, {
         docType,
-        uploadedBy: users[0]?.id
+        uploadedBy: users[0]?.id,
+        relativePath: relativePath || ''
       });
       await onAddProcurementFile(batchId, payload);
-      fileEvent.target.value = '';
+      return payload;
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tải chứng từ.');
+      throw err;
     }
   };
 
@@ -306,42 +308,40 @@ export default function Step1ProcurementPanel({
           </p>
         </div>
 
-        {isLeader && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onImportBom && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuotaError('');
-                  setQuotaPreview(null);
-                  setShowQuotaModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold cursor-pointer"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                Định mức HĐ ({allocations.length})
-              </button>
-            )}
-            {onBulkImportProcurements && (
-              <button
-                type="button"
-                onClick={() => setShowImportOrders(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Import Excel
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onImportBom && (
             <button
               type="button"
-              onClick={handleOpenCreate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              onClick={() => {
+                setQuotaError('');
+                setQuotaPreview(null);
+                setShowQuotaModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo đơn nhập mua
+              <Layers className="w-3.5 h-3.5" />
+              Định mức HĐ ({allocations.length})
             </button>
-          </div>
-        )}
+          )}
+          {onBulkImportProcurements && (
+            <button
+              type="button"
+              onClick={() => setShowImportOrders(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tạo đơn nhập mua
+          </button>
+        </div>
       </div>
 
       {/* Step 1 Summary Strip (Visible to both Leader & Staff) */}
@@ -712,15 +712,15 @@ export default function Step1ProcurementPanel({
                               )}
                             </div>
                             {canUploadThis && (
-                              <label className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-slate-300 hover:bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer shrink-0">
-                                <Upload className="w-3 h-3" />
-                                Tải file
-                                <input
-                                  type="file"
-                                  className="hidden"
-                                  onChange={(e) => handleUploadDoc(batch.id, docType, e)}
+                              <div className="shrink-0">
+                                <SmartFileUploader
+                                  buttonLabel="Tải file"
+                                  folderButtonLabel="Thư mục"
+                                  hint=""
+                                  existingFiles={uploaded}
+                                  onUploadFile={(file, meta) => handleUploadDocFile(batch.id, docType, file, meta)}
                                 />
-                              </label>
+                              </div>
                             )}
                           </div>
                         );

@@ -5,6 +5,8 @@ import { formatVnd } from '../utils/formatters.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
+import { generateSequentialCode } from '../utils/codeGenerator.js';
+import { useAuth } from '../contexts/AuthContext.jsx';
 
 const CATEGORY_OPTIONS = [
   { value: 'DIEN_TU_CNTT', label: 'Điện tử & CNTT' },
@@ -34,6 +36,7 @@ export default function ProductsPage({
   onEditProduct,
   onBulkImportProducts
 }) {
+  const { isLeader } = useAuth();
   const [localSearch, setLocalSearch] = useState('');
   const [originFilter, setOriginFilter] = useState('all');
   const [installFilter, setInstallFilter] = useState('all');
@@ -67,7 +70,8 @@ export default function ProductsPage({
   const openCreate = () => {
     setEditing(null);
     setErrorMsg('');
-    setForm(EMPTY_FORM);
+    const autoSku = generateSequentialCode('SP', (products || []).map((p) => p?.sku));
+    setForm({ ...EMPTY_FORM, sku: autoSku });
     setShowModal(true);
   };
 
@@ -228,9 +232,12 @@ export default function ProductsPage({
                     <td className="py-2.5 px-3">
                       <button
                         type="button"
-                        onClick={() => onUpdateProduct?.(p.id, { originType: p.originType === 'IMPORTED' ? 'DOMESTIC_VN' : 'IMPORTED' })}
-                        title="Bấm để đổi nhanh Nhập khẩu / SX tại VN"
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer hover:opacity-80 ${
+                        disabled={!isLeader}
+                        onClick={() => isLeader && onUpdateProduct?.(p.id, { originType: p.originType === 'IMPORTED' ? 'DOMESTIC_VN' : 'IMPORTED' })}
+                        title={isLeader ? 'Bấm để đổi nhanh Nhập khẩu / SX tại VN' : undefined}
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          isLeader ? 'cursor-pointer hover:opacity-80' : 'cursor-default'
+                        } ${
                           p.originType === 'IMPORTED'
                             ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                             : 'bg-teal-50 text-teal-700 border-teal-200'
@@ -242,9 +249,12 @@ export default function ProductsPage({
                     <td className="py-2.5 px-3">
                       <button
                         type="button"
-                        onClick={() => onUpdateProduct?.(p.id, { defaultRequiresInstallation: p.defaultRequiresInstallation === false })}
-                        title="Bấm để đổi nhanh Có LĐ / Không LĐ"
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer hover:opacity-80 ${
+                        disabled={!isLeader}
+                        onClick={() => isLeader && onUpdateProduct?.(p.id, { defaultRequiresInstallation: p.defaultRequiresInstallation === false })}
+                        title={isLeader ? 'Bấm để đổi nhanh Có LĐ / Không LĐ' : undefined}
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          isLeader ? 'cursor-pointer hover:opacity-80' : 'cursor-default'
+                        } ${
                           p.defaultRequiresInstallation !== false
                             ? 'bg-amber-50 text-amber-800 border-amber-200'
                             : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -254,6 +264,7 @@ export default function ProductsPage({
                       </button>
                     </td>
                     <td className="py-2.5 px-3 text-right">
+                      {isLeader && (
                       <button
                         type="button"
                         onClick={() => openEdit(p)}
@@ -262,6 +273,7 @@ export default function ProductsPage({
                         <Pencil className="w-3 h-3" />
                         Sửa
                       </button>
+                      )}
                     </td>
                   </tr>
                 ))

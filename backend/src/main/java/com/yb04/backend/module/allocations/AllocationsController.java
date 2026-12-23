@@ -41,7 +41,7 @@ public class AllocationsController {
             @PathVariable String projectId,
             @RequestBody Map<String, Object> body
     ) {
-        authService.assertLeader();
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         return allocationsService.create(projectId, body);
     }
 
@@ -50,7 +50,7 @@ public class AllocationsController {
             @PathVariable String projectId,
             @RequestBody Map<String, Object> body
     ) {
-        authService.assertLeader();
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         return allocationsService.importBom(projectId, body);
     }
 

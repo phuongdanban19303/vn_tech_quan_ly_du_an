@@ -19,6 +19,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import PaginationBar from '../Common/PaginationBar.jsx';
 import { usePagination } from '../../hooks/usePagination.js';
+import { generateMonthlyCode } from '../../utils/codeGenerator.js';
 
 const TASK_STEPS_FOR_MODAL = [
   PROJECT_TASK_STEPS.DT_B1,
@@ -290,16 +291,22 @@ export default function BidPackageList({
           </select>
         </div>
 
-        {isLeader && (
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Tạo thư mục Gói thầu mới
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            const autoCode = generateMonthlyCode('GT', (bidPackages || []).map((p) => p?.code));
+            setForm((prev) => ({
+              ...prev,
+              code: autoCode,
+              createdAt: new Date().toISOString().slice(0, 16)
+            }));
+            setShowCreateModal(true);
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          Tạo thư mục Gói thầu mới
+        </button>
       </div>
 
       {/* Table */}
@@ -539,7 +546,9 @@ export default function BidPackageList({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Mã gói thầu *</label>
+                <label className="block font-medium text-slate-700 mb-1">
+                  Mã gói thầu * <span className="font-normal text-slate-400">(tự sinh)</span>
+                </label>
                 <input
                   required
                   value={form.code}

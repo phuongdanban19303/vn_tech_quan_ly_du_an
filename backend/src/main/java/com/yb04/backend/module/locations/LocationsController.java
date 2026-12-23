@@ -31,14 +31,12 @@ public class LocationsController {
 
     @PostMapping
     public LocationNodeEntity create(@RequestBody Map<String, Object> body) {
-        authService.assertLeader();
         return locationsService.create(body);
     }
 
     @PostMapping("/bulk")
     @SuppressWarnings("unchecked")
     public List<LocationNodeEntity> bulkCreate(@RequestBody Map<String, Object> body) {
-        authService.assertLeader();
         String projectId = body != null && body.get("projectId") != null ? String.valueOf(body.get("projectId")) : null;
         Object raw = body != null ? (body.get("rows") != null ? body.get("rows") : body.get("items")) : null;
         List<Map<String, Object>> rows = raw instanceof List<?> list ? (List<Map<String, Object>>) list : List.of();

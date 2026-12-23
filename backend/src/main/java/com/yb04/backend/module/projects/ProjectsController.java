@@ -1,7 +1,10 @@
 package com.yb04.backend.module.projects;
 
 import com.yb04.backend.entity.ProjectEntity;
+import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,8 +39,29 @@ public class ProjectsController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestBody Map<String, Object> body
     ) {
-        authService.assertLeaderIfPresent(authHeader);
-        return projectsService.create(body);
+        UserEntity actor = authService.getCurrentActor();
+        if (actor == null) {
+            actor = authService.resolveOptionalUser(authHeader);
+        }
+        Map<String, Object> payload = body != null ? new LinkedHashMap<>(body) : new LinkedHashMap<>();
+        if (actor != null) {
+            List<String> memberIds = new ArrayList<>();
+            if (payload.get("memberIds") instanceof List<?> rawMembers) {
+                for (Object item : rawMembers) {
+                    if (item != null) {
+                        memberIds.add(String.valueOf(item));
+                    }
+                }
+            }
+            if (!memberIds.contains(actor.getId())) {
+                memberIds.add(actor.getId());
+            }
+            payload.put("memberIds", memberIds);
+            if (payload.get("leaderId") == null || String.valueOf(payload.get("leaderId")).isBlank()) {
+                payload.put("leaderId", actor.getId());
+            }
+        }
+        return projectsService.create(payload);
     }
 
     @PatchMapping("/{id}")

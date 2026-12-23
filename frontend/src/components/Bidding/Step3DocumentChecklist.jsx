@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Upload, CheckCircle2, AlertCircle, Trash2, Plus, History, Lock, Unlock, Eye } from 'lucide-react';
+import { Upload, CheckCircle2, AlertCircle, AlertTriangle, Plus, History, Lock, Unlock, Eye } from 'lucide-react';
 import {
   DOC_DEADLINE_STATUS_LABELS,
   DOC_REVIEW_STATUS_LABELS,
@@ -11,6 +11,8 @@ import {
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import SmartFileUploader from '../Common/SmartFileUploader.jsx';
+import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
 
 export default function Step3DocumentChecklist({
   step3,
@@ -40,13 +42,16 @@ export default function Step3DocumentChecklist({
   };
 
   const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file || !uploadTargetId) return;
+    const picked = Array.from(e.target.files || []);
+    if (picked.length === 0 || !uploadTargetId) return;
     const doc = step3.requiredDocuments.find((d) => d.id === uploadTargetId);
     const uploaderId = doc?.ownerId || step3.assigneeId;
     const note = doc?.files?.length > 0 ? 'Bản chỉnh sửa cập nhật trong quá trình rà soát' : 'Bản nộp lần đầu';
-    const payload = await prepareUploadedFilePayload(file, { uploadedBy: uploaderId, note });
-    onUploadDocFile(uploadTargetId, payload);
+    for (const file of picked) {
+      const relativePath = file.webkitRelativePath || '';
+      const payload = await prepareUploadedFilePayload(file, { uploadedBy: uploaderId, note, relativePath });
+      await onUploadDocFile(uploadTargetId, payload);
+    }
     e.target.value = '';
     setUploadTargetId(null);
   };
@@ -108,6 +113,7 @@ export default function Step3DocumentChecklist({
       <input
         ref={fileInputRef}
         type="file"
+        multiple
         accept=".pdf,.doc,.docx,.xlsx,.xls,.png,.jpg,.jpeg,.zip"
         className="hidden"
         onChange={handleFileChange}
@@ -236,7 +242,10 @@ export default function Step3DocumentChecklist({
                             </span>
                           </button>
                         ) : (
-                          '0 file'
+                          <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                            Chưa đính kèm file — có thể bổ sung sau
+                          </span>
                         )}
                       </div>
                     </td>
@@ -261,7 +270,7 @@ export default function Step3DocumentChecklist({
                               <span className="text-[11px] text-slate-400 px-2 py-1">Chỉ xem</span>
                             )}
 
-                            {isLeader && !isApproved && doc.files.length > 0 && (
+                            {isLeader && !isApproved && (
                               <>
                                 <button
                                   type="button"
@@ -298,11 +307,12 @@ export default function Step3DocumentChecklist({
                               </button>
                             )}
 
-                            {doc.files.length > 0 && (
+                            {(doc.files.length > 0 || (!isApproved && isOwner)) && (
                               <button
                                 type="button"
                                 onClick={() => setExpandedDocId(isExpanded ? null : doc.id)}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] cursor-pointer"
+                                title="Mở danh sách & tải nhiều file / thư mục"
                               >
                                 <History className="w-3 h-3" />
                                 {doc.files.length}
@@ -314,42 +324,40 @@ export default function Step3DocumentChecklist({
                     </td>
                   </tr>
 
-                  {isExpanded && doc.files.length > 0 && (
+                  {isExpanded && (
                     <tr className="bg-slate-50/70">
-                      <td colSpan={6} className="px-6 py-3">
-                        <div className="text-[11px] font-semibold text-slate-700 mb-2">
-                          Lịch sử phiên bản file — {doc.name}
-                        </div>
-                        <div className="space-y-1.5">
-                          {doc.files.map((f) => (
-                            <div key={f.id} className="flex items-center justify-between bg-white rounded border border-slate-200 px-3 py-1.5 text-xs">
-                              <button
-                                type="button"
-                                onClick={() => openFileViewer(f)}
-                                className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
-                                title="Bấm để xem phiên bản này"
-                              >
-                                <span className="font-semibold text-blue-700">v{f.version}</span>
-                                <span className="font-medium text-slate-800 hover:underline">{f.fileName}</span>
-                                <Eye className="w-3 h-3 text-blue-600 opacity-70" />
-                                {f.note && <span className="text-slate-500">— {f.note}</span>}
-                              </button>
-                              <div className="flex items-center gap-3">
-                                <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
-                                {!isApproved && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onRemoveDocFile(doc.id, f.id)}
-                                    className="text-rose-600 hover:text-rose-800 cursor-pointer"
-                                    title="Xóa phiên bản này"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
+                      <td colSpan={6} className="px-6 py-3 space-y-2.5">
+                        {!isApproved && (isLeader || doc.ownerId === currentUser?.id) && (
+                          <SmartFileUploader
+                            accept=".pdf,.doc,.docx,.xlsx,.xls,.png,.jpg,.jpeg,.zip"
+                            buttonLabel={doc.files.length > 0 ? 'Tải thêm file / bản sửa' : 'Tải nhiều file'}
+                            existingFiles={doc.files}
+                            onUploadFile={async (file, { relativePath } = {}) => {
+                              const uploaderId = doc.ownerId || step3.assigneeId;
+                              const note = doc.files?.length > 0 ? 'Bản chỉnh sửa cập nhật trong quá trình rà soát' : 'Bản nộp lần đầu';
+                              const payload = await prepareUploadedFilePayload(file, {
+                                uploadedBy: uploaderId,
+                                note,
+                                relativePath: relativePath || ''
+                              });
+                              await onUploadDocFile(doc.id, payload);
+                              return payload;
+                            }}
+                          />
+                        )}
+                        {doc.files.length > 0 && (
+                          <>
+                            <div className="text-[11px] font-semibold text-slate-700">
+                              Lịch sử phiên bản file — {doc.name}
                             </div>
-                          ))}
-                        </div>
+                            <AttachmentFolderTree
+                              files={doc.files}
+                              onOpenFile={openFileViewer}
+                              canRemove={!isApproved}
+                              onRemoveFile={(file) => onRemoveDocFile(doc.id, file.id)}
+                            />
+                          </>
+                        )}
                       </td>
                     </tr>
                   )}

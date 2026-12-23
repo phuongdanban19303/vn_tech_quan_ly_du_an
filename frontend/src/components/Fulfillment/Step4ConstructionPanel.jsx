@@ -26,6 +26,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
 import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import LocationTreeSelect from '../Common/LocationTreeSelect.jsx';
 import ExcelImportModal from '../Common/ExcelImportModal.jsx';
 
@@ -320,18 +321,18 @@ export default function Step4ConstructionPanel({
     }
   };
 
-  const handleUploadCommitment = async (taskId, fileEvent) => {
-    const file = fileEvent.target.files?.[0];
-    if (!file) return;
+  const handleUploadCommitmentFile = async (taskId, file, { relativePath } = {}) => {
     setErrorMsg('');
     try {
       const payload = await prepareUploadedFilePayload(file, {
-        uploadedBy: users[0]?.id
+        uploadedBy: users[0]?.id,
+        relativePath: relativePath || ''
       });
       await onAddCommitmentFile(taskId, payload);
-      fileEvent.target.value = '';
+      return payload;
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tải văn bản cam kết.');
+      throw err;
     }
   };
 
@@ -356,28 +357,26 @@ export default function Step4ConstructionPanel({
             Tách từng dòng sản phẩm <strong>Có lắp đặt</strong> để giao cho nhiều đội thợ / NCTM cùng làm, theo dõi tiến độ từng SP và tự trả lại SL dở dang khi có đội <strong>Không làm được</strong>.
           </p>
         </div>
-        {isLeader && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onBulkImportConstructions && (
-              <button
-                type="button"
-                onClick={() => setShowImport(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Import Excel
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onBulkImportConstructions && (
             <button
               type="button"
-              onClick={() => handleOpenCreate(null)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo phiếu thi công
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={() => handleOpenCreate(null)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tạo phiếu thi công
+          </button>
+        </div>
       </div>
 
       {/* Compact Summary Cards */}
@@ -542,7 +541,7 @@ export default function Step4ConstructionPanel({
                                     )}
                                   </td>
                                   <td className="py-2 px-3 text-right">
-                                    {isLeader && row.unassignedQty > 0 ? (
+                                    {row.unassignedQty > 0 ? (
                                       <button
                                         type="button"
                                         onClick={() => handleOpenCreate(row)}
@@ -553,7 +552,7 @@ export default function Step4ConstructionPanel({
                                       </button>
                                     ) : (
                                       <span className="text-[11px] text-slate-400">
-                                        {row.unassignedQty === 0 ? 'Đã giao đủ' : 'Chỉ xem'}
+                                        Đã giao đủ
                                       </span>
                                     )}
                                   </td>
@@ -811,11 +810,12 @@ export default function Step4ConstructionPanel({
                           <span className="text-rose-700 font-medium">Chưa có Cam kết thanh toán</span>
                         )}
                         {(isLeader || (editable && !commitmentLocked)) && (
-                          <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-purple-300 bg-white hover:bg-purple-50 text-xs font-medium text-purple-800 cursor-pointer">
-                            <Upload className="w-3.5 h-3.5" />
-                            Tải Cam kết
-                            <input type="file" className="hidden" onChange={(e) => handleUploadCommitment(task.id, e)} />
-                          </label>
+                          <SmartFileUploader
+                            buttonLabel="Tải Cam kết"
+                            folderButtonLabel="Thư mục"
+                            hint=""
+                            onUploadFile={(file, meta) => handleUploadCommitmentFile(task.id, file, meta)}
+                          />
                         )}
                       </div>
                     </div>

@@ -15,8 +15,10 @@ import {
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
+import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
 
@@ -39,6 +41,7 @@ export default function DailyDocumentsPage({
   const { currentUser } = useAuth();
   const { openFileViewer } = useFileViewer();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const isLeader = checkIsLeader(currentUser);
 
   const userMap = useMemo(() => new Map((users || []).map((u) => [u.id, u])), [users]);
@@ -114,30 +117,21 @@ export default function DailyDocumentsPage({
     };
   }, [allAttachments]);
 
-  const handleUploadSubmit = async (e) => {
-    e.preventDefault();
-    if (!selectedTaskId || !uploadFileObj || !onUpdateTask) return;
+  const handleUploadSingleToTask = async (file, { relativePath } = {}) => {
+    if (!selectedTaskId || !onUpdateTask) return null;
     const task = (tasks || []).find((t) => t && t.id === selectedTaskId);
-    if (!task) return;
-    setSubmitting(true);
-    try {
-      const payload = await prepareUploadedFilePayload(uploadFileObj, {
-        uploadedBy: currentUser?.id || '',
-        uploadedByName: currentUser?.fullName || ''
-      });
-      const nextAttachments = [
-        ...(Array.isArray(task.attachments) ? task.attachments : []),
-        { ...payload, id: payload.fileId || `att-${Date.now()}` }
-      ];
-      await onUpdateTask(task.id, { attachments: nextAttachments });
-      toast.success('Đã tải tài liệu vào công việc hàng ngày.');
-      setShowUploadModal(false);
-      setUploadFileObj(null);
-    } catch (err) {
-      toast.error(err?.message || 'Không thể tải tài liệu lên.');
-    } finally {
-      setSubmitting(false);
-    }
+    if (!task) return null;
+    const payload = await prepareUploadedFilePayload(file, {
+      uploadedBy: currentUser?.id || '',
+      uploadedByName: currentUser?.fullName || '',
+      relativePath: relativePath || ''
+    });
+    const nextAttachments = [
+      ...(Array.isArray(task.attachments) ? task.attachments : []),
+      { ...payload, id: payload.fileId || `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }
+    ];
+    await onUpdateTask(task.id, { attachments: nextAttachments });
+    return payload;
   };
 
   const handleDeleteAttachment = async (task, attIndex) => {
@@ -335,7 +329,13 @@ export default function DailyDocumentsPage({
                             <button
                               type="button"
                               aria-label={`Xóa tệp ${fileName}`}
-                              onClick={() => handleDeleteAttachment(task, index)}
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: 'Xác nhận xóa tệp',
+                                  message: `Bạn có chắc chắn muốn xóa tệp "${fileName}"? Thao tác này không thể hoàn tác.`
+                                });
+                                if (ok) handleDeleteAttachment(task, index);
+                              }}
                               className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -362,8 +362,7 @@ export default function DailyDocumentsPage({
       {/* Upload Modal */}
       {showUploadModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form
-            onSubmit={handleUploadSubmit}
+          <div
             className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-5 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
@@ -388,24 +387,21 @@ export default function DailyDocumentsPage({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Chọn tệp đính kèm *</label>
-              <input
-                type="file"
-                required
-                onChange={(e) => setUploadFileObj(e.target.files?.[0] || null)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+              <label className="block font-semibold text-slate-700 mb-1">Chọn nhiều tệp hoặc nguyên thư mục *</label>
+              <SmartFileUploader
+                buttonLabel="Chọn nhiều file"
+                disabled={!selectedTaskId}
+                existingFiles={(tasks || []).find((t) => t && t.id === selectedTaskId)?.attachments || []}
+                onUploadFile={handleUploadSingleToTask}
               />
             </div>
 
             <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setShowUploadModal(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 cursor-pointer">
-                Hủy
-              </button>
-              <button type="submit" disabled={submitting || !uploadFileObj} className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer disabled:opacity-50">
-                {submitting ? 'Đang tải...' : 'Tải lên'}
+              <button type="button" onClick={() => setShowUploadModal(false)} className="px-4 py-1.5 rounded-lg bg-slate-800 text-white font-semibold cursor-pointer">
+                Hoàn tất
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
     </div>

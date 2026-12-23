@@ -134,7 +134,7 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
               <div>
                 <div className="text-xs font-bold text-white">Phân quyền 2 Vai trò Rõ ràng</div>
                 <div className="text-[11px] text-slate-300 mt-0.5">
-                  <strong>Leader dự án</strong> toàn quyền điều phối · <strong>Nhân viên</strong> chỉ thao tác trên dự án và đầu việc được giao.
+                  <strong>Admin</strong> toàn quyền điều phối · <strong>Nhân viên</strong> thao tác trên dự án và đầu việc được giao.
                 </div>
               </div>
             </div>
@@ -266,7 +266,7 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
                   Đăng nhập nhanh tài khoản mẫu
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Chọn 1 chạm để kiểm thử trực tiếp quyền Leader dự án và từng Nhân viên
+                  Chọn 1 chạm để kiểm thử trực tiếp quyền Admin và từng Nhân viên
                 </p>
               </div>
               <span className="text-[11px] font-medium text-slate-400">{activeUsers.length} tài khoản</span>

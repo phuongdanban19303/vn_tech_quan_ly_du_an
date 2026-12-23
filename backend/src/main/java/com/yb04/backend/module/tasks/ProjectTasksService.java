@@ -3,7 +3,11 @@ package com.yb04.backend.module.tasks;
 import com.yb04.backend.common.DomainException;
 import com.yb04.backend.common.ErrorCode;
 import com.yb04.backend.common.ValidationUtils;
+import com.yb04.backend.entity.AcceptanceDossierEntity;
 import com.yb04.backend.entity.BidPackageEntity;
+import com.yb04.backend.entity.ConstructionTaskEntity;
+import com.yb04.backend.entity.DeliveryBatchEntity;
+import com.yb04.backend.entity.ProcurementBatchEntity;
 import com.yb04.backend.entity.ProjectEntity;
 import com.yb04.backend.entity.ProjectTaskEntity;
 import com.yb04.backend.entity.UserEntity;
@@ -12,7 +16,11 @@ import com.yb04.backend.module.notifications.NotificationsService;
 import com.yb04.backend.module.projects.ProjectsService;
 import com.yb04.backend.module.telegram.TelegramBotService;
 import com.yb04.backend.module.users.UsersService;
+import com.yb04.backend.repository.AcceptanceDossierRepository;
 import com.yb04.backend.repository.BidPackageRepository;
+import com.yb04.backend.repository.ConstructionTaskRepository;
+import com.yb04.backend.repository.DeliveryBatchRepository;
+import com.yb04.backend.repository.ProcurementBatchRepository;
 import com.yb04.backend.repository.ProjectRepository;
 import com.yb04.backend.repository.ProjectTaskRepository;
 import java.time.OffsetDateTime;
@@ -81,6 +89,10 @@ public class ProjectTasksService {
     private final ProjectsService projectsService;
     private final ProjectRepository projectRepository;
     private final BidPackageRepository bidPackageRepository;
+    private final ProcurementBatchRepository procurementRepository;
+    private final DeliveryBatchRepository deliveryRepository;
+    private final ConstructionTaskRepository constructionRepository;
+    private final AcceptanceDossierRepository acceptanceRepository;
     private final UsersService usersService;
     private final AuthService authService;
     private final ObjectProvider<TelegramBotService> telegramBotServiceProvider;
@@ -91,6 +103,10 @@ public class ProjectTasksService {
             ProjectsService projectsService,
             ProjectRepository projectRepository,
             BidPackageRepository bidPackageRepository,
+            ProcurementBatchRepository procurementRepository,
+            DeliveryBatchRepository deliveryRepository,
+            ConstructionTaskRepository constructionRepository,
+            AcceptanceDossierRepository acceptanceRepository,
             UsersService usersService,
             AuthService authService,
             ObjectProvider<TelegramBotService> telegramBotServiceProvider,
@@ -100,6 +116,10 @@ public class ProjectTasksService {
         this.projectsService = projectsService;
         this.projectRepository = projectRepository;
         this.bidPackageRepository = bidPackageRepository;
+        this.procurementRepository = procurementRepository;
+        this.deliveryRepository = deliveryRepository;
+        this.constructionRepository = constructionRepository;
+        this.acceptanceRepository = acceptanceRepository;
         this.usersService = usersService;
         this.authService = authService;
         this.telegramBotServiceProvider = telegramBotServiceProvider;
@@ -261,16 +281,185 @@ public class ProjectTasksService {
         return e;
     }
 
+    @Transactional
     public List<ProjectTaskEntity> list(String projectId) {
         ProjectEntity project = projectsService.getOrThrow(projectId);
         authService.assertProjectAccess(project);
+        if (project.getSourceBidPackageId() != null && !project.getSourceBidPackageId().isBlank()) {
+            bidPackageRepository.findById(project.getSourceBidPackageId()).ifPresent(this::syncStepTasksForBid);
+        }
+        syncStepTasksForProject(project);
         return taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId());
     }
 
+    @Transactional
     public List<ProjectTaskEntity> listForBid(String bidPackageId) {
         BidPackageEntity pkg = getBidOrThrow(bidPackageId);
         authService.assertBidPackageAccess(pkg);
+        syncStepTasksForBid(pkg);
+        if (pkg.getLinkedProjectId() != null && !pkg.getLinkedProjectId().isBlank()) {
+            projectRepository.findById(pkg.getLinkedProjectId()).ifPresent(this::syncStepTasksForProject);
+        }
         return taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId());
+    }
+
+    /**
+     * Đồng bộ người phụ trách & trạng thái từ Đấu thầu B1–B4 sang các đầu việc tương ứng (chỉ điền khi trống / nâng cấp trạng thái).
+     */
+    @Transactional
+    public void syncStepTasksForBid(BidPackageEntity pkg) {
+        if (pkg == null) return;
+        List<ProjectTaskEntity> tasks = taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId());
+        if (tasks.isEmpty()) return;
+
+        Map<String, Object> s1 = pkg.getStep1() != null ? pkg.getStep1() : Map.of();
+        Map<String, Object> s2 = pkg.getStep2() != null ? pkg.getStep2() : Map.of();
+        Map<String, Object> s3 = pkg.getStep3() != null ? pkg.getStep3() : Map.of();
+        Map<String, Object> s4 = pkg.getStep4() != null ? pkg.getStep4() : Map.of();
+
+        String s1Assignee = trimToNull(asString(s1.get("assigneeId")));
+        String s1Status = "thanh_cong".equals(s1.get("result"))
+                ? "completed"
+                : ("da_gui".equals(s1.get("sendStatus")) || s1Assignee != null ? "in_progress" : "pending");
+
+        String s2Assignee = trimToNull(asString(s2.get("assigneeId")));
+        String s2Status = "completed".equals(s2.get("status"))
+                ? "completed"
+                : ("in_progress".equals(s2.get("status")) || s2Assignee != null ? "in_progress" : "pending");
+
+        String s3Assignee = trimToNull(asString(s3.get("assigneeId")));
+        boolean s3HasAnyFile = hasAnyStep3DocumentFile(s3);
+        String s3Status = "duyet".equals(s3.get("result"))
+                ? "completed"
+                : (s3HasAnyFile || "in_progress".equals(s3.get("stepStatus")) || s3Assignee != null ? "in_progress" : "pending");
+
+        String s4Assignee = trimToNull(asString(s4.get("signerId")));
+        String s4Status = "da_ky".equals(s4.get("signStatus"))
+                ? "completed"
+                : (s4Assignee != null ? "in_progress" : "pending");
+
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        List<ProjectTaskEntity> changed = new ArrayList<>();
+        for (ProjectTaskEntity task : tasks) {
+            if (!PHASE_PRE_PROJECT.equalsIgnoreCase(task.getPhase())) continue;
+            String targetAssignee = null;
+            String targetStatus = null;
+            switch (task.getStepCode() != null ? task.getStepCode().toUpperCase(Locale.ROOT) : "") {
+                case "DT_B1" -> { targetAssignee = s1Assignee; targetStatus = s1Status; }
+                case "DT_B2" -> { targetAssignee = s2Assignee; targetStatus = s2Status; }
+                case "DT_B3" -> { targetAssignee = s3Assignee; targetStatus = s3Status; }
+                case "DT_B4" -> { targetAssignee = s4Assignee; targetStatus = s4Status; }
+                default -> { continue; }
+            }
+            if (applyMonotonicStepSync(task, targetAssignee, targetStatus, now)) {
+                changed.add(task);
+            }
+        }
+        if (!changed.isEmpty()) {
+            taskRepository.saveAll(changed);
+        }
+    }
+
+    /**
+     * Đồng bộ người phụ trách & trạng thái từ Triển khai GĐ2 (B1, B2, B4, B5) sang các đầu việc đang trống.
+     */
+    @Transactional
+    public void syncStepTasksForProject(ProjectEntity project) {
+        if (project == null) return;
+        List<ProjectTaskEntity> tasks = taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId());
+        if (tasks.isEmpty()) return;
+
+        List<ProcurementBatchEntity> procs = procurementRepository.findByProjectId(project.getId());
+        List<DeliveryBatchEntity> dels = deliveryRepository.findByProjectId(project.getId());
+        List<ConstructionTaskEntity> cons = constructionRepository.findByProjectId(project.getId());
+        AcceptanceDossierEntity acc = acceptanceRepository.findByProjectId(project.getId()).orElse(null);
+
+        String b1Assignee = procs.stream().map(ProcurementBatchEntity::getAssigneeId).map(this::trimToNull).filter(v -> v != null).findFirst().orElse(null);
+        String b1Status = !procs.isEmpty() && procs.stream().allMatch(p -> "received".equals(p.getStatus()))
+                ? "completed"
+                : (!procs.isEmpty() ? "in_progress" : "pending");
+
+        String b2Assignee = dels.stream().map(DeliveryBatchEntity::getAssigneeId).map(this::trimToNull).filter(v -> v != null).findFirst().orElse(null);
+        String b2Status = !dels.isEmpty() && dels.stream().allMatch(d -> "delivered".equals(d.getStatus()))
+                ? "completed"
+                : (!dels.isEmpty() ? "in_progress" : "pending");
+
+        String b4Assignee = cons.stream().map(ConstructionTaskEntity::getAssigneeId).map(this::trimToNull).filter(v -> v != null).findFirst().orElse(null);
+        String b4Status = !cons.isEmpty() && cons.stream().allMatch(c -> "da_xong".equals(c.getConstructionStatus()))
+                ? "completed"
+                : (!cons.isEmpty() ? "in_progress" : "pending");
+
+        String b5Assignee = acc != null ? trimToNull(acc.getAssigneeId()) : null;
+        String b5Status = acc != null && "completed".equals(acc.getAcceptanceStatus())
+                ? "completed"
+                : (b5Assignee != null ? "in_progress" : "pending");
+
+        String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        List<ProjectTaskEntity> changed = new ArrayList<>();
+        for (ProjectTaskEntity task : tasks) {
+            if (!PHASE_EXECUTION.equalsIgnoreCase(task.getPhase())) continue;
+            String targetAssignee = null;
+            String targetStatus = null;
+            switch (task.getStepCode() != null ? task.getStepCode().toUpperCase(Locale.ROOT) : "") {
+                case "B1" -> { targetAssignee = b1Assignee; targetStatus = b1Status; }
+                case "B2" -> { targetAssignee = b2Assignee; targetStatus = b2Status; }
+                case "B4" -> { targetAssignee = b4Assignee; targetStatus = b4Status; }
+                case "B5" -> { targetAssignee = b5Assignee; targetStatus = b5Status; }
+                default -> { continue; }
+            }
+            if (applyMonotonicStepSync(task, targetAssignee, targetStatus, now)) {
+                changed.add(task);
+            }
+        }
+        if (!changed.isEmpty()) {
+            taskRepository.saveAll(changed);
+        }
+    }
+
+    private boolean applyMonotonicStepSync(ProjectTaskEntity task, String targetAssignee, String targetStatus, String now) {
+        boolean dirty = false;
+        if ((task.getAssigneeId() == null || task.getAssigneeId().isBlank()) && targetAssignee != null) {
+            task.setAssigneeId(targetAssignee);
+            if (task.getClaimedAt() == null || task.getClaimedAt().isBlank()) {
+                task.setClaimedAt(now);
+            }
+            dirty = true;
+        }
+        int currentRank = statusRank(task.getStatus());
+        int targetRank = statusRank(targetStatus);
+        if (targetRank > currentRank) {
+            task.setStatus(targetStatus);
+            if ("completed".equals(targetStatus) && (task.getCompletedAt() == null || task.getCompletedAt().isBlank())) {
+                task.setCompletedAt(now);
+            }
+            dirty = true;
+        }
+        return dirty;
+    }
+
+    private int statusRank(String status) {
+        if ("completed".equals(status)) return 2;
+        if ("in_progress".equals(status)) return 1;
+        return 0;
+    }
+
+    private boolean hasAnyStep3DocumentFile(Map<String, Object> step3) {
+        if (step3 == null) return false;
+        if (step3.get("requiredDocuments") instanceof List<?> reqDocs) {
+            for (Object rawDoc : reqDocs) {
+                if (rawDoc instanceof Map<?, ?> docMap
+                        && docMap.get("files") instanceof List<?> files
+                        && !files.isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private String trimToNull(String val) {
+        if (val == null || val.isBlank()) return null;
+        return val.trim();
     }
 
     @Transactional
@@ -280,8 +469,8 @@ public class ProjectTasksService {
 
     @Transactional
     public List<ProjectTaskEntity> applyTemplate(String projectId, Map<String, Object> body) {
-        authService.assertLeader();
         ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
         List<ProjectTaskEntity> existing = taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId());
         boolean hasLinkedBid = project.getSourceBidPackageId() != null && !project.getSourceBidPackageId().isBlank();
         applyTemplateInternal(
@@ -302,8 +491,8 @@ public class ProjectTasksService {
 
     @Transactional
     public List<ProjectTaskEntity> applyTemplateForBid(String bidPackageId, Map<String, Object> body) {
-        authService.assertLeader();
         BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        authService.assertBidPackageAccess(pkg);
         List<ProjectTaskEntity> existing = (pkg.getLinkedProjectId() != null && !pkg.getLinkedProjectId().isBlank())
                 ? taskRepository.findAllForProjectOrBid(pkg.getLinkedProjectId(), pkg.getId())
                 : taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId());
@@ -418,8 +607,8 @@ public class ProjectTasksService {
 
     @Transactional
     public ProjectTaskEntity create(String projectId, Map<String, Object> body) {
-        authService.assertLeader();
         ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
         int existingSize = taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId()).size();
         UserEntity actor = authService.getCurrentActor();
         return createTaskEntity(
@@ -434,8 +623,8 @@ public class ProjectTasksService {
 
     @Transactional
     public ProjectTaskEntity createForBid(String bidPackageId, Map<String, Object> body) {
-        authService.assertLeader();
         BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        authService.assertBidPackageAccess(pkg);
         int existingSize = taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId()).size();
         UserEntity actor = authService.getCurrentActor();
         return createTaskEntity(
@@ -502,6 +691,7 @@ public class ProjectTasksService {
         return getWorkspaceTasks(rawPhase, rawStatus, rawScope, null, null);
     }
 
+    @Transactional
     public Map<String, Object> getWorkspaceTasks(
             String rawPhase,
             String rawStatus,
@@ -512,6 +702,13 @@ public class ProjectTasksService {
         UserEntity actor = authService.requireAuthenticated(null);
         List<ProjectEntity> accessibleProjects = authService.filterAccessibleProjects(null, projectRepository.findAll());
         List<BidPackageEntity> accessibleBids = authService.filterAccessibleBidPackages(bidPackageRepository.findAll());
+
+        for (BidPackageEntity bid : accessibleBids) {
+            syncStepTasksForBid(bid);
+        }
+        for (ProjectEntity proj : accessibleProjects) {
+            syncStepTasksForProject(proj);
+        }
 
         Map<String, ProjectEntity> projectMap = accessibleProjects.stream()
                 .collect(Collectors.toMap(ProjectEntity::getId, p -> p, (a, b) -> a));

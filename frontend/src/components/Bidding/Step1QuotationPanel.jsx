@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Upload, FileText, Send, CheckCircle2, XCircle, Eye } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Send, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
 import { formatVnDateTime } from '../../utils/biddingFormatters.js';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import SmartFileUploader from '../Common/SmartFileUploader.jsx';
+import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
 
 export default function Step1QuotationPanel({
   pkg,
@@ -12,7 +14,6 @@ export default function Step1QuotationPanel({
 }) {
   const { openFileViewer } = useFileViewer();
   const step1 = pkg.step1;
-  const fileRef = useRef(null);
   const [form, setForm] = useState({
     assigneeId: step1.assigneeId || users.find((u) => u.active !== false)?.id || '',
     startDate: step1.startDate || '',
@@ -39,14 +40,13 @@ export default function Step1QuotationPanel({
     });
   };
 
-  const handleFilePick = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleUploadSingle = async (file, { relativePath } = {}) => {
     const payload = await prepareUploadedFilePayload(file, {
-      uploadedBy: form.assigneeId || pkg.createdBy
+      uploadedBy: form.assigneeId || pkg.createdBy,
+      relativePath: relativePath || ''
     });
-    onAddFile(payload);
-    e.target.value = '';
+    await onAddFile(payload);
+    return payload;
   };
 
   return (
@@ -122,46 +122,28 @@ export default function Step1QuotationPanel({
 
       {/* Files section */}
       <div className="border-t border-slate-100 pt-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-xs font-semibold text-slate-800">File báo giá ({step1.files.length})</h4>
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-medium cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Tải file báo giá (.docx/.pdf)
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".doc,.docx,.pdf,.xlsx"
-            className="hidden"
-            onChange={handleFilePick}
-          />
-        </div>
-
-        <div className="space-y-2">
-          {step1.files.map((f) => (
-            <div key={f.id} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs">
-              <button
-                type="button"
-                onClick={() => openFileViewer(f)}
-                className="flex items-center gap-2 text-left hover:text-blue-700 cursor-pointer"
-                title="Bấm để xem file báo giá"
-              >
-                <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="font-medium text-slate-800 hover:underline">{f.fileName}</span>
-                <span className="text-[11px] text-slate-400">v{f.version}</span>
-                <Eye className="w-3.5 h-3.5 text-blue-600 opacity-70" />
-              </button>
-              <span className="text-[11px] text-slate-500">{formatVnDateTime(f.uploadedAt)}</span>
-            </div>
-          ))}
           {step1.files.length === 0 && (
-            <div className="text-xs text-slate-400 italic">Chưa tải file báo giá nào.</div>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              Chưa đính kèm file — có thể bổ sung sau
+            </span>
           )}
         </div>
+
+        <SmartFileUploader
+          accept=".doc,.docx,.pdf,.xlsx"
+          buttonLabel="Tải file báo giá (.docx/.pdf)"
+          existingFiles={step1.files}
+          onUploadFile={handleUploadSingle}
+        />
+
+        <AttachmentFolderTree
+          files={step1.files}
+          onOpenFile={openFileViewer}
+          canRemove={false}
+        />
       </div>
 
       {/* Actions Gate */}

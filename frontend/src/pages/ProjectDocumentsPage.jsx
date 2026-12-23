@@ -18,6 +18,7 @@ import {
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import {
   DOC_DEADLINE_STATUSES,
@@ -29,6 +30,8 @@ import {
 } from '../domain/project-documents.js';
 import { PROJECT_TASK_STEP_LABELS, PROJECT_TASK_STEPS } from '../domain/project-tasks.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
+import { filterProjectScopedDocs } from '../utils/workspaceContext.js';
+import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
 
@@ -49,6 +52,7 @@ export default function ProjectDocumentsPage({
   documents = [],
   projects = [],
   bidPackages = [],
+  scopedEntity = null,
   users = [],
   searchQuery = '',
   loading = false,
@@ -62,6 +66,7 @@ export default function ProjectDocumentsPage({
   const { currentUser } = useAuth();
   const { openFileViewer } = useFileViewer();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const isLeader = checkIsLeader(currentUser);
 
   const projectMap = useMemo(() => new Map((projects || []).map((p) => [p.id, p])), [projects]);
@@ -103,11 +108,12 @@ export default function ProjectDocumentsPage({
   }, [projects, bidPackages]);
 
   const scopedDocs = useMemo(() => {
+    const baseDocs = scopedEntity ? filterProjectScopedDocs(documents || [], scopedEntity) : (documents || []);
     const q = searchQuery.trim().toLowerCase();
-    return (documents || [])
+    return baseDocs
       .filter((doc) => {
         if (!doc) return false;
-        if (projectFilter !== 'ALL') {
+        if (!scopedEntity && projectFilter !== 'ALL') {
           if (projectFilter.startsWith('proj:') && doc.projectId !== projectFilter.slice(5)) return false;
           if (projectFilter.startsWith('bid:') && doc.bidPackageId !== projectFilter.slice(4)) return false;
         }
@@ -128,7 +134,7 @@ export default function ProjectDocumentsPage({
         return true;
       })
       .map((doc) => ({ doc, ev: evaluateDocumentStatus(doc, todayIso) }));
-  }, [documents, projectFilter, phaseFilter, stepFilter, searchQuery, todayIso, projectMap, bidMap, userMap]);
+  }, [documents, scopedEntity, projectFilter, phaseFilter, stepFilter, searchQuery, todayIso, projectMap, bidMap, userMap]);
 
   const filteredDocs = useMemo(() => {
     if (statusFilter === 'ALL') return scopedDocs;
@@ -157,27 +163,20 @@ export default function ProjectDocumentsPage({
     setUploadFileObj(null);
   };
 
-  const handleConfirmUpload = async (e) => {
-    e.preventDefault();
-    if (!uploadTargetDoc || !uploadFileObj || !onUpdateDocument) return;
-    setSubmitting(true);
-    try {
-      const payload = await prepareUploadedFilePayload(uploadFileObj, {
-        uploadedBy: currentUser?.id || '',
-        uploadedByName: currentUser?.fullName || ''
-      });
-      await onUpdateDocument(uploadTargetDoc.doc.id, {
-        file: payload,
-        uploadedAt: new Date().toISOString(),
-        lateReason: uploadLateReason.trim()
-      });
-      toast.success('Đã tải tài liệu lên thành công.');
-      setUploadTargetDoc(null);
-    } catch (err) {
-      toast.error(err?.message || 'Không thể tải tài liệu lên.');
-    } finally {
-      setSubmitting(false);
-    }
+  const handleUploadSingleDocFile = async (file, { relativePath } = {}) => {
+    if (!uploadTargetDoc || !onUpdateDocument) return null;
+    const payload = await prepareUploadedFilePayload(file, {
+      uploadedBy: currentUser?.id || '',
+      uploadedByName: currentUser?.fullName || '',
+      relativePath: relativePath || ''
+    });
+    await onUpdateDocument(uploadTargetDoc.doc.id, {
+      file: payload,
+      uploadedAt: new Date().toISOString(),
+      lateReason: uploadLateReason.trim()
+    });
+    setUploadFileObj(payload);
+    return payload;
   };
 
   const handleCreateSubmit = async (e) => {
@@ -316,17 +315,19 @@ export default function ProjectDocumentsPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            aria-label="Lọc theo Dự án"
-            value={projectFilter}
-            onChange={(e) => setProjectFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-          >
-            <option value="ALL">Tất cả Dự án / Gói thầu</option>
-            {targetEntities.map((t) => (
-              <option key={t.key} value={t.key}>{t.label}</option>
-            ))}
-          </select>
+          {!scopedEntity && (
+            <select
+              aria-label="Lọc theo Dự án"
+              value={projectFilter}
+              onChange={(e) => setProjectFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="ALL">Tất cả Dự án / Gói thầu</option>
+              {targetEntities.map((t) => (
+                <option key={t.key} value={t.key}>{t.label}</option>
+              ))}
+            </select>
+          )}
 
           <select
             aria-label="Lọc theo Giai đoạn"
@@ -538,7 +539,13 @@ export default function ProjectDocumentsPage({
                             <button
                               type="button"
                               aria-label={`Xóa tài liệu ${doc.title}`}
-                              onClick={() => onDeleteDocument(doc.id)}
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: 'Xác nhận xóa tài liệu',
+                                  message: `Bạn có chắc chắn muốn xóa đầu mục tài liệu "${doc.title}"? Thao tác này không thể hoàn tác.`
+                                });
+                                if (ok) onDeleteDocument(doc.id);
+                              }}
                               className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -565,8 +572,7 @@ export default function ProjectDocumentsPage({
       {/* Upload Modal (with optional late reason when overdue) */}
       {uploadTargetDoc && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form
-            onSubmit={handleConfirmUpload}
+          <div
             className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-5 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between">
@@ -586,12 +592,10 @@ export default function ProjectDocumentsPage({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Chọn tệp đính kèm *</label>
-              <input
-                type="file"
-                required
-                onChange={(e) => setUploadFileObj(e.target.files?.[0] || null)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+              <label className="block font-semibold text-slate-700 mb-1">Chọn nhiều tệp hoặc nguyên thư mục *</label>
+              <SmartFileUploader
+                buttonLabel="Chọn nhiều file"
+                onUploadFile={handleUploadSingleDocFile}
               />
             </div>
 
@@ -611,14 +615,11 @@ export default function ProjectDocumentsPage({
             )}
 
             <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setUploadTargetDoc(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 cursor-pointer">
-                Hủy
-              </button>
-              <button type="submit" disabled={submitting || !uploadFileObj} className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer disabled:opacity-50">
-                {submitting ? 'Đang tải...' : 'Xác nhận tải lên'}
+              <button type="button" onClick={() => setUploadTargetDoc(null)} className="px-4 py-1.5 rounded-lg bg-slate-800 text-white font-semibold cursor-pointer">
+                Hoàn tất
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
 

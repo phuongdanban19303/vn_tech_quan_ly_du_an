@@ -154,4 +154,25 @@ public class TelegramBotClient {
             LOGGER.warn("Telegram answerCallbackQuery failed: {}", ex.getMessage());
         }
     }
+
+    public void sendChatAction(String botToken, String chatId, String action) {
+        if (botToken == null || botToken.isBlank() || chatId == null || chatId.isBlank() || action == null || action.isBlank()) {
+            return;
+        }
+        String url = TELEGRAM_API_BASE + botToken.trim() + "/sendChatAction";
+        try {
+            String payload = objectMapper.writeValueAsString(Map.of("chat_id", chatId.trim(), "action", action.trim()));
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload))
+                    .build();
+            httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (IOException ex) {
+            LOGGER.debug("Telegram sendChatAction ignored: {}", ex.getMessage());
+        }
+    }
 }

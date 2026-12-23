@@ -17,7 +17,7 @@ describe('T9: FulfillmentPage — Quy trình 5 Bước Cấp hàng & Thi công',
     expect(screen.queryByRole('button', { name: /Bảng kê Hàng hóa Dự án/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Danh mục Sản phẩm/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Quy trình Cấp hàng \(5 Bước\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /GĐ2: Triển khai \(5 bước\)/i }));
 
     // Bước 1: Đơn nhập mua (hiển thị bảng chi tiết mặt hàng + Đơn giá/Thành tiền + 2 góc nhìn)
     expect(screen.getByText(/NM-YB04-01/i)).toBeInTheDocument();

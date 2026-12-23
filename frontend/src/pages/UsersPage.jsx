@@ -12,6 +12,7 @@ const EMPTY_FORM = {
   phone: '',
   email: '',
   telegramUsername: '',
+  telegramChatId: '',
   systemRole: SYSTEM_ROLES.STAFF,
   password: ''
 };
@@ -89,6 +90,7 @@ export default function UsersPage({
       phone: user.phone || '',
       email: user.email || '',
       telegramUsername: user.telegramUsername || '',
+      telegramChatId: user.telegramChatId || '',
       systemRole: user.systemRole || SYSTEM_ROLES.STAFF,
       password: ''
     });
@@ -108,6 +110,11 @@ export default function UsersPage({
           telegramUsername: form.telegramUsername,
           systemRole: form.systemRole
         };
+        const nextChatId = String(form.telegramChatId || '').trim();
+        const prevChatId = String(editingUser.telegramChatId || '').trim();
+        if (nextChatId !== prevChatId) {
+          patch.telegramChatId = nextChatId;
+        }
         if (form.password.trim()) {
           patch.password = form.password.trim();
         }
@@ -214,7 +221,10 @@ export default function UsersPage({
                       </span>
                     )}
                     {u.telegramChatId && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium">
+                      <span
+                        title={`Chat ID: ${u.telegramChatId}`}
+                        className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium"
+                      >
                         Đã liên kết Bot
                       </span>
                     )}
@@ -342,17 +352,33 @@ export default function UsersPage({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">@username Telegram (Nhận thông báo &amp; hỏi Bot)</label>
-              <input
-                type="text"
-                aria-label="Username Telegram"
-                value={form.telegramUsername}
-                onChange={(e) => setForm({ ...form, telegramUsername: e.target.value })}
-                placeholder="vd: nam_vntech (không bắt buộc)"
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">@username Telegram</label>
+                <input
+                  type="text"
+                  aria-label="Username Telegram"
+                  value={form.telegramUsername}
+                  onChange={(e) => setForm({ ...form, telegramUsername: e.target.value })}
+                  placeholder="vd: nam_vntech"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Telegram Chat ID (tuỳ chọn)</label>
+                <input
+                  type="text"
+                  aria-label="Telegram Chat ID"
+                  value={form.telegramChatId}
+                  onChange={(e) => setForm({ ...form, telegramChatId: e.target.value })}
+                  placeholder="vd: 123456789"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+              </div>
             </div>
+            <p className="text-[11px] text-slate-500 -mt-1.5">
+              Nhập <strong>@username</strong> (rồi bảo nhân sự nhắn <code>/start</code> cho Bot) hoặc nhập thẳng <strong>Chat ID</strong> số nếu nhân sự không dùng @username.
+            </p>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">

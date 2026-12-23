@@ -1,0 +1,71 @@
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import Sidebar from './Sidebar.jsx';
+
+describe('SPEC-026 F2: 2-tier Sidebar (Company vs Project context)', () => {
+  const sampleEntityOpen = {
+    key: 'bid:b1',
+    code: 'BID-001',
+    name: 'Gói thầu Ba Vì',
+    projectId: null,
+    bidPackageId: 'b1',
+    stage: 'bidding',
+    isExecutionUnlocked: false
+  };
+
+  it('ngoài cùng (chưa mở dự án): ẩn ô chọn dự án và bỏ mục Tài liệu toàn công ty', () => {
+    render(
+      <Sidebar
+        projects={[]}
+        unifiedEntities={[sampleEntityOpen]}
+        activeEntity={null}
+        activeTab="projects_hub"
+        onSelectTab={vi.fn()}
+        onSelectEntity={vi.fn()}
+        onExitEntity={vi.fn()}
+        onOpenNewProject={vi.fn()}
+        mobileOpen={false}
+        onCloseMobile={vi.fn()}
+        isLeader={true}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: /Báo cáo tổng quan Các dự án/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Danh sách Dự án & Gói thầu/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Quản lý Tài liệu Dự án/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Chọn dự án/i)).not.toBeInTheDocument();
+  });
+
+  it('khi mở 1 dự án: sổ menu con đúng dự án đó, có nút quay lại & icon khóa mềm GĐ2 khi chưa ký HĐ', () => {
+    const onExitEntity = vi.fn();
+    render(
+      <Sidebar
+        projects={[]}
+        unifiedEntities={[sampleEntityOpen]}
+        activeEntity={sampleEntityOpen}
+        activeTab="bidding"
+        onSelectTab={vi.fn()}
+        onSelectEntity={vi.fn()}
+        onExitEntity={onExitEntity}
+        onOpenNewProject={vi.fn()}
+        mobileOpen={false}
+        onCloseMobile={vi.fn()}
+        isLeader={true}
+      />
+    );
+
+    expect(screen.getByText('BID-001')).toBeInTheDocument();
+    expect(screen.getByText('Gói thầu Ba Vì')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tổng quan công việc hàng ngày/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tổng quan Dự án/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Kế hoạch & Giao việc/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /GĐ1: Đấu thầu/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /GĐ2: Triển khai/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cây Địa điểm Triển khai/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tài liệu Dự án/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Tất cả dự án/i }));
+    expect(onExitEntity).toHaveBeenCalledTimes(1);
+  });
+});

@@ -5,6 +5,8 @@ import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
+import { generateSequentialCode } from '../utils/codeGenerator.js';
+import { useAuth } from '../contexts/AuthContext.jsx';
 
 const TABS = [
   { type: PARTNER_TYPES.CONTRACTOR, label: 'Nhà thầu / Liên danh' },
@@ -13,6 +15,7 @@ const TABS = [
 ];
 
 export default function PartnersPage({ partners, searchQuery, onAddPartner, onEditPartner, onBulkImportPartners }) {
+  const { isLeader } = useAuth();
   const [activeType, setActiveType] = useState(PARTNER_TYPES.CONTRACTOR);
   const [showModal, setShowModal] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -46,7 +49,8 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
   const openCreate = () => {
     setEditing(null);
     setErrorMsg('');
-    setForm({ code: '', name: '', contactName: '', contactRole: '', phone: '', paymentAccount: '', address: '', note: '' });
+    const autoCode = generateSequentialCode('DT', (partners || []).map((p) => p?.code));
+    setForm({ code: autoCode, name: '', contactName: '', contactRole: '', phone: '', paymentAccount: '', address: '', note: '' });
     setShowModal(true);
   };
 
@@ -144,6 +148,7 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
                 <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
                   {p.code}
                 </span>
+                {isLeader && (
                 <button
                   type="button"
                   onClick={() => openEdit(p)}
@@ -151,6 +156,7 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
                 >
                   Sửa
                 </button>
+                )}
               </div>
               <h3 className="text-sm font-bold text-slate-900">{p.name}</h3>
               {p.address && <div className="text-xs text-slate-500">{p.address}</div>}

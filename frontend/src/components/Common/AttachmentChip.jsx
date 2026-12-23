@@ -2,6 +2,7 @@ import React from 'react';
 import { Eye, Lock, Unlock, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 
 export default function AttachmentChip({
@@ -13,6 +14,7 @@ export default function AttachmentChip({
 }) {
   const { isLeader, canModifyDoc, onToggleAttachmentApproval, onRemoveAttachment } = useAuth();
   const { openFileViewer } = useFileViewer();
+  const confirm = useConfirm();
   const locked = isDocumentApprovedLocked(file);
   const modifyCheck = canModifyDoc(file, ownerAssigneeId);
 
@@ -63,7 +65,13 @@ export default function AttachmentChip({
       {modifyCheck.allowed && onRemoveAttachment && (
         <button
           type="button"
-          onClick={() => onRemoveAttachment(scope, entityId, file.id)}
+          onClick={async () => {
+            const ok = await confirm({
+              title: 'Xác nhận xóa file',
+              message: `Bạn có chắc chắn muốn xóa file "${label || file.fileName}"? Thao tác này không thể hoàn tác.`
+            });
+            if (ok) onRemoveAttachment(scope, entityId, file.id);
+          }}
           title="Xóa file"
           className="text-rose-500 hover:text-rose-700 cursor-pointer"
         >

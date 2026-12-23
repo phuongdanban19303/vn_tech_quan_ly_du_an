@@ -14,6 +14,8 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
 import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import SmartFileUploader from '../Common/SmartFileUploader.jsx';
+import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
 import LocationTreeSelect from '../Common/LocationTreeSelect.jsx';
 import ExcelImportModal from '../Common/ExcelImportModal.jsx';
 
@@ -360,47 +362,40 @@ export default function Step2DeliveryPanel({
     }
   };
 
-  const buildReceiptPayloadList = async (files) => {
-    const out = [];
-    for (const file of files) {
-      const payload = await prepareUploadedFilePayload(file, {
-        uploadedBy: currentUser?.id || users[0]?.id,
-        uploadedByName: currentUser?.fullName || ''
-      });
-      out.push({
-        ...payload,
-        id: payload.id || payload.fileId || `att-del-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        approvalStatus: 'pending'
-      });
-    }
-    return out;
+  const buildSingleReceiptPayload = async (file, { relativePath } = {}) => {
+    const payload = await prepareUploadedFilePayload(file, {
+      uploadedBy: currentUser?.id || users[0]?.id,
+      uploadedByName: currentUser?.fullName || '',
+      relativePath: relativePath || ''
+    });
+    return {
+      ...payload,
+      id: payload.id || payload.fileId || `att-del-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      approvalStatus: 'pending'
+    };
   };
 
-  const handleUploadReceipt = async (batchId, fileEvent) => {
-    const files = Array.from(fileEvent.target.files || []);
-    if (files.length === 0) return;
+  const handleUploadReceiptFile = async (batchId, file, meta) => {
     setErrorMsg('');
     try {
-      const payloads = await buildReceiptPayloadList(files);
-      for (const payload of payloads) {
-        await onAddDeliveryFile(batchId, payload);
-      }
-      fileEvent.target.value = '';
+      const payload = await buildSingleReceiptPayload(file, meta);
+      await onAddDeliveryFile(batchId, payload);
+      return payload;
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tải Biên bản bàn giao.');
+      throw err;
     }
   };
 
-  const handleModalReceiptUpload = async (fileEvent, setter) => {
-    const files = Array.from(fileEvent.target.files || []);
-    if (files.length === 0) return;
+  const handleModalReceiptFile = async (file, meta, setter) => {
     setErrorMsg('');
     try {
-      const payloads = await buildReceiptPayloadList(files);
-      setter((prev) => [...prev, ...payloads]);
-      fileEvent.target.value = '';
+      const payload = await buildSingleReceiptPayload(file, meta);
+      setter((prev) => [...prev, payload]);
+      return payload;
     } catch (err) {
       setErrorMsg(err.message || 'Không thể tải Biên bản bàn giao.');
+      throw err;
     }
   };
 
@@ -435,28 +430,26 @@ export default function Step2DeliveryPanel({
             Chọn <strong>Đơn hàng từ Bước 1</strong>, chỉ định <strong>Người phụ trách nhận</strong> (nhân sự công ty), chọn 3 TH bàn giao và nhập số lượng nhận/gửi kho tạm theo từng sản phẩm.
           </p>
         </div>
-        {isLeader && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onBulkImportDeliveries && (
-              <button
-                type="button"
-                onClick={() => setShowImport(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Import Excel
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onBulkImportDeliveries && (
             <button
               type="button"
-              onClick={handleOpenCreate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo đợt giao nhận
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tạo đợt giao nhận
+          </button>
+        </div>
       </div>
 
       {errorMsg && (
@@ -713,11 +706,13 @@ export default function Step2DeliveryPanel({
                       <span className="text-xs text-amber-700 font-medium">Chưa có Biên bản bàn giao</span>
                     )}
                     {(isLeader || (editable && !receiptLocked)) && (
-                      <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" />
-                        Tải Biên bản bàn giao
-                        <input type="file" multiple className="hidden" onChange={(e) => handleUploadReceipt(del.id, e)} />
-                      </label>
+                      <SmartFileUploader
+                        buttonLabel="Tải Biên bản bàn giao"
+                        folderButtonLabel="Thư mục"
+                        hint=""
+                        existingFiles={del.handoverReceiptFiles || []}
+                        onUploadFile={(file, meta) => handleUploadReceiptFile(del.id, file, meta)}
+                      />
                     )}
                     {editable && del.status !== DELIVERY_STATUSES.DELIVERED && (
                       <button
@@ -890,29 +885,17 @@ export default function Step2DeliveryPanel({
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-700">Biên bản bàn giao đính kèm ({distReceipts.length} file)</span>
-                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-700 font-semibold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  Tải Biên bản bàn giao
-                  <input type="file" multiple className="hidden" onChange={(e) => handleModalReceiptUpload(e, setDistReceipts)} />
-                </label>
-              </div>
+              <div className="font-semibold text-slate-700">Biên bản bàn giao đính kèm ({distReceipts.length} file)</div>
+              <SmartFileUploader
+                buttonLabel="Tải Biên bản bàn giao"
+                existingFiles={distReceipts}
+                onUploadFile={(file, meta) => handleModalReceiptFile(file, meta, setDistReceipts)}
+              />
               {distReceipts.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {distReceipts.map((f, idx) => (
-                    <span key={f.id || idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px]">
-                      <span>{f.fileName}</span>
-                      <button
-                        type="button"
-                        onClick={() => setDistReceipts((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-rose-600 cursor-pointer"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
+                <AttachmentFolderTree
+                  files={distReceipts}
+                  onRemoveFile={(target) => setDistReceipts((prev) => prev.filter((f) => (f.id || f.fileName) !== (target.id || target.fileName)))}
+                />
               )}
             </div>
 
@@ -1213,32 +1196,21 @@ export default function Step2DeliveryPanel({
               </div>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="font-semibold text-slate-800">Biên bản bàn giao / giao nhận ({createReceipts.length} file)</span>
-                  <div className="text-[11px] text-slate-500">Có thể tải lên ngay khi tạo hoặc bổ sung sau trên thẻ giao nhận trước khi chốt Đã giao nhận.</div>
-                </div>
-                <label className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-700 font-semibold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  Tải Biên bản bàn giao
-                  <input type="file" multiple aria-label="Tải Biên bản bàn giao khi tạo" className="hidden" onChange={(e) => handleModalReceiptUpload(e, setCreateReceipts)} />
-                </label>
+              <div>
+                <span className="font-semibold text-slate-800">Biên bản bàn giao / giao nhận ({createReceipts.length} file)</span>
+                <div className="text-[11px] text-slate-500">Có thể tải lên ngay khi tạo hoặc bổ sung sau trên thẻ giao nhận trước khi chốt Đã giao nhận.</div>
               </div>
+              <SmartFileUploader
+                buttonLabel="Tải Biên bản bàn giao"
+                fileInputAriaLabel="Tải Biên bản bàn giao khi tạo"
+                existingFiles={createReceipts}
+                onUploadFile={(file, meta) => handleModalReceiptFile(file, meta, setCreateReceipts)}
+              />
               {createReceipts.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {createReceipts.map((f, idx) => (
-                    <span key={f.id || idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px]">
-                      <span>{f.fileName}</span>
-                      <button
-                        type="button"
-                        onClick={() => setCreateReceipts((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-rose-600 cursor-pointer"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
+                <AttachmentFolderTree
+                  files={createReceipts}
+                  onRemoveFile={(target) => setCreateReceipts((prev) => prev.filter((f) => (f.id || f.fileName) !== (target.id || target.fileName)))}
+                />
               )}
             </div>
 
