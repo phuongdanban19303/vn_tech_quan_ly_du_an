@@ -5,6 +5,7 @@ import { formatVnd } from '../utils/formatters.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
+import { generateSequentialCode } from '../utils/codeGenerator.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 
 const CATEGORY_OPTIONS = [
@@ -69,7 +70,8 @@ export default function ProductsPage({
   const openCreate = () => {
     setEditing(null);
     setErrorMsg('');
-    setForm(EMPTY_FORM);
+    const autoSku = generateSequentialCode('SP', (products || []).map((p) => p?.sku));
+    setForm({ ...EMPTY_FORM, sku: autoSku });
     setShowModal(true);
   };
 

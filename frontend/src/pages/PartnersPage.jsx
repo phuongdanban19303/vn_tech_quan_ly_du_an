@@ -5,6 +5,7 @@ import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
+import { generateSequentialCode } from '../utils/codeGenerator.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 
 const TABS = [
@@ -48,7 +49,8 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
   const openCreate = () => {
     setEditing(null);
     setErrorMsg('');
-    setForm({ code: '', name: '', contactName: '', contactRole: '', phone: '', paymentAccount: '', address: '', note: '' });
+    const autoCode = generateSequentialCode('DT', (partners || []).map((p) => p?.code));
+    setForm({ code: autoCode, name: '', contactName: '', contactRole: '', phone: '', paymentAccount: '', address: '', note: '' });
     setShowModal(true);
   };
 

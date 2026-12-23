@@ -47,6 +47,7 @@ import {
   filterProjectScopedTasks,
   resolveEntityContext
 } from './utils/workspaceContext.js';
+import { generateMonthlyCode } from './utils/codeGenerator.js';
 
 const ACTIVE_TAB_STORAGE_KEY = 'yb04_active_tab_v1';
 const ACTIVE_PROJECT_STORAGE_KEY = 'yb04_active_project_v1';
@@ -510,9 +511,10 @@ export default function App() {
         description: contractInfo
       });
     } else {
+      const autoCode = generateMonthlyCode('DA', (state.projects || []).map((p) => p?.code));
       setNewProjectForm({
         sourceBidPackageId: '',
-        code: '',
+        code: autoCode,
         name: '',
         leaderId: currentUser?.id || state.users[0]?.id || '',
         totalBudget: 0,
@@ -2153,7 +2155,12 @@ export default function App() {
                       const manual = e.target.checked;
                       setAllowManualProject(manual);
                       if (manual) {
-                        setNewProjectForm((prev) => ({ ...prev, sourceBidPackageId: '' }));
+                        const autoCode = generateMonthlyCode('DA', (state.projects || []).map((p) => p?.code));
+                        setNewProjectForm((prev) => ({
+                          ...prev,
+                          sourceBidPackageId: '',
+                          code: autoCode
+                        }));
                       } else if (signedAvailableBids[0]) {
                         applyBidPackageToProjectForm(signedAvailableBids[0].id);
                       }
@@ -2196,7 +2203,9 @@ export default function App() {
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã dự án *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mã dự án * <span className="font-normal text-slate-400">(tự sinh)</span>
+                </label>
                 <input
                   type="text"
                   required
