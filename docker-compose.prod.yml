@@ -37,9 +37,33 @@ services:
       TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-false}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_GROUP_CHAT_ID: ${TELEGRAM_GROUP_CHAT_ID:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_AI_ENABLED: ${TELEGRAM_AI_ENABLED:-false}
+      TELEGRAM_AI_SERVICE_URL: http://ai-bot:3100
+      TELEGRAM_AI_INTERNAL_SECRET: ${TELEGRAM_AI_INTERNAL_SECRET:-}
       TELEGRAM_DAILY_DIGEST_CRON: ${TELEGRAM_DAILY_DIGEST_CRON:-0 0 8 * * MON-SAT}
     volumes:
       - yb04_uploads:/app/uploads
+
+  ai-bot:
+    build:
+      context: ./ai-bot
+      dockerfile: Dockerfile
+    container_name: yb04-ai-bot-prod
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      AI_BOT_PORT: 3100
+      AI_PROVIDER: ${AI_PROVIDER:-google}
+      AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
+      AI_API_KEY: ${AI_API_KEY:-}
+      TELEGRAM_AI_INTERNAL_SECRET: ${TELEGRAM_AI_INTERNAL_SECRET:-}
+      BACKEND_INTERNAL_URL: http://backend:3001
+      AI_MAX_TURNS_PER_USER_DAY: ${AI_MAX_TURNS_PER_USER_DAY:-50}
+      AI_MAX_TOKENS_PER_USER_DAY: ${AI_MAX_TOKENS_PER_USER_DAY:-60000}
+      AI_MAX_TOKENS_PER_DAY_GLOBAL: ${AI_MAX_TOKENS_PER_DAY_GLOBAL:-500000}
+    expose:
+      - "3100"
 
   nginx:
     image: nginx:1.27-alpine

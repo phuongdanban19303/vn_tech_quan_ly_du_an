@@ -57,6 +57,11 @@ app:
   telegram:
     enabled: ${TELEGRAM_ENABLED:false}
     bot-token: ${TELEGRAM_BOT_TOKEN:}
+    bot-username: ${TELEGRAM_BOT_USERNAME:}
     group-chat-id: ${TELEGRAM_GROUP_CHAT_ID:}
     daily-digest-cron: ${TELEGRAM_DAILY_DIGEST_CRON:0 0 8 * * MON-SAT}
     poll-timeout-seconds: ${TELEGRAM_POLL_TIMEOUT_SECONDS:25}
+    ai:
+      enabled: ${TELEGRAM_AI_ENABLED:false}
+      service-url: ${TELEGRAM_AI_SERVICE_URL:http://ai-bot:3100}
+      internal-secret: ${TELEGRAM_AI_INTERNAL_SECRET:}

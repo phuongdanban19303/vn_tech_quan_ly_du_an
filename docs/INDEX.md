@@ -42,6 +42,7 @@ last_updated: 2026-12-18
 | SPEC-024 | Phân Trang Dùng Chung (Pagination) Cho Toàn Hệ Thống | [SPEC-024](specs/SPEC-024-phan-trang-dung-chung-toan-he-thong.md) | [PLAN-024](plans/PLAN-024-phan-trang-dung-chung-toan-he-thong.md) | done | 2026-12-22 |
 | SPEC-025 | Bỏ Chặn Bắt Buộc Tải File Khi Chuyển Bước & Tải Nhiều File / Thư Mục Thông Minh | [SPEC-025](specs/SPEC-025-bo-chan-file-chuyen-buoc-va-tai-nhieu-file-thu-muc.md) | [PLAN-025](plans/PLAN-025-bo-chan-file-chuyen-buoc-va-tai-nhieu-file-thu-muc.md) | done | 2026-12-23 |
 | SPEC-026 | Workspace Dự Án 2 Tầng (Sidebar Ngữ Cảnh 1 Dự Án) & Kế Hoạch Giao Việc 2 Cột Song Song | [SPEC-026](specs/SPEC-026-workspace-2-tang-va-ke-hoach-2-cot.md) | [PLAN-026](plans/PLAN-026-workspace-2-tang-va-ke-hoach-2-cot.md) | done | 2026-12-23 |
+| SPEC-027 | AI Chatbot Telegram Dùng Khung Agent Harness + Vercel AI SDK (Kiểm Soát Token & Khóa Phạm Vi) | [SPEC-027](specs/SPEC-027-ai-chatbot-telegram-harness-vercel-ai-sdk.md) | [PLAN-027](plans/PLAN-027-ai-chatbot-telegram-harness-vercel-ai-sdk.md) | done | 2026-12-23 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

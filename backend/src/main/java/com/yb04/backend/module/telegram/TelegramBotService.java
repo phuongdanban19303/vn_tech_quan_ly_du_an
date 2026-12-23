@@ -49,11 +49,15 @@ public class TelegramBotService {
     private final ProjectTaskRepository projectTaskRepository;
     private final ProjectRepository projectRepository;
     private final BidPackageRepository bidPackageRepository;
+    private final org.springframework.beans.factory.ObjectProvider<TelegramAiClient> aiClientProvider;
+    private final org.springframework.beans.factory.ObjectProvider<PendingAiActionStore> pendingActionStoreProvider;
+    private final org.springframework.beans.factory.ObjectProvider<TelegramAiBridgeService> aiBridgeServiceProvider;
 
     private static final DateTimeFormatter VN_DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final boolean enabled;
     private final String botToken;
+    private final String botUsername;
     private final String groupChatId;
     private final String dailyDigestCron;
     private final String publicUrl;
@@ -65,8 +69,12 @@ public class TelegramBotService {
             ProjectTaskRepository projectTaskRepository,
             ProjectRepository projectRepository,
             BidPackageRepository bidPackageRepository,
+            org.springframework.beans.factory.ObjectProvider<TelegramAiClient> aiClientProvider,
+            org.springframework.beans.factory.ObjectProvider<PendingAiActionStore> pendingActionStoreProvider,
+            org.springframework.beans.factory.ObjectProvider<TelegramAiBridgeService> aiBridgeServiceProvider,
             @Value("${app.telegram.enabled:false}") boolean enabled,
             @Value("${app.telegram.bot-token:}") String botToken,
+            @Value("${app.telegram.bot-username:}") String botUsername,
             @Value("${app.telegram.group-chat-id:}") String groupChatId,
             @Value("${app.telegram.daily-digest-cron:0 0 8 * * MON-SAT}") String dailyDigestCron,
             @Value("${app.public-url:https://vntech.ap.vn}") String publicUrl
@@ -77,8 +85,12 @@ public class TelegramBotService {
         this.projectTaskRepository = projectTaskRepository;
         this.projectRepository = projectRepository;
         this.bidPackageRepository = bidPackageRepository;
+        this.aiClientProvider = aiClientProvider;
+        this.pendingActionStoreProvider = pendingActionStoreProvider;
+        this.aiBridgeServiceProvider = aiBridgeServiceProvider;
         this.enabled = enabled;
         this.botToken = botToken != null ? botToken.trim() : "";
+        this.botUsername = normalizeUsernameSafe(botUsername);
         this.groupChatId = groupChatId != null ? groupChatId.trim() : "";
         this.dailyDigestCron = dailyDigestCron != null ? dailyDigestCron.trim() : "0 0 8 * * MON-SAT";
         this.publicUrl = hasText(publicUrl) ? publicUrl.trim() : "https://vntech.ap.vn";
@@ -221,12 +233,77 @@ public class TelegramBotService {
         }
 
         String command = resolveMenuOrSlashCommand(rawText);
-        if (!hasText(command)) {
+        if (hasText(command)) {
+            String reply = executeCommand(command, matchedUserOpt.orElse(null), senderUsername, isPrivateChat);
+            safeSendWithMenu(chatId, reply, isPrivateChat && ("/start".equals(command) || "/menu".equals(command)));
             return;
         }
 
-        String reply = executeCommand(command, matchedUserOpt.orElse(null), senderUsername, isPrivateChat);
-        safeSendWithMenu(chatId, reply, isPrivateChat && ("/start".equals(command) || "/menu".equals(command)));
+        // Route natural-language messages through Vercel AI SDK + Agent Harness
+        if (!shouldInvokeAiForMessage(message, rawText, isPrivateChat)) {
+            return;
+        }
+        if (matchedUserOpt.isEmpty()) {
+            safeSend(chatId, "⛔ Vui lòng liên kết tài khoản Telegram của bạn trong mục Nhân sự để dùng Trợ lý AI.");
+            return;
+        }
+        handleNaturalLanguageAiMessage(chatId, chatType, matchedUserOpt.get(), rawText);
+    }
+
+    private boolean shouldInvokeAiForMessage(Map<String, Object> message, String rawText, boolean isPrivateChat) {
+        if (!hasText(rawText) || rawText.trim().startsWith("/")) {
+            return false;
+        }
+        if (isPrivateChat) {
+            return true;
+        }
+        if (hasText(botUsername) && rawText.toLowerCase(Locale.ROOT).contains("@" + botUsername)) {
+            return true;
+        }
+        Map<String, Object> replyTo = asMap(message.get("reply_to_message"));
+        Map<String, Object> replyFrom = replyTo != null ? asMap(replyTo.get("from")) : null;
+        return replyFrom != null && Boolean.TRUE.equals(replyFrom.get("is_bot"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void handleNaturalLanguageAiMessage(String chatId, String chatType, UserEntity actor, String rawText) {
+        TelegramAiClient aiClient = aiClientProvider != null ? aiClientProvider.getIfAvailable() : null;
+        if (aiClient == null || !aiClient.isReady()) {
+            return;
+        }
+        String cleanedText = hasText(botUsername)
+                ? rawText.replaceAll("(?i)@" + java.util.regex.Pattern.quote(botUsername), "").trim()
+                : rawText.trim();
+        telegramBotClient.sendChatAction(botToken, chatId, "typing");
+
+        Map<String, Object> outcome = aiClient.askAgent(chatId, hasText(chatType) ? chatType : "private", actor, cleanedText);
+        String replyText = asString(outcome.get("replyText"));
+        Map<String, Object> proposal = asMap(outcome.get("pendingAction"));
+
+        if (proposal != null && pendingActionStoreProvider != null && pendingActionStoreProvider.getIfAvailable() != null) {
+            PendingAiActionStore store = pendingActionStoreProvider.getIfAvailable();
+            String actionType = asString(proposal.get("actionType"));
+            String summaryText = asString(proposal.get("summaryText"));
+            Map<String, Object> actionPayload = asMap(proposal.get("payload"));
+            PendingAiActionStore.PendingAiAction saved = store.save(
+                    actor.getId(), chatId, actionType, summaryText, actionPayload != null ? actionPayload : Map.of()
+            );
+            String prompt = (hasText(replyText) ? replyText + "\n\n" : "")
+                    + "⚠️ XÁC NHẬN THAO TÁC (hết hạn sau 10 phút):\n"
+                    + summaryText;
+            Map<String, Object> confirmKeyboard = Map.of(
+                    "inline_keyboard", List.of(List.of(
+                            Map.of("text", "✅ Xác nhận thực hiện", "callback_data", "ai_ok:" + saved.id()),
+                            Map.of("text", "❌ Hủy bỏ", "callback_data", "ai_no:" + saved.id())
+                    ))
+            );
+            telegramBotClient.sendMessage(botToken, chatId, truncateMessage(prompt), confirmKeyboard);
+            return;
+        }
+
+        if (hasText(replyText)) {
+            safeSend(chatId, replyText);
+        }
     }
 
     private void handleCallbackQuery(Map<String, Object> callbackQuery) {
@@ -238,7 +315,7 @@ public class TelegramBotService {
         Map<String, Object> chat = message != null ? asMap(message.get("chat")) : null;
         Map<String, Object> from = asMap(callbackQuery.get("from"));
         String data = asString(callbackQuery.get("data"));
-        if (chat == null || !hasText(data) || !data.startsWith("cmd:")) {
+        if (chat == null || !hasText(data)) {
             return;
         }
         String chatId = stringifyId(chat.get("id"));
@@ -254,9 +331,59 @@ public class TelegramBotService {
             return;
         }
 
+        if (data.startsWith("ai_ok:") || data.startsWith("ai_no:")) {
+            handleAiConfirmationCallback(chatId, matchedUserOpt.orElse(null), data);
+            return;
+        }
+        if (!data.startsWith("cmd:")) {
+            return;
+        }
+
         String command = data.substring("cmd:".length()).trim().toLowerCase(Locale.ROOT);
         String reply = executeCommand(command, matchedUserOpt.orElse(null), senderUsername, isPrivateChat);
         safeSendWithMenu(chatId, reply, false);
+    }
+
+    private void handleAiConfirmationCallback(String chatId, UserEntity actor, String data) {
+        PendingAiActionStore store = pendingActionStoreProvider != null ? pendingActionStoreProvider.getIfAvailable() : null;
+        TelegramAiBridgeService bridge = aiBridgeServiceProvider != null ? aiBridgeServiceProvider.getIfAvailable() : null;
+        if (store == null || bridge == null) {
+            safeSend(chatId, "Chức năng xác nhận AI hiện chưa sẵn sàng.");
+            return;
+        }
+        if (actor == null) {
+            safeSend(chatId, "⛔ Tài khoản Telegram chưa được liên kết để xác nhận thao tác.");
+            return;
+        }
+
+        boolean approve = data.startsWith("ai_ok:");
+        String actionId = data.substring(approve ? "ai_ok:".length() : "ai_no:".length()).trim();
+        PendingAiActionStore.PendingAiAction peeked = store.peek(actionId);
+        if (peeked == null) {
+            safeSend(chatId, "ℹ️ Yêu cầu này đã được xử lý hoặc đã hết hạn.");
+            return;
+        }
+        boolean isOwner = actor.getId().equals(peeked.ownerUserId());
+        boolean isLeader = "LEADER".equalsIgnoreCase(actor.getSystemRole());
+        if (!isOwner && !isLeader) {
+            safeSend(chatId, "⛔ Bạn không có quyền xác nhận thao tác của người khác.");
+            return;
+        }
+        PendingAiActionStore.PendingAiAction taken = store.take(actionId);
+        if (taken == null) {
+            safeSend(chatId, "ℹ️ Yêu cầu này đã được xử lý trước đó.");
+            return;
+        }
+        if (!approve) {
+            safeSend(chatId, "🚫 Đã hủy thao tác:\n" + taken.summaryText());
+            return;
+        }
+        try {
+            String resultMsg = bridge.executeConfirmedAction(actor, taken.actionType(), taken.payload());
+            safeSend(chatId, resultMsg);
+        } catch (Exception ex) {
+            safeSend(chatId, "❌ Không thể thực hiện thao tác: " + ex.getMessage());
+        }
     }
 
     private String executeCommand(String command, UserEntity matchedUser, String senderUsername, boolean isPrivateChat) {
@@ -267,8 +394,25 @@ public class TelegramBotService {
             case "/viectoi" -> buildMyTasksReply(matchedUser, senderUsername);
             case "/quahan" -> buildOverdueReply();
             case "/homnay" -> buildTodayReply();
+            case "/ai_usage" -> buildAiUsageReply(matchedUser);
             default -> "❓ Lệnh chưa hỗ trợ. Chọn chức năng từ menu bên dưới để thao tác nhanh.";
         };
+    }
+
+    private String buildAiUsageReply(UserEntity matchedUser) {
+        if (matchedUser == null || !"LEADER".equalsIgnoreCase(matchedUser.getSystemRole())) {
+            return "⛔ Lệnh /ai_usage chỉ dành cho Admin.";
+        }
+        TelegramAiClient aiClient = aiClientProvider != null ? aiClientProvider.getIfAvailable() : null;
+        if (aiClient == null || !aiClient.isReady()) {
+            return "🤖 Trợ lý AI hiện đang tắt (TELEGRAM_AI_ENABLED=false).";
+        }
+        Map<String, Object> snap = aiClient.getUsageSnapshot();
+        return "🤖 THỐNG KÊ TOKEN AI HÔM NAY (" + snap.getOrDefault("day", "-") + ")\n"
+                + "• Số lượt hỏi: " + snap.getOrDefault("globalTurns", 0) + "\n"
+                + "• Token đã dùng: " + snap.getOrDefault("globalTokens", 0)
+                + " / " + snap.getOrDefault("maxTokensPerDayGlobal", 500000) + "\n"
+                + "• Nhân sự đã dùng: " + snap.getOrDefault("activeUsers", 0);
     }
 
     private void safeSendWithMenu(String chatId, String text, boolean isPrivateChat) {
