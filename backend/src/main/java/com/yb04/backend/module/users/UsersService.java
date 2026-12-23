@@ -79,6 +79,7 @@ public class UsersService {
         entity.setActive(body.get("active") == null ? true : Boolean.TRUE.equals(body.get("active")));
         entity.setTelegramUsername(normalizeTelegramUsername(asString(body.get("telegramUsername"))));
         entity.setTelegramChatId(normalizeTelegramChatId(asString(body.get("telegramChatId"))));
+        entity.setMustChangePassword(body.get("mustChangePassword") == null ? true : Boolean.TRUE.equals(body.get("mustChangePassword")));
         return userRepository.save(entity);
     }
 
@@ -131,6 +132,9 @@ public class UsersService {
         }
         if (body.containsKey("password") && body.get("password") != null && !asString(body.get("password")).isBlank()) {
             current.setPasswordHash(AuthService.hashPassword(asString(body.get("password")).trim()));
+            current.setMustChangePassword(body.get("mustChangePassword") == null ? true : Boolean.TRUE.equals(body.get("mustChangePassword")));
+        } else if (body.containsKey("mustChangePassword") && body.get("mustChangePassword") != null) {
+            current.setMustChangePassword(Boolean.TRUE.equals(body.get("mustChangePassword")));
         }
         if (body.containsKey("active") && body.get("active") != null) {
             current.setActive(Boolean.TRUE.equals(body.get("active")));

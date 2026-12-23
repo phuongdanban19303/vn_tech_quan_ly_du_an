@@ -27,6 +27,7 @@ import { ConfirmProvider } from './contexts/ConfirmContext.jsx';
 import { AuthProvider } from './contexts/AuthContext.jsx';
 import { useToast } from './contexts/ToastContext.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import ForceChangePasswordModal from './components/Auth/ForceChangePasswordModal.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import PortfolioReportPage from './pages/PortfolioReportPage.jsx';
 import FulfillmentPage from './pages/FulfillmentPage.jsx';
@@ -2280,6 +2281,22 @@ export default function App() {
         users={state.users}
         onClose={() => setViewingFile(null)}
       />
+      {currentUser?.mustChangePassword && (
+        <ForceChangePasswordModal
+          user={currentUser}
+          onSubmit={async (currentPassword, newPassword) => {
+            if (backendMode === 'live') {
+              const updated = await backendAdapter.changePassword(currentPassword, newPassword);
+              store.upsertEntity('users', { ...currentUser, ...(updated || {}), mustChangePassword: false });
+            } else {
+              store.editUser(currentUser.id, { password: newPassword, mustChangePassword: false });
+            }
+            refresh();
+            notify('Đã đổi mật khẩu thành công.');
+          }}
+          onLogout={handleLogout}
+        />
+      )}
     </div>
     </FileViewerProvider>
     </ConfirmProvider>

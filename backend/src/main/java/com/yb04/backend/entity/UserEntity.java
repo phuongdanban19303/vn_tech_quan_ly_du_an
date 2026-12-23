@@ -44,6 +44,9 @@ public class UserEntity {
     @Column(name = "telegram_chat_id", nullable = false, length = 64)
     private String telegramChatId = "";
 
+    @Column(name = "must_change_password", nullable = false)
+    private Boolean mustChangePassword = false;
+
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
     public String getFullName() { return fullName; }
@@ -66,4 +69,7 @@ public class UserEntity {
 
     public String getTelegramChatId() { return telegramChatId; }
     public void setTelegramChatId(String telegramChatId) { this.telegramChatId = telegramChatId; }
+
+    public Boolean getMustChangePassword() { return mustChangePassword; }
+    public void setMustChangePassword(Boolean mustChangePassword) { this.mustChangePassword = Boolean.TRUE.equals(mustChangePassword); }
 }

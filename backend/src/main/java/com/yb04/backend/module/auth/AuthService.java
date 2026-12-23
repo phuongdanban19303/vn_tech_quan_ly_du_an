@@ -310,7 +310,28 @@ public class AuthService {
         dto.put("active", user.getActive());
         dto.put("telegramUsername", user.getTelegramUsername() != null ? user.getTelegramUsername() : "");
         dto.put("telegramChatId", user.getTelegramChatId() != null ? user.getTelegramChatId() : "");
+        dto.put("mustChangePassword", Boolean.TRUE.equals(user.getMustChangePassword()));
         return dto;
+    }
+
+    public Map<String, Object> changePassword(UserEntity actor, String currentPassword, String newPassword) {
+        if (actor == null) {
+            throw new DomainException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED, "Vui lòng đăng nhập để đổi mật khẩu.");
+        }
+        String rawCurrent = requireNonBlank(currentPassword, "Mật khẩu hiện tại");
+        String rawNew = requireNonBlank(newPassword, "Mật khẩu mới");
+
+        String storedHash = (actor.getPasswordHash() != null && !actor.getPasswordHash().isBlank())
+                ? actor.getPasswordHash()
+                : hashPassword(DEFAULT_DEMO_PASSWORD);
+        if (!storedHash.equals(hashPassword(rawCurrent))) {
+            throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không chính xác.");
+        }
+
+        actor.setPasswordHash(hashPassword(rawNew));
+        actor.setMustChangePassword(false);
+        UserEntity saved = userRepository.save(actor);
+        return toUserDto(saved);
     }
 
     public String resolveSystemRole(UserEntity user) {

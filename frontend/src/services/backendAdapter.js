@@ -31,6 +31,13 @@ export const backendAdapter = {
     return apiRequest('/api/auth/me');
   },
 
+  changePassword(currentPassword, newPassword) {
+    return apiRequest('/api/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword }
+    });
+  },
+
   async logout() {
     try {
       await apiRequest('/api/auth/logout', { method: 'POST', skipAuth: true });
