@@ -415,7 +415,7 @@ export default function ProjectTasksPage({
     handleOpenEdit(task);
   };
 
-  const renderUserLabel = (u) => `${u.fullName} (${SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF})`;
+  const renderUserLabel = (u) => u?.fullName || '';
 
   return (
     <div className="space-y-4">
