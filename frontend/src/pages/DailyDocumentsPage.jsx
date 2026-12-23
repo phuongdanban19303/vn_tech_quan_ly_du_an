@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
 import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
@@ -40,6 +41,7 @@ export default function DailyDocumentsPage({
   const { currentUser } = useAuth();
   const { openFileViewer } = useFileViewer();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const isLeader = checkIsLeader(currentUser);
 
   const userMap = useMemo(() => new Map((users || []).map((u) => [u.id, u])), [users]);
@@ -327,7 +329,13 @@ export default function DailyDocumentsPage({
                             <button
                               type="button"
                               aria-label={`Xóa tệp ${fileName}`}
-                              onClick={() => handleDeleteAttachment(task, index)}
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: 'Xác nhận xóa tệp',
+                                  message: `Bạn có chắc chắn muốn xóa tệp "${fileName}"? Thao tác này không thể hoàn tác.`
+                                });
+                                if (ok) handleDeleteAttachment(task, index);
+                              }}
                               className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />

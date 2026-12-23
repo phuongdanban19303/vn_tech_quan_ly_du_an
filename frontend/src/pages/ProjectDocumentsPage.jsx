@@ -18,6 +18,7 @@ import {
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import {
   DOC_DEADLINE_STATUSES,
@@ -65,6 +66,7 @@ export default function ProjectDocumentsPage({
   const { currentUser } = useAuth();
   const { openFileViewer } = useFileViewer();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const isLeader = checkIsLeader(currentUser);
 
   const projectMap = useMemo(() => new Map((projects || []).map((p) => [p.id, p])), [projects]);
@@ -537,7 +539,13 @@ export default function ProjectDocumentsPage({
                             <button
                               type="button"
                               aria-label={`Xóa tài liệu ${doc.title}`}
-                              onClick={() => onDeleteDocument(doc.id)}
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: 'Xác nhận xóa tài liệu',
+                                  message: `Bạn có chắc chắn muốn xóa đầu mục tài liệu "${doc.title}"? Thao tác này không thể hoàn tác.`
+                                });
+                                if (ok) onDeleteDocument(doc.id);
+                              }}
                               className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />

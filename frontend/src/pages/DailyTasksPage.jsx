@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import {
   DAILY_TASK_PRIORITIES,
@@ -55,6 +56,7 @@ export default function DailyTasksPage({
 }) {
   const { currentUser } = useAuth();
   const { openFile } = useFileViewer();
+  const confirm = useConfirm();
   const isLeader = checkIsLeader(currentUser);
   const activeUsers = useMemo(() => users.filter((u) => u && u.active !== false), [users]);
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
@@ -594,7 +596,14 @@ export default function DailyTasksPage({
                     <button
                       type="button"
                       aria-label={`Xóa việc ${task.title}`}
-                      onClick={() => runSafe(() => onDeleteTask(task.id))}
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Xác nhận xóa công việc',
+                          message: `Bạn có chắc chắn muốn xóa công việc "${task.title}"? Thao tác này không thể hoàn tác.`
+                        });
+                        if (!ok) return;
+                        runSafe(() => onDeleteTask(task.id));
+                      }}
                       className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

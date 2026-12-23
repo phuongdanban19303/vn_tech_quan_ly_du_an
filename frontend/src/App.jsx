@@ -23,6 +23,7 @@ import Sidebar from './components/Layout/Sidebar.jsx';
 import Topbar from './components/Layout/Topbar.jsx';
 import FileViewerModal from './components/Common/FileViewerModal.jsx';
 import { FileViewerProvider } from './contexts/FileViewerContext.jsx';
+import { ConfirmProvider } from './contexts/ConfirmContext.jsx';
 import { AuthProvider } from './contexts/AuthContext.jsx';
 import { useToast } from './contexts/ToastContext.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -1007,6 +1008,7 @@ export default function App() {
         )
       }
     >
+    <ConfirmProvider>
     <FileViewerProvider onOpenFile={(fileMeta) => setViewingFile(fileMeta)}>
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
@@ -2271,6 +2273,7 @@ export default function App() {
       />
     </div>
     </FileViewerProvider>
+    </ConfirmProvider>
     </AuthProvider>
   );
 }

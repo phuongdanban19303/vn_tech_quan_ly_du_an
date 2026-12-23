@@ -23,6 +23,7 @@ import {
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { SYSTEM_ROLE_LABELS, isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import {
   PROJECT_TASK_PHASES,
@@ -95,6 +96,7 @@ export default function ProjectTasksPage({
   const { currentUser } = useAuth();
   const { openFile } = useFileViewer();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const isLeader = checkIsLeader(currentUser);
   const activeUsers = useMemo(() => users.filter((u) => u && u.active !== false), [users]);
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
@@ -920,7 +922,14 @@ export default function ProjectTasksPage({
                               <button
                                 type="button"
                                 aria-label={`Xóa đầu việc ${task.title}`}
-                                onClick={() => runSafe(() => (isUnifiedWorkspace ? onDeleteTask(task.id, task) : onDeleteTask(task.id)))}
+                                onClick={async () => {
+                                  const ok = await confirm({
+                                    title: 'Xác nhận xóa đầu việc',
+                                    message: `Bạn có chắc chắn muốn xóa đầu việc "${task.title}"? Thao tác này không thể hoàn tác.`
+                                  });
+                                  if (!ok) return;
+                                  runSafe(() => (isUnifiedWorkspace ? onDeleteTask(task.id, task) : onDeleteTask(task.id)));
+                                }}
                                 className="p-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
                               >
                                 <Trash2 className="w-3 h-3" />

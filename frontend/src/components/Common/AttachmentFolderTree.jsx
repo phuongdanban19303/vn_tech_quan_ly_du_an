@@ -7,6 +7,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { formatFileSize, groupFilesByFolder } from '../../utils/fileUploadQueue.js';
+import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 
 export default function AttachmentFolderTree({
   files = [],
@@ -14,6 +15,7 @@ export default function AttachmentFolderTree({
   onRemoveFile,
   canRemove = true
 }) {
+  const confirm = useConfirm();
   const [collapsed, setCollapsed] = useState(() => new Set());
   const groups = useMemo(() => groupFilesByFolder(files), [files]);
 
@@ -54,7 +56,13 @@ export default function AttachmentFolderTree({
         {canRemove && onRemoveFile && (
           <button
             type="button"
-            onClick={() => onRemoveFile(file)}
+            onClick={async () => {
+              const ok = await confirm({
+                title: 'Xác nhận xóa file',
+                message: `Bạn có chắc chắn muốn xóa file "${label}"? Thao tác này không thể hoàn tác.`
+              });
+              if (ok) onRemoveFile(file);
+            }}
             aria-label={`Xóa file ${label}`}
             className="text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer shrink-0"
           >
