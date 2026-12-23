@@ -1221,117 +1221,131 @@ export default function App() {
             </div>
           )}
 
-          {effectiveTab === 'tasks' && (
-            <ProjectTasksPage
-              project={resolvedActiveEntity?.linkedProject || null}
-              bidPackage={resolvedActiveEntity && !resolvedActiveEntity.projectId ? resolvedActiveEntity.linkedBid : null}
-              executionUnlocked={resolvedActiveEntity ? resolvedActiveEntity.isExecutionUnlocked : true}
-              projects={unifiedWorkspaceProjects}
-              bidPackages={unifiedWorkspaceBids}
-              initialEntityFilter={tasksInitialEntityFilter}
-              loading={workspaceLoading}
-              tasks={resolvedActiveEntity ? filterProjectScopedTasks(unifiedWorkspaceTasks, resolvedActiveEntity) : unifiedWorkspaceTasks}
-              users={state.users}
-              searchQuery={searchQuery}
-              onRefreshTasks={reloadWorkspaceTasks}
-              onCreateTask={(input, target) =>
-                runUnifiedTaskAction(
-                  target,
-                  {
-                    onProject: (pid) => (backendMode === 'live'
-                      ? backendAdapter.createProjectTask(pid, input)
-                      : store.addProjectTask(pid, input)),
-                    onBid: (bid) => (backendMode === 'live'
-                      ? backendAdapter.createBidTask(bid, input)
-                      : store.addBidTask(bid, input))
-                  },
-                  'Đã thêm đầu việc mới.'
-                )
-              }
-              onApplyTemplate={(mode, target) =>
-                runUnifiedTaskAction(
-                  target,
-                  {
-                    onProject: (pid) => (backendMode === 'live'
-                      ? backendAdapter.applyProjectTaskTemplate(pid, mode)
-                      : store.applyProjectTaskTemplate(pid, mode)),
-                    onBid: (bid) => (backendMode === 'live'
-                      ? backendAdapter.applyBidTaskTemplate(bid, mode)
-                      : store.applyBidTaskTemplate(bid, mode))
-                  },
-                  'Đã nạp bộ khung mẫu đầu việc 2 Giai đoạn.'
-                )
-              }
-              onUpdateTask={(taskId, patch, taskObj) =>
-                runUnifiedTaskAction(
-                  taskObj,
-                  {
-                    onProject: (pid) => (backendMode === 'live'
-                      ? backendAdapter.updateProjectTask(pid, taskId, patch)
-                      : store.editProjectTask(pid, taskId, patch)),
-                    onBid: (bid) => (backendMode === 'live'
-                      ? backendAdapter.updateBidTask(bid, taskId, patch)
-                      : store.editBidTask(bid, taskId, patch))
-                  },
-                  'Đã cập nhật đầu việc.'
-                )
-              }
-              onClaimTask={(taskId, taskObj) =>
-                runUnifiedTaskAction(
-                  taskObj,
-                  {
-                    onProject: (pid) => (backendMode === 'live'
-                      ? backendAdapter.claimProjectTask(pid, taskId)
-                      : store.claimProjectTask(pid, taskId)),
-                    onBid: (bid) => (backendMode === 'live'
-                      ? backendAdapter.claimBidTask(bid, taskId)
-                      : store.claimBidTask(bid, taskId))
-                  },
-                  'Bạn đã tự nhận đầu việc này.'
-                )
-              }
-              onDeleteTask={(taskId, taskObj) =>
-                runUnifiedTaskAction(
-                  taskObj,
-                  {
-                    onProject: (pid) => (backendMode === 'live'
-                      ? backendAdapter.deleteProjectTask(pid, taskId)
-                      : store.removeProjectTask(pid, taskId)),
-                    onBid: (bid) => (backendMode === 'live'
-                      ? backendAdapter.deleteBidTask(bid, taskId)
-                      : store.removeBidTask(bid, taskId))
-                  },
-                  'Đã xóa đầu việc.'
-                )
-              }
-              onOpenBidPackage={(bidId) => {
-                setBiddingJump({ bidId, step: null, stamp: Date.now() });
-                setActiveTab('bidding');
-              }}
-              onOpenProject={(projectId) => {
-                const match = resolveEntityContext(unifiedEntities, `proj:${projectId}`);
-                if (match) {
-                  openEntityContext(match, 'dashboard');
-                  return;
+          {effectiveTab === 'tasks' && (() => {
+            const scopedTaskTarget = resolvedActiveEntity
+              ? {
+                  projectId: resolvedActiveEntity.projectId || null,
+                  bidPackageId: resolvedActiveEntity.bidPackageId || null
                 }
-                setActiveProjectId(projectId);
-                setActiveEntityKey(`proj:${projectId}`);
-                writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `proj:${projectId}`);
-                setActiveTab('dashboard');
-              }}
-              onJumpToBiddingStep={(stepNum, bidId) => {
-                if (!bidId) return;
-                setBiddingJump({ bidId, step: stepNum || null, stamp: Date.now() });
-                setActiveTab('bidding');
-              }}
-              onJumpToFulfillmentStep={(stepNum, projectId) => {
-                if (!projectId) return;
-                setActiveProjectId(projectId);
-                setFulfillmentJump({ step: stepNum, stamp: Date.now() });
-                setActiveTab('fulfillment');
-              }}
-            />
-          )}
+              : null;
+            return (
+              <ProjectTasksPage
+                project={resolvedActiveEntity?.linkedProject || null}
+                bidPackage={resolvedActiveEntity && !resolvedActiveEntity.projectId ? resolvedActiveEntity.linkedBid : null}
+                executionUnlocked={resolvedActiveEntity ? resolvedActiveEntity.isExecutionUnlocked : true}
+                projects={unifiedWorkspaceProjects}
+                bidPackages={unifiedWorkspaceBids}
+                initialEntityFilter={tasksInitialEntityFilter}
+                loading={workspaceLoading}
+                tasks={resolvedActiveEntity ? filterProjectScopedTasks(unifiedWorkspaceTasks, resolvedActiveEntity) : unifiedWorkspaceTasks}
+                users={state.users}
+                searchQuery={searchQuery}
+                onRefreshTasks={reloadWorkspaceTasks}
+                onCreateTask={(input, target) =>
+                  runUnifiedTaskAction(
+                    target || scopedTaskTarget,
+                    {
+                      onProject: (pid) => (backendMode === 'live'
+                        ? backendAdapter.createProjectTask(pid, input)
+                        : store.addProjectTask(pid, input)),
+                      onBid: (bid) => (backendMode === 'live'
+                        ? backendAdapter.createBidTask(bid, input)
+                        : store.addBidTask(bid, input))
+                    },
+                    'Đã thêm đầu việc mới.'
+                  )
+                }
+                onApplyTemplate={(mode, target) =>
+                  runUnifiedTaskAction(
+                    target || scopedTaskTarget,
+                    {
+                      onProject: (pid) => (backendMode === 'live'
+                        ? backendAdapter.applyProjectTaskTemplate(pid, mode)
+                        : store.applyProjectTaskTemplate(pid, mode)),
+                      onBid: (bid) => (backendMode === 'live'
+                        ? backendAdapter.applyBidTaskTemplate(bid, mode)
+                        : store.applyBidTaskTemplate(bid, mode))
+                    },
+                    'Đã nạp bộ khung mẫu đầu việc 2 Giai đoạn.'
+                  )
+                }
+                onUpdateTask={(taskId, patch, taskObj) =>
+                  runUnifiedTaskAction(
+                    taskObj || scopedTaskTarget,
+                    {
+                      onProject: (pid) => (backendMode === 'live'
+                        ? backendAdapter.updateProjectTask(pid, taskId, patch)
+                        : store.editProjectTask(pid, taskId, patch)),
+                      onBid: (bid) => (backendMode === 'live'
+                        ? backendAdapter.updateBidTask(bid, taskId, patch)
+                        : store.editBidTask(bid, taskId, patch))
+                    },
+                    'Đã cập nhật đầu việc.'
+                  )
+                }
+                onClaimTask={(taskId, taskObj) =>
+                  runUnifiedTaskAction(
+                    taskObj || scopedTaskTarget,
+                    {
+                      onProject: (pid) => (backendMode === 'live'
+                        ? backendAdapter.claimProjectTask(pid, taskId)
+                        : store.claimProjectTask(pid, taskId)),
+                      onBid: (bid) => (backendMode === 'live'
+                        ? backendAdapter.claimBidTask(bid, taskId)
+                        : store.claimBidTask(bid, taskId))
+                    },
+                    'Bạn đã tự nhận đầu việc này.'
+                  )
+                }
+                onDeleteTask={(taskId, taskObj) =>
+                  runUnifiedTaskAction(
+                    taskObj || scopedTaskTarget,
+                    {
+                      onProject: (pid) => (backendMode === 'live'
+                        ? backendAdapter.deleteProjectTask(pid, taskId)
+                        : store.removeProjectTask(pid, taskId)),
+                      onBid: (bid) => (backendMode === 'live'
+                        ? backendAdapter.deleteBidTask(bid, taskId)
+                        : store.removeBidTask(bid, taskId))
+                    },
+                    'Đã xóa đầu việc.'
+                  )
+                }
+                onOpenBidPackage={(bidId) => {
+                  const targetBidId = bidId || resolvedActiveEntity?.bidPackageId;
+                  if (!targetBidId) return;
+                  setBiddingJump({ bidId: targetBidId, step: null, stamp: Date.now() });
+                  setActiveTab('bidding');
+                }}
+                onOpenProject={(projectId) => {
+                  const targetProjectId = projectId || resolvedActiveEntity?.projectId;
+                  if (!targetProjectId) return;
+                  const match = resolveEntityContext(unifiedEntities, `proj:${targetProjectId}`);
+                  if (match) {
+                    openEntityContext(match, 'dashboard');
+                    return;
+                  }
+                  setActiveProjectId(targetProjectId);
+                  setActiveEntityKey(`proj:${targetProjectId}`);
+                  writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `proj:${targetProjectId}`);
+                  setActiveTab('dashboard');
+                }}
+                onJumpToBiddingStep={(stepNum, bidId) => {
+                  const targetBidId = bidId || resolvedActiveEntity?.bidPackageId;
+                  if (!targetBidId) return;
+                  setBiddingJump({ bidId: targetBidId, step: stepNum || null, stamp: Date.now() });
+                  setActiveTab('bidding');
+                }}
+                onJumpToFulfillmentStep={(stepNum, projectId) => {
+                  const targetProjectId = projectId || resolvedActiveEntity?.projectId;
+                  if (!targetProjectId) return;
+                  setActiveProjectId(targetProjectId);
+                  setFulfillmentJump({ step: stepNum, stamp: Date.now() });
+                  setActiveTab('fulfillment');
+                }}
+              />
+            );
+          })()}
 
           {effectiveTab === 'daily_tasks' && (
             <DailyTasksPage
