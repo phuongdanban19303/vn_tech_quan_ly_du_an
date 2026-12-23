@@ -46,4 +46,15 @@ public class AuthController {
     public ApiResponse<Map<String, Object>> logout() {
         return ApiResponse.ok(Map.of("loggedOut", true), "Đã đăng xuất.");
     }
+
+    @PostMapping("/change-password")
+    public ApiResponse<Map<String, Object>> changePassword(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestBody Map<String, Object> body
+    ) {
+        UserEntity user = authService.requireAuthenticated(authHeader);
+        String currentPassword = body != null && body.get("currentPassword") != null ? String.valueOf(body.get("currentPassword")) : "";
+        String newPassword = body != null && body.get("newPassword") != null ? String.valueOf(body.get("newPassword")) : "";
+        return ApiResponse.ok(authService.changePassword(user, currentPassword, newPassword), "Đã đổi mật khẩu thành công.");
+    }
 }
