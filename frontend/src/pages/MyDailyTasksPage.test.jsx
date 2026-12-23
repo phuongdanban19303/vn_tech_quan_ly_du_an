@@ -39,6 +39,11 @@ describe('SPEC-018 F3: MyDailyTasksPage — Việc hàng ngày của tôi (Danh 
     expect(screen.getByText('Việc của Hương tháng 12')).toBeInTheDocument();
     expect(screen.queryByText('Việc của người khác')).not.toBeInTheDocument();
 
+    // Chuyển sang tab Bảng công việc (Kanban)
+    fireEvent.click(screen.getByRole('tab', { name: /Bảng công việc/i }));
+    expect(screen.getByTestId('daily-kanban-col-in_progress')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Việc của Hương tháng 12' })).toBeInTheDocument();
+
     // Chuyển sang tab Lịch
     fireEvent.click(screen.getByRole('tab', { name: /Lịch/i }));
     expect(screen.getByTestId('my-daily-calendar')).toBeInTheDocument();

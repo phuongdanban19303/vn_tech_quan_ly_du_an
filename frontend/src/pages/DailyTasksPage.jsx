@@ -371,22 +371,21 @@ export default function DailyTasksPage({
               Hoàn thành
               <span className="px-1.5 py-0.5 rounded bg-white/80 text-emerald-700 text-[10px] border border-emerald-200">{counts.completed}</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === 'kanban'}
+              onClick={() => setActiveSubTab(activeSubTab === 'kanban' ? 'all' : 'kanban')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                activeSubTab === 'kanban'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Kanban className="w-3.5 h-3.5" />
+              Bảng công việc
+            </button>
           </div>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeSubTab === 'kanban'}
-            onClick={() => setActiveSubTab(activeSubTab === 'kanban' ? 'all' : 'kanban')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              activeSubTab === 'kanban'
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <Kanban className="w-3.5 h-3.5" />
-            Bảng công việc
-          </button>
         </div>
 
         {/* Scope & Dropdown Filters (separated clearly) */}

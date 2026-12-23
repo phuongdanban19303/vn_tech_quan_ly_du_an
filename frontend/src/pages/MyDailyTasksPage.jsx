@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Kanban,
   List,
   UserCheck,
   X
@@ -20,6 +21,7 @@ import {
 } from '../domain/daily-tasks.js';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
+import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
 
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
@@ -69,6 +71,12 @@ export default function MyDailyTasksPage({
     if (!currentUser) return [];
     return tasks.filter((t) => t && t.assigneeId === currentUser.id);
   }, [tasks, currentUser]);
+
+  const userMap = useMemo(() => {
+    const map = new Map();
+    if (currentUser?.id) map.set(currentUser.id, currentUser);
+    return map;
+  }, [currentUser]);
 
   const pagination = usePagination(myTasks, {
     defaultPageSize: 10,
@@ -143,8 +151,8 @@ export default function MyDailyTasksPage({
           </p>
         </div>
 
-        {/* 2 Tabs: Danh sách | Lịch */}
-        <div role="tablist" aria-label="Chế độ xem việc của tôi" className="flex items-center gap-2">
+        {/* 3 Tabs: Danh sách | Bảng công việc | Lịch */}
+        <div role="tablist" aria-label="Chế độ xem việc của tôi" className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             role="tab"
@@ -158,6 +166,20 @@ export default function MyDailyTasksPage({
           >
             <List className="w-3.5 h-3.5" />
             Danh sách
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'kanban'}
+            onClick={() => setActiveTab('kanban')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+              activeTab === 'kanban'
+                ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
+                : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Kanban className="w-3.5 h-3.5" />
+            Bảng công việc
           </button>
           <button
             type="button"
@@ -177,7 +199,17 @@ export default function MyDailyTasksPage({
       </div>
 
       {/* Body */}
-      {activeTab === 'list' ? (
+      {activeTab === 'kanban' ? (
+        <DailyTaskKanbanBoard
+          tasks={myTasks}
+          userMap={userMap}
+          currentUser={currentUser}
+          onInspectOrEdit={openTaskModal}
+          onClaimTask={null}
+          onMoveStatus={(task, nextStatus) => onUpdateTask?.(task.id, { status: nextStatus })}
+          onQuickAdd={null}
+        />
+      ) : activeTab === 'list' ? (
         myTasks.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-2">
             <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto text-slate-500">
