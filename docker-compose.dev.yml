@@ -57,7 +57,7 @@ services:
     environment:
       AI_BOT_PORT: 3100
       AI_PROVIDER: ${AI_PROVIDER:-google}
-      AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
+      AI_MODEL: ${AI_MODEL:-gemini-3.5-flash-lite}
       AI_API_KEY: ${AI_API_KEY:-}
       TELEGRAM_AI_INTERNAL_SECRET: ${TELEGRAM_AI_INTERNAL_SECRET:-}
       BACKEND_INTERNAL_URL: http://backend:3001

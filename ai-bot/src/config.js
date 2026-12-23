@@ -1,6 +1,6 @@
 const VALID_PROVIDERS = new Set(['google', 'openai']);
 const DEFAULT_PORT = 3100;
-const DEFAULT_GOOGLE_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GOOGLE_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 const DEFAULT_MAX_INPUT_CHARS = 600;
 const DEFAULT_MAX_OUTPUT_TOKENS = 450;
