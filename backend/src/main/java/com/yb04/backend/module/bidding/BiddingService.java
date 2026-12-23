@@ -102,7 +102,6 @@ public class BiddingService {
 
     @Transactional
     public BidPackageEntity create(Map<String, Object> body) {
-        authService.assertLeader();
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu gói thầu không hợp lệ.");
         }
@@ -448,8 +447,8 @@ public class BiddingService {
 
     @Transactional
     public BidPackageEntity addStep3Document(String id, Map<String, Object> body) {
-        authService.assertLeader();
         BidPackageEntity pkg = getOrThrow(id);
+        authService.assertBidPackageAccess(pkg);
         assertStep2Completed(pkg);
         Map<String, Object> step3 = new LinkedHashMap<>(pkg.getStep3());
         List<Map<String, Object>> docs = copyList(step3.get("requiredDocuments"));

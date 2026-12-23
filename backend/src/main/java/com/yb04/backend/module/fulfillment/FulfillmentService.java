@@ -252,7 +252,7 @@ public class FulfillmentService {
 
     @Transactional
     public List<ProcurementBatchEntity> bulkCreateProcurements(String projectId, List<Map<String, Object>> rows) {
-        authService.assertLeader();
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         if (rows == null || rows.isEmpty()) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách đợt nhập mua import không được rỗng.");
         }
@@ -265,8 +265,7 @@ public class FulfillmentService {
 
     @Transactional
     public ProcurementBatchEntity createProcurement(String projectId, Map<String, Object> body) {
-        authService.assertLeader();
-        projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu đợt nhập mua không hợp lệ.");
         }
@@ -486,7 +485,7 @@ public class FulfillmentService {
 
     @Transactional
     public List<DeliveryBatchEntity> bulkCreateDeliveries(String projectId, List<Map<String, Object>> rows) {
-        authService.assertLeader();
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         if (rows == null || rows.isEmpty()) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách đợt giao nhận import không được rỗng.");
         }
@@ -499,8 +498,7 @@ public class FulfillmentService {
 
     @Transactional
     public DeliveryBatchEntity createDelivery(String projectId, Map<String, Object> body) {
-        authService.assertLeader();
-        projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu đợt giao nhận không hợp lệ.");
         }
@@ -755,7 +753,7 @@ public class FulfillmentService {
 
     @Transactional
     public List<ConstructionTaskEntity> bulkCreateConstructions(String projectId, List<Map<String, Object>> rows) {
-        authService.assertLeader();
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         if (rows == null || rows.isEmpty()) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách phiếu thi công import không được rỗng.");
         }
@@ -768,8 +766,7 @@ public class FulfillmentService {
 
     @Transactional
     public ConstructionTaskEntity createConstruction(String projectId, Map<String, Object> body) {
-        authService.assertLeader();
-        projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(projectsService.getOrThrow(projectId));
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu phiếu thi công không hợp lệ.");
         }
@@ -1047,7 +1044,6 @@ public class FulfillmentService {
 
     @Transactional
     public AcceptanceDossierEntity addAcceptanceDoc(String projectId, Map<String, Object> body) {
-        authService.assertLeader();
         AcceptanceDossierEntity dossier = getAcceptance(projectId);
         String name = ValidationUtils.requireNonEmpty(asString(body.get("name")), "Tên hồ sơ nghiệm thu");
         List<Map<String, Object>> docs = copyList(dossier.getDocuments());

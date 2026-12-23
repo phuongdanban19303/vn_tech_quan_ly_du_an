@@ -291,24 +291,22 @@ export default function BidPackageList({
           </select>
         </div>
 
-        {isLeader && (
-          <button
-            type="button"
-            onClick={() => {
-              const autoCode = generateMonthlyCode('GT', (bidPackages || []).map((p) => p?.code));
-              setForm((prev) => ({
-                ...prev,
-                code: autoCode,
-                createdAt: new Date().toISOString().slice(0, 16)
-              }));
-              setShowCreateModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Tạo thư mục Gói thầu mới
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            const autoCode = generateMonthlyCode('GT', (bidPackages || []).map((p) => p?.code));
+            setForm((prev) => ({
+              ...prev,
+              code: autoCode,
+              createdAt: new Date().toISOString().slice(0, 16)
+            }));
+            setShowCreateModal(true);
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          Tạo thư mục Gói thầu mới
+        </button>
       </div>
 
       {/* Table */}

@@ -132,7 +132,6 @@ export default function ProductsPage({
           </div>
         </div>
 
-        {isLeader && (
         <div className="flex flex-wrap items-center gap-2">
           {onBulkImportProducts && (
             <button
@@ -153,7 +152,6 @@ export default function ProductsPage({
             Thêm sản phẩm
           </button>
         </div>
-        )}
       </div>
 
       {/* Filters */}

@@ -308,42 +308,40 @@ export default function Step1ProcurementPanel({
           </p>
         </div>
 
-        {isLeader && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onImportBom && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuotaError('');
-                  setQuotaPreview(null);
-                  setShowQuotaModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold cursor-pointer"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                Định mức HĐ ({allocations.length})
-              </button>
-            )}
-            {onBulkImportProcurements && (
-              <button
-                type="button"
-                onClick={() => setShowImportOrders(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Import Excel
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onImportBom && (
             <button
               type="button"
-              onClick={handleOpenCreate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              onClick={() => {
+                setQuotaError('');
+                setQuotaPreview(null);
+                setShowQuotaModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo đơn nhập mua
+              <Layers className="w-3.5 h-3.5" />
+              Định mức HĐ ({allocations.length})
             </button>
-          </div>
-        )}
+          )}
+          {onBulkImportProcurements && (
+            <button
+              type="button"
+              onClick={() => setShowImportOrders(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tạo đơn nhập mua
+          </button>
+        </div>
       </div>
 
       {/* Step 1 Summary Strip (Visible to both Leader & Staff) */}

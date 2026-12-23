@@ -469,8 +469,8 @@ public class ProjectTasksService {
 
     @Transactional
     public List<ProjectTaskEntity> applyTemplate(String projectId, Map<String, Object> body) {
-        authService.assertLeader();
         ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
         List<ProjectTaskEntity> existing = taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId());
         boolean hasLinkedBid = project.getSourceBidPackageId() != null && !project.getSourceBidPackageId().isBlank();
         applyTemplateInternal(
@@ -491,8 +491,8 @@ public class ProjectTasksService {
 
     @Transactional
     public List<ProjectTaskEntity> applyTemplateForBid(String bidPackageId, Map<String, Object> body) {
-        authService.assertLeader();
         BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        authService.assertBidPackageAccess(pkg);
         List<ProjectTaskEntity> existing = (pkg.getLinkedProjectId() != null && !pkg.getLinkedProjectId().isBlank())
                 ? taskRepository.findAllForProjectOrBid(pkg.getLinkedProjectId(), pkg.getId())
                 : taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId());
@@ -607,8 +607,8 @@ public class ProjectTasksService {
 
     @Transactional
     public ProjectTaskEntity create(String projectId, Map<String, Object> body) {
-        authService.assertLeader();
         ProjectEntity project = projectsService.getOrThrow(projectId);
+        authService.assertProjectAccess(project);
         int existingSize = taskRepository.findAllForProjectOrBid(project.getId(), project.getSourceBidPackageId()).size();
         UserEntity actor = authService.getCurrentActor();
         return createTaskEntity(
@@ -623,8 +623,8 @@ public class ProjectTasksService {
 
     @Transactional
     public ProjectTaskEntity createForBid(String bidPackageId, Map<String, Object> body) {
-        authService.assertLeader();
         BidPackageEntity pkg = getBidOrThrow(bidPackageId);
+        authService.assertBidPackageAccess(pkg);
         int existingSize = taskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(pkg.getId()).size();
         UserEntity actor = authService.getCurrentActor();
         return createTaskEntity(

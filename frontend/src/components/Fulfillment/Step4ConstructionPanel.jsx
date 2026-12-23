@@ -357,28 +357,26 @@ export default function Step4ConstructionPanel({
             Tách từng dòng sản phẩm <strong>Có lắp đặt</strong> để giao cho nhiều đội thợ / NCTM cùng làm, theo dõi tiến độ từng SP và tự trả lại SL dở dang khi có đội <strong>Không làm được</strong>.
           </p>
         </div>
-        {isLeader && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onBulkImportConstructions && (
-              <button
-                type="button"
-                onClick={() => setShowImport(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Import Excel
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onBulkImportConstructions && (
             <button
               type="button"
-              onClick={() => handleOpenCreate(null)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo phiếu thi công
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={() => handleOpenCreate(null)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tạo phiếu thi công
+          </button>
+        </div>
       </div>
 
       {/* Compact Summary Cards */}
@@ -543,7 +541,7 @@ export default function Step4ConstructionPanel({
                                     )}
                                   </td>
                                   <td className="py-2 px-3 text-right">
-                                    {isLeader && row.unassignedQty > 0 ? (
+                                    {row.unassignedQty > 0 ? (
                                       <button
                                         type="button"
                                         onClick={() => handleOpenCreate(row)}
@@ -554,7 +552,7 @@ export default function Step4ConstructionPanel({
                                       </button>
                                     ) : (
                                       <span className="text-[11px] text-slate-400">
-                                        {row.unassignedQty === 0 ? 'Đã giao đủ' : 'Chỉ xem'}
+                                        Đã giao đủ
                                       </span>
                                     )}
                                   </td>

@@ -154,7 +154,7 @@ export default function TaskKanbanBoard({
               <span className="text-xs font-bold text-slate-800 truncate">{col.title}</span>
               <span className="text-xs font-semibold text-slate-500 tabular-nums">{col.items.length}</span>
             </div>
-            {isLeader && onQuickAdd && (
+            {onQuickAdd && (
               <button
                 type="button"
                 aria-label={`Thêm việc vào cột ${col.title}`}

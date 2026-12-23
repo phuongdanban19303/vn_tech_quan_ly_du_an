@@ -49,18 +49,22 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     expect(screen.queryByText(/Nhân sự & Phân quyền/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Khôi phục mẫu YB04/i })).not.toBeInTheDocument();
 
-    // Nhân viên được mở xem Danh mục Sản phẩm & Nhà thầu / NCC / Thợ (chỉ xem, ẩn nút Thêm/Sửa)
+    // Nhân viên được mở xem & tạo mới Danh mục Sản phẩm & Nhà thầu / NCC / Thợ (chỉ ẩn nút Sửa)
     const productsNav = screen.getByRole('button', { name: /Danh mục Sản phẩm/i });
     const partnersNav = screen.getByRole('button', { name: /Nhà thầu \/ NCC \/ Thợ/i });
     expect(productsNav).toBeInTheDocument();
     expect(partnersNav).toBeInTheDocument();
     fireEvent.click(productsNav);
-    expect(screen.queryByRole('button', { name: /Thêm sản phẩm/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Thêm sản phẩm/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Sửa$/i })).not.toBeInTheDocument();
     fireEvent.click(partnersNav);
-    expect(screen.queryByRole('button', { name: /Thêm đối tác mới/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Thêm đối tác mới/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Sửa$/i })).not.toBeInTheDocument();
 
-    // Quay về Danh sách Dự án & mở Yên Bài 04 (duy nhất dự án được phân công)
+    // Quay về Danh sách Dự án: Nhân viên thấy nút Tạo Gói thầu mới & Tạo mới Dự án
     fireEvent.click(screen.getByRole('button', { name: /Danh sách Dự án & Gói thầu/i }));
+    expect(screen.getByRole('button', { name: /Tạo Gói thầu mới/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tạo mới Dự án/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /YB04/i }));
 
     // SPEC-026: Trong ngữ cảnh dự án có đúng 1 nút Kế hoạch & Giao việc và nút Đổi nhanh dự án
@@ -69,6 +73,7 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     fireEvent.click(taskNavButtons[0]);
     expect(screen.getByText(/GĐ1: Đấu thầu/i)).toBeInTheDocument();
     expect(screen.getByText(/GĐ2: Triển khai/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Thêm đầu việc/i })).toBeInTheDocument();
 
     const projectButton = screen.getByRole('button', { name: /Đổi nhanh dự án/i });
     expect(projectButton).toBeInTheDocument();
@@ -76,9 +81,9 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
 
     // Chuyển sang GĐ2: Triển khai (5 bước)
     fireEvent.click(screen.getByRole('button', { name: /GĐ2: Triển khai \(5 bước\)/i }));
-    // Nhân viên không thấy nút Tạo đơn nhập mua
-    expect(screen.queryByRole('button', { name: /Tạo đơn nhập mua/i })).not.toBeInTheDocument();
-    // Có phân biệt việc của mình vs chỉ xem
+    // Nhân viên được thấy nút Tạo đơn nhập mua
+    expect(screen.getByRole('button', { name: /Tạo đơn nhập mua/i })).toBeInTheDocument();
+    // Vẫn có phân biệt việc của mình vs chỉ xem khi chỉnh sửa
     expect(screen.getAllByText(/Việc của bạn|Chỉ xem/i).length).toBeGreaterThan(0);
 
     // Đăng xuất quay lại màn hình Đăng nhập

@@ -238,19 +238,17 @@ export default function Sidebar({
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Dự án &amp; Gói thầu
                 </span>
-                {isLeader && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenNewProject?.();
-                      onCloseMobile?.();
-                    }}
-                    className="inline-flex items-center gap-0.5 text-[11px] text-blue-400 hover:text-blue-300 font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Mới
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenNewProject?.();
+                    onCloseMobile?.();
+                  }}
+                  className="inline-flex items-center gap-0.5 text-[11px] text-blue-400 hover:text-blue-300 font-semibold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Mới
+                </button>
               </div>
               {companyItems.map(renderNavButton)}
             </div>

@@ -365,17 +365,15 @@ export function canEditProjectTask(actor, task) {
 }
 
 /**
- * Create a new project task (Leader only).
+ * Create a new project task (Admin or active Staff with project access).
  * @param {unknown} input
  * @param {{ actor?: any, users?: Array<any>, existingCount?: number, now?: string }} context
  * @returns {Record<string, any>}
  */
 export function createProjectTask(input, context = {}) {
   const { actor, users = [], existingCount = 0, now = new Date().toISOString() } = context;
-  if (actor) {
-    if (!isActiveActor(actor) || !isLeader(actor)) {
-      throw new DomainError(ERROR_CODES.FORBIDDEN, 403, 'Chỉ Leader dự án mới được thêm đầu việc mới.');
-    }
+  if (actor && !isActiveActor(actor)) {
+    throw new DomainError(ERROR_CODES.FORBIDDEN, 403, 'Tài khoản không hoạt động hoặc phiên đăng nhập không hợp lệ.');
   }
   const data = requireObject(input, 'đầu việc dự án');
   const projectId = data.projectId ? String(data.projectId).trim() : null;

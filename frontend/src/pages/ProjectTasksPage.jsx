@@ -474,32 +474,28 @@ export default function ProjectTasksPage({
                 Làm mới
               </button>
             )}
-            {isLeader && (
-              <>
-                {onApplyTemplate && canApplyTemplateInCurrentMode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg('');
-                      setShowTemplateModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    {scopedTasks.length === 0 ? 'Nạp khung mẫu 2 Giai đoạn' : 'Bổ sung từ khung mẫu'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={isUnifiedWorkspace && scopeEntities.length === 0}
-                  onClick={openCreateModalWithDefaults}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Thêm đầu việc
-                </button>
-              </>
+            {onApplyTemplate && canApplyTemplateInCurrentMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setShowTemplateModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {scopedTasks.length === 0 ? 'Nạp khung mẫu 2 Giai đoạn' : 'Bổ sung từ khung mẫu'}
+              </button>
             )}
+            <button
+              type="button"
+              disabled={isUnifiedWorkspace && scopeEntities.length === 0}
+              onClick={openCreateModalWithDefaults}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Thêm đầu việc
+            </button>
           </div>
         </div>
 
@@ -660,7 +656,7 @@ export default function ProjectTasksPage({
       ) : groupedByStep.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
           Không có đầu việc nào khớp bộ lọc hiện tại.
-          {isLeader && tasks.length === 0 && ' Hãy bấm "Nạp khung mẫu 2 Giai đoạn" hoặc "Thêm đầu việc".'}
+          {tasks.length === 0 && ' Hãy bấm "Nạp khung mẫu 2 Giai đoạn" hoặc "Thêm đầu việc".'}
         </div>
       ) : (
         (() => {

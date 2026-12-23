@@ -184,16 +184,14 @@ export default function Step5AcceptancePanel({
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
           <span className="text-xs font-bold text-slate-800">Danh mục Hồ sơ Hợp đồng &amp; Bàn giao Nghiệm thu</span>
-          {isLeader && (
-            <button
-              type="button"
-              onClick={() => setShowAddDoc((v) => !v)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Thêm hồ sơ bổ sung
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowAddDoc((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm hồ sơ bổ sung
+          </button>
         </div>
 
         {showAddDoc && (

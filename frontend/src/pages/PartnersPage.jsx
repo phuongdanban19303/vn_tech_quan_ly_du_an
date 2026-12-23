@@ -118,7 +118,6 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
           })}
         </div>
 
-        {isLeader && (
         <div className="flex flex-wrap items-center gap-2">
           {onBulkImportPartners && (
             <button
@@ -139,7 +138,6 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
             Thêm đối tác mới
           </button>
         </div>
-        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">

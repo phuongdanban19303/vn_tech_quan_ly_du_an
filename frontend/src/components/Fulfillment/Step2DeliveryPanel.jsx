@@ -430,28 +430,26 @@ export default function Step2DeliveryPanel({
             Chọn <strong>Đơn hàng từ Bước 1</strong>, chỉ định <strong>Người phụ trách nhận</strong> (nhân sự công ty), chọn 3 TH bàn giao và nhập số lượng nhận/gửi kho tạm theo từng sản phẩm.
           </p>
         </div>
-        {isLeader && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onBulkImportDeliveries && (
-              <button
-                type="button"
-                onClick={() => setShowImport(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Import Excel
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onBulkImportDeliveries && (
             <button
               type="button"
-              onClick={handleOpenCreate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo đợt giao nhận
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Import Excel
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tạo đợt giao nhận
+          </button>
+        </div>
       </div>
 
       {errorMsg && (

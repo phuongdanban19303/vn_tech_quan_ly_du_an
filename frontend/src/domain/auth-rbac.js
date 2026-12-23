@@ -44,11 +44,9 @@ const LEADER_ONLY_ACTIONS = new Set([
   PERMISSION_ACTIONS.MANAGE_PROJECTS,
   PERMISSION_ACTIONS.MANAGE_MASTER_DATA,
   PERMISSION_ACTIONS.IMPORT_BOM,
-  PERMISSION_ACTIONS.CREATE_TASK,
   PERMISSION_ACTIONS.APPROVE_DOCUMENT,
   PERMISSION_ACTIONS.UNLOCK_DOCUMENT,
   PERMISSION_ACTIONS.COMPLETE_ACCEPTANCE,
-  PERMISSION_ACTIONS.CREATE_BID_PACKAGE,
   PERMISSION_ACTIONS.FINALIZE_BID_STEP3,
   PERMISSION_ACTIONS.CONVERT_BID_TO_PROJECT,
   PERMISSION_ACTIONS.RESET_SEED
@@ -367,6 +365,12 @@ export function evaluatePermission(actor, action, target = null, context = {}) {
     return { allowed: false, reason: 'Phiên đăng nhập không hợp lệ hoặc tài khoản đã bị khóa.' };
   }
   if (isLeader(actor)) {
+    return { allowed: true, reason: '' };
+  }
+  if (
+    action === PERMISSION_ACTIONS.CREATE_TASK ||
+    action === PERMISSION_ACTIONS.CREATE_BID_PACKAGE
+  ) {
     return { allowed: true, reason: '' };
   }
   if (LEADER_ONLY_ACTIONS.has(action)) {

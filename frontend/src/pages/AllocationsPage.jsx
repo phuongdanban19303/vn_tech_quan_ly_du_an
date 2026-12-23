@@ -273,21 +273,20 @@ export default function AllocationsPage({
               Nhập 1 lần bằng <strong>Import Excel (.xlsx / .csv) hoặc Copy–Paste thẳng từ Excel</strong> — không cần tạo danh mục kế toán rườm rà.
             </p>
           </div>
-          {isLeader ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadTemplate}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                File mẫu Excel (.xlsx)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setImportError('');
-                  setPreview(null);
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              File mẫu Excel (.xlsx)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setImportError('');
+                setPreview(null);
                 setPasteText('');
                 setShowImportModal(true);
               }}
@@ -305,11 +304,6 @@ export default function AllocationsPage({
               Thêm 1 mặt hàng
             </button>
           </div>
-          ) : (
-            <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-semibold">
-              Chỉ xem
-            </span>
-          )}
         </div>
 
         {/* Filters & Search */}

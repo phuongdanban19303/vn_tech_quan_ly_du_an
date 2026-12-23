@@ -628,7 +628,6 @@ export function createDataStore({ empty = false } = {}) {
     },
 
     addPartner(input) {
-      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
       const created = createPartner(input, state.partners);
       state = { ...state, partners: [...state.partners, created] };
       persist();
@@ -661,7 +660,6 @@ export function createDataStore({ empty = false } = {}) {
     },
 
     addLocation(input) {
-      guardAction(PERMISSION_ACTIONS.MANAGE_MASTER_DATA);
       const created = createLocationNode(input, state.locations);
       state = { ...state, locations: [...state.locations, created] };
       persist();
@@ -741,11 +739,23 @@ export function createDataStore({ empty = false } = {}) {
     },
 
     addProject(input) {
-      const created = createProject(input, {
-        users: state.users,
-        partners: state.partners,
-        existingProjects: state.projects
-      });
+      const actor = getActiveActor();
+      const baseMembers = Array.isArray(input?.memberIds) ? [...input.memberIds] : [];
+      if (actor?.id && !baseMembers.includes(actor.id)) {
+        baseMembers.push(actor.id);
+      }
+      const created = createProject(
+        {
+          ...input,
+          ...(actor?.id ? { memberIds: baseMembers } : {}),
+          leaderId: input?.leaderId || actor?.id || ''
+        },
+        {
+          users: state.users,
+          partners: state.partners,
+          existingProjects: state.projects
+        }
+      );
       let nextBidPackages = state.bidPackages || [];
       let nextAcceptances = state.acceptances || [];
       if (created.sourceBidPackageId) {
@@ -798,7 +808,6 @@ export function createDataStore({ empty = false } = {}) {
     },
 
     applyProjectTaskTemplate(projectId, modeOrOptions = 'skip_if_exists') {
-      guardAction(PERMISSION_ACTIONS.MANAGE_PROJECTS);
       const actor = getActiveActor();
       const proj = (state.projects || []).find((p) => p.id === projectId);
       const current = (state.projectTasks || []).filter(
@@ -889,7 +898,6 @@ export function createDataStore({ empty = false } = {}) {
     },
 
     applyBidTaskTemplate(bidPackageId, modeOrOptions = 'skip_if_exists') {
-      guardAction(PERMISSION_ACTIONS.MANAGE_PROJECTS);
       const actor = getActiveActor();
       const pkg = (state.bidPackages || []).find((b) => b.id === bidPackageId);
       if (!pkg) throw new Error(`Không tìm thấy gói thầu "${bidPackageId}".`);

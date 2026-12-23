@@ -94,28 +94,26 @@ export default function ProjectsHubPage({
           </p>
         </div>
 
-        {isLeader && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onCreateBidPackage && (
-              <button
-                type="button"
-                onClick={onCreateBidPackage}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer"
-              >
-                <Gavel className="w-3.5 h-3.5" />
-                Tạo Gói thầu mới
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onCreateBidPackage && (
             <button
               type="button"
-              onClick={onCreateNew}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
+              onClick={onCreateBidPackage}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo mới Dự án
+              <Gavel className="w-3.5 h-3.5" />
+              Tạo Gói thầu mới
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={onCreateNew}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tạo mới Dự án
+          </button>
+        </div>
       </div>
 
       {/* KPI Filter Strip */}
@@ -177,7 +175,7 @@ export default function ProjectsHubPage({
           <FolderKanban className="w-8 h-8 text-slate-300 mx-auto" />
           <div className="text-sm font-semibold text-slate-800">Chưa có dự án hoặc gói thầu phù hợp</div>
           <p className="text-xs text-slate-500">
-            {isLeader ? 'Bấm "Tạo mới Dự án" hoặc "Tạo Gói thầu mới" để bắt đầu.' : 'Liên hệ Admin để được phân công vào dự án.'}
+            Bấm &quot;Tạo mới Dự án&quot; hoặc &quot;Tạo Gói thầu mới&quot; để bắt đầu.
           </p>
         </div>
       ) : (

@@ -31,14 +31,12 @@ public class ProductsController {
 
     @PostMapping
     public ProductEntity create(@RequestBody Map<String, Object> body) {
-        authService.assertLeader();
         return productsService.create(body);
     }
 
     @PostMapping("/bulk")
     @SuppressWarnings("unchecked")
     public List<ProductEntity> bulkCreate(@RequestBody Map<String, Object> body) {
-        authService.assertLeader();
         Object raw = body != null ? (body.get("rows") != null ? body.get("rows") : body.get("items")) : null;
         List<Map<String, Object>> rows = raw instanceof List<?> list ? (List<Map<String, Object>>) list : List.of();
         return productsService.bulkUpsert(rows);
