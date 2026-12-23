@@ -14,7 +14,10 @@ import com.yb04.backend.repository.DailyTaskRepository;
 import com.yb04.backend.repository.ProjectRepository;
 import com.yb04.backend.repository.ProjectTaskRepository;
 import com.yb04.backend.repository.UserRepository;
+import jakarta.annotation.PreDestroy;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -28,6 +31,8 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,10 +50,13 @@ public class TelegramBotService {
     private final ProjectRepository projectRepository;
     private final BidPackageRepository bidPackageRepository;
 
+    private static final DateTimeFormatter VN_DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private final boolean enabled;
     private final String botToken;
     private final String groupChatId;
     private final String dailyDigestCron;
+    private final String publicUrl;
 
     public TelegramBotService(
             TelegramBotClient telegramBotClient,
@@ -60,7 +68,8 @@ public class TelegramBotService {
             @Value("${app.telegram.enabled:false}") boolean enabled,
             @Value("${app.telegram.bot-token:}") String botToken,
             @Value("${app.telegram.group-chat-id:}") String groupChatId,
-            @Value("${app.telegram.daily-digest-cron:0 0 8 * * MON-SAT}") String dailyDigestCron
+            @Value("${app.telegram.daily-digest-cron:0 0 8 * * MON-SAT}") String dailyDigestCron,
+            @Value("${app.public-url:https://vntech.ap.vn}") String publicUrl
     ) {
         this.telegramBotClient = telegramBotClient;
         this.userRepository = userRepository;
@@ -72,6 +81,40 @@ public class TelegramBotService {
         this.botToken = botToken != null ? botToken.trim() : "";
         this.groupChatId = groupChatId != null ? groupChatId.trim() : "";
         this.dailyDigestCron = dailyDigestCron != null ? dailyDigestCron.trim() : "0 0 8 * * MON-SAT";
+        this.publicUrl = hasText(publicUrl) ? publicUrl.trim() : "https://vntech.ap.vn";
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void notifyServerStarted() {
+        if (!isBotReady() || !hasText(groupChatId)) {
+            return;
+        }
+        try {
+            String nowVn = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).format(VN_DATE_TIME_FMT);
+            String msg = "🟢 MÁY CHỦ ĐÃ HOẠT ĐỘNG\n"
+                    + "Hệ thống VN Tech đã sẵn sàng — bạn có thể truy cập phần mềm ngay.\n"
+                    + "• Địa chỉ: " + publicUrl + "\n"
+                    + "• Thời gian bật: " + nowVn + " (giờ VN)";
+            telegramBotClient.sendMessage(botToken, groupChatId, truncateMessage(msg), buildQuickActionKeyboard());
+        } catch (Exception ex) {
+            LOGGER.warn("Failed to send Telegram server-started notification: {}", ex.getMessage());
+        }
+    }
+
+    @PreDestroy
+    public void notifyServerStopped() {
+        if (!isBotReady() || !hasText(groupChatId)) {
+            return;
+        }
+        try {
+            String nowVn = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).format(VN_DATE_TIME_FMT);
+            String msg = "🔴 MÁY CHỦ ĐÃ DỪNG HOẠT ĐỘNG\n"
+                    + "Hệ thống VN Tech đang tạm dừng — bạn tạm thời không thể truy cập phần mềm.\n"
+                    + "• Thời gian dừng: " + nowVn + " (giờ VN)";
+            telegramBotClient.sendMessage(botToken, groupChatId, truncateMessage(msg));
+        } catch (Exception ex) {
+            LOGGER.warn("Failed to send Telegram server-stopped notification: {}", ex.getMessage());
+        }
     }
 
     public boolean isBotReady() {
