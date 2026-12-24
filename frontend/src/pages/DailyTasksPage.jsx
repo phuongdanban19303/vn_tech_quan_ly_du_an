@@ -84,6 +84,7 @@ export default function DailyTasksPage({
     description: '',
     assigneeId: '',
     secondaryAssigneeId: '',
+    assigneeIds: [],
     priority: DAILY_TASK_PRIORITIES.MEDIUM,
     status: DAILY_TASK_STATUSES.BACKLOG,
     createdDate: nowDatetimeLocalVn(),
@@ -96,6 +97,7 @@ export default function DailyTasksPage({
     description: '',
     assigneeId: '',
     secondaryAssigneeId: '',
+    assigneeIds: [],
     priority: DAILY_TASK_PRIORITIES.MEDIUM,
     status: DAILY_TASK_STATUSES.BACKLOG,
     createdDate: nowDatetimeLocalVn(),
@@ -103,6 +105,18 @@ export default function DailyTasksPage({
     resultNote: '',
     attachments: []
   });
+
+  const getTaskAssignees = (task) => {
+    const out = [];
+    if (Array.isArray(task?.assigneeIds)) {
+      for (const uid of task.assigneeIds) {
+        if (uid && !out.includes(uid)) out.push(uid);
+      }
+    }
+    if (task?.assigneeId && !out.includes(task.assigneeId)) out.unshift(task.assigneeId);
+    if (task?.secondaryAssigneeId && !out.includes(task.secondaryAssigneeId)) out.push(task.secondaryAssigneeId);
+    return out;
+  };
 
   const counts = useMemo(() => {
     let backlog = 0;
@@ -117,8 +131,9 @@ export default function DailyTasksPage({
       else if (t.status === DAILY_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
       else if (t.status === DAILY_TASK_STATUSES.COMPLETED) completed += 1;
       else if (t.status === DAILY_TASK_STATUSES.CANCELLED) cancelled += 1;
-      if (!t.assigneeId && !t.secondaryAssigneeId) open += 1;
-      if (currentUser && (t.assigneeId === currentUser.id || t.secondaryAssigneeId === currentUser.id)) mine += 1;
+      const assignees = getTaskAssignees(t);
+      if (assignees.length === 0) open += 1;
+      if (currentUser && assignees.includes(currentUser.id)) mine += 1;
     }
     return { total: tasks.length, backlog, inProgress, completed, cancelled, open, mine };
   }, [tasks, currentUser]);
@@ -169,6 +184,7 @@ export default function DailyTasksPage({
       description: '',
       assigneeId: '',
       secondaryAssigneeId: '',
+      assigneeIds: [],
       priority: DAILY_TASK_PRIORITIES.MEDIUM,
       status: defaultStatus,
       createdDate: nowDatetimeLocalVn(),
@@ -179,11 +195,13 @@ export default function DailyTasksPage({
 
   const handleOpenEdit = (task) => {
     setEditingTask(task);
+    const assignees = getTaskAssignees(task);
     setEditForm({
       title: task.title || '',
       description: task.description || '',
-      assigneeId: task.assigneeId || '',
-      secondaryAssigneeId: task.secondaryAssigneeId || '',
+      assigneeId: assignees[0] || '',
+      secondaryAssigneeId: assignees[1] || '',
+      assigneeIds: assignees,
       priority: task.priority || DAILY_TASK_PRIORITIES.MEDIUM,
       status: task.status || DAILY_TASK_STATUSES.BACKLOG,
       createdDate: toDatetimeLocalVnWithDefault(task.createdDate, true),
@@ -215,11 +233,13 @@ export default function DailyTasksPage({
   const handleSaveCreate = async (e) => {
     e.preventDefault();
     await runSafe(async () => {
+      const nextIds = Array.isArray(createForm.assigneeIds) ? createForm.assigneeIds : [];
       await onCreateTask({
         title: createForm.title,
         description: createForm.description,
-        assigneeId: createForm.assigneeId || null,
-        secondaryAssigneeId: createForm.secondaryAssigneeId || null,
+        assigneeId: nextIds[0] || createForm.assigneeId || null,
+        secondaryAssigneeId: nextIds[1] || createForm.secondaryAssigneeId || null,
+        assigneeIds: nextIds,
         priority: createForm.priority,
         status: createForm.status,
         createdDate: fromDatetimeLocalToIsoVn(createForm.createdDate),
@@ -233,14 +253,16 @@ export default function DailyTasksPage({
     e.preventDefault();
     if (!editingTask) return;
     await runSafe(async () => {
+      const nextIds = Array.isArray(editForm.assigneeIds) ? editForm.assigneeIds : [];
       const patch = isLeader || editingTask.createdBy === currentUser?.id
         ? {
             title: editForm.title,
             description: editForm.description,
             ...(isLeader
               ? {
-                  assigneeId: editForm.assigneeId || null,
-                  secondaryAssigneeId: editForm.secondaryAssigneeId || null
+                  assigneeId: nextIds[0] || editForm.assigneeId || null,
+                  secondaryAssigneeId: nextIds[1] || editForm.secondaryAssigneeId || null,
+                  assigneeIds: nextIds
                 }
               : {}),
             priority: editForm.priority,
@@ -553,10 +575,13 @@ export default function DailyTasksPage({
                     <span>
                       Người thực hiện:{' '}
                       <strong className="text-slate-700">
-                        {assignee ? assignee.fullName : 'Chờ nhận việc'}
-                        {task.secondaryAssigneeId
-                          ? ` & ${userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || task.secondaryAssigneeId}`
-                          : ''}
+                        {(() => {
+                          const ids = getTaskAssignees(task);
+                          if (ids.length === 0) return 'Chờ nhận việc';
+                          return ids
+                            .map((uid, i) => userMap.get(uid)?.fullName || (i === 0 ? task.assigneeName : i === 1 ? task.secondaryAssigneeName : null) || uid)
+                            .join(' & ');
+                        })()}
                       </strong>
                     </span>
                   </div>
@@ -709,13 +734,16 @@ export default function DailyTasksPage({
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (tối đa 2 người)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (có thể chọn nhiều người)</label>
               <TaskAssigneeTabs
                 users={activeUsers}
-                primaryId={createForm.assigneeId}
-                secondaryId={createForm.secondaryAssigneeId}
-                onChangePrimary={(val) => setCreateForm((prev) => ({ ...prev, assigneeId: val }))}
-                onChangeSecondary={(val) => setCreateForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+                assigneeIds={createForm.assigneeIds}
+                onChangeAssigneeIds={(ids) => setCreateForm((prev) => ({
+                  ...prev,
+                  assigneeIds: ids,
+                  assigneeId: ids[0] || '',
+                  secondaryAssigneeId: ids[1] || ''
+                }))}
               />
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
@@ -799,15 +827,17 @@ export default function DailyTasksPage({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (tối đa 2 người)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (có thể chọn nhiều người)</label>
               <TaskAssigneeTabs
                 users={activeUsers}
-                primaryId={editForm.assigneeId}
-                secondaryId={editForm.secondaryAssigneeId}
-                disabledPrimary={!isLeader}
-                disabledSecondary={!isLeader}
-                onChangePrimary={(val) => setEditForm((prev) => ({ ...prev, assigneeId: val }))}
-                onChangeSecondary={(val) => setEditForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+                assigneeIds={editForm.assigneeIds}
+                disabled={!isLeader}
+                onChangeAssigneeIds={(ids) => setEditForm((prev) => ({
+                  ...prev,
+                  assigneeIds: ids,
+                  assigneeId: ids[0] || '',
+                  secondaryAssigneeId: ids[1] || ''
+                }))}
               />
             </div>
 

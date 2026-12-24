@@ -117,11 +117,24 @@ function assertDateOrder(createdDate, dueDate) {
   }
 }
 
+function collectDailyTaskAssignees(task) {
+  const out = [];
+  if (Array.isArray(task?.assigneeIds)) {
+    for (const id of task.assigneeIds) {
+      if (id && !out.includes(id)) out.push(id);
+    }
+  }
+  if (task?.assigneeId && !out.includes(task.assigneeId)) out.unshift(task.assigneeId);
+  if (task?.secondaryAssigneeId && !out.includes(task.secondaryAssigneeId)) out.push(task.secondaryAssigneeId);
+  return out;
+}
+
 export function canEditDailyTask(actor, task) {
   if (!isActiveActor(actor) || !task || typeof task !== 'object') return false;
   if (isLeader(actor)) return true;
-  if (task.assigneeId && task.assigneeId === actor.id) return true;
-  if (!task.assigneeId && task.createdBy === actor.id) return true;
+  const assignees = collectDailyTaskAssignees(task);
+  if (assignees.includes(actor.id)) return true;
+  if (assignees.length === 0 && task.createdBy === actor.id) return true;
   return false;
 }
 
@@ -142,7 +155,14 @@ export function createDailyTask(input, context = {}) {
   const description = optionalString(data.description, 'Mô tả công việc');
   const priority = validatePriority(data.priority);
   const status = validateStatus(data.status);
-  const assigneeId = resolveOptionalAssignee(data.assigneeId, users);
+  const resolvedAssigneeIds = Array.isArray(data.assigneeIds)
+    ? Array.from(new Set(data.assigneeIds.map((id) => resolveOptionalAssignee(id, users)).filter(Boolean)))
+    : Array.from(new Set([
+        resolveOptionalAssignee(data.assigneeId, users),
+        resolveOptionalAssignee(data.secondaryAssigneeId, users)
+      ].filter(Boolean)));
+  const assigneeId = resolvedAssigneeIds[0] || null;
+  const secondaryAssigneeId = resolvedAssigneeIds[1] || null;
   const createdDate = validateOptionalDate(data.createdDate, 'Ngày tạo') || toLocalDateString(now);
   const dueDate = validateOptionalDate(data.dueDate, 'Ngày kết thúc');
   assertDateOrder(createdDate, dueDate);
@@ -156,6 +176,8 @@ export function createDailyTask(input, context = {}) {
     title,
     description,
     assigneeId,
+    secondaryAssigneeId,
+    assigneeIds: resolvedAssigneeIds,
     priority,
     status: resolvedStatus,
     createdDate,
@@ -231,15 +253,27 @@ export function updateDailyTask(taskId, updates, existingTasks = [], context = {
     : current.dueDate;
   assertDateOrder(nextCreatedDate, nextDueDate);
 
-  const nextAssigneeId = actorIsLeader && patch.assigneeId !== undefined
-    ? resolveOptionalAssignee(patch.assigneeId, users)
-    : current.assigneeId;
-  const resolvedSecondary = actorIsLeader && patch.secondaryAssigneeId !== undefined
-    ? resolveOptionalAssignee(patch.secondaryAssigneeId, users)
-    : (current.secondaryAssigneeId || null);
-  const nextSecondaryAssigneeId = resolvedSecondary && resolvedSecondary !== nextAssigneeId
-    ? resolvedSecondary
-    : null;
+  let nextAssigneeIds;
+  if (actorIsLeader && Array.isArray(patch.assigneeIds)) {
+    nextAssigneeIds = Array.from(new Set(patch.assigneeIds.map((id) => resolveOptionalAssignee(id, users)).filter(Boolean)));
+  } else {
+    const nextAssigneeId = actorIsLeader && patch.assigneeId !== undefined
+      ? resolveOptionalAssignee(patch.assigneeId, users)
+      : current.assigneeId;
+    const resolvedSecondary = actorIsLeader && patch.secondaryAssigneeId !== undefined
+      ? resolveOptionalAssignee(patch.secondaryAssigneeId, users)
+      : (current.secondaryAssigneeId || null);
+    const nextSecondaryAssigneeId = resolvedSecondary && resolvedSecondary !== nextAssigneeId
+      ? resolvedSecondary
+      : null;
+    nextAssigneeIds = Array.from(new Set([
+      nextAssigneeId,
+      nextSecondaryAssigneeId,
+      ...(Array.isArray(current.assigneeIds) ? current.assigneeIds : [])
+    ].filter(Boolean)));
+  }
+  const nextAssigneeId = nextAssigneeIds[0] || null;
+  const nextSecondaryAssigneeId = nextAssigneeIds[1] || null;
 
   const nextStatus = patch.status !== undefined ? validateStatus(patch.status) : current.status;
 
@@ -252,6 +286,7 @@ export function updateDailyTask(taskId, updates, existingTasks = [], context = {
     dueDate: nextDueDate,
     assigneeId: nextAssigneeId,
     secondaryAssigneeId: nextSecondaryAssigneeId,
+    assigneeIds: nextAssigneeIds,
     claimedAt: nextAssigneeId ? (current.assigneeId === nextAssigneeId ? current.claimedAt : now) : null,
     status: nextStatus,
     completedAt: nextStatus === DAILY_TASK_STATUSES.COMPLETED ? (current.completedAt || now) : null,

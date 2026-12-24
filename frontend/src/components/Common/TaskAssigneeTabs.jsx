@@ -1,103 +1,101 @@
-import React, { useState } from 'react';
-import { UserPlus, Users } from 'lucide-react';
+import React from 'react';
+import { UserPlus, Users, X } from 'lucide-react';
 
 /**
- * Dual-assignee selector with 2 tabs: "Chính" (primary) and "Phụ" (secondary).
- * Clicking "Thêm người thứ 2" switches directly to the "Phụ" tab.
+ * Multi-assignee selector supporting any number of assignees (no 2-person limit).
+ * Displays selected assignees as removable chips and provides a dropdown to add more.
  */
 export default function TaskAssigneeTabs({
   users = [],
+  assigneeIds,
+  onChangeAssigneeIds,
   primaryId = '',
   secondaryId = '',
   onChangePrimary,
   onChangeSecondary,
+  disabled = false,
   disabledPrimary = false,
-  disabledSecondary = false,
   renderUserLabel = (u) => u.fullName
 }) {
-  const [activeRoleTab, setActiveRoleTab] = useState('primary'); // primary | secondary
-  const primaryUser = users.find((u) => u.id === primaryId);
-  const secondaryUser = users.find((u) => u.id === secondaryId);
+  const isDisabled = Boolean(disabled || disabledPrimary);
+  const selectedIds = Array.isArray(assigneeIds)
+    ? Array.from(new Set(assigneeIds.filter(Boolean)))
+    : Array.from(new Set([primaryId, secondaryId].filter(Boolean)));
+
+  const emitChange = (nextIds) => {
+    const clean = Array.from(new Set((nextIds || []).filter(Boolean)));
+    if (typeof onChangeAssigneeIds === 'function') {
+      onChangeAssigneeIds(clean);
+      return;
+    }
+    onChangePrimary?.(clean[0] || '');
+    onChangeSecondary?.(clean[1] || '');
+  };
+
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const availableUsers = users.filter((u) => u && u.id && !selectedIds.includes(u.id));
+
+  const handleAdd = (userId) => {
+    if (!userId || selectedIds.includes(userId)) return;
+    emitChange([...selectedIds, userId]);
+  };
+
+  const handleRemove = (userId) => {
+    emitChange(selectedIds.filter((id) => id !== userId));
+  };
 
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 space-y-2 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
-          <button
-            type="button"
-            onClick={() => setActiveRoleTab('primary')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
-              activeRoleTab === 'primary'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Users className="w-3 h-3" />
-            Người 1 {primaryUser ? `(${primaryUser.fullName})` : ''}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveRoleTab('secondary')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
-              activeRoleTab === 'secondary'
-                ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <UserPlus className="w-3 h-3" />
-            Người 2 {secondaryUser ? `(${secondaryUser.fullName})` : ''}
-          </button>
-        </div>
-
-        {!secondaryId && activeRoleTab === 'primary' && !disabledSecondary && (
-          <button
-            type="button"
-            onClick={() => setActiveRoleTab('secondary')}
-            className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
-          >
-            + Thêm người thứ 2
-          </button>
+      <div className="flex flex-wrap items-center gap-1.5 min-h-[26px]">
+        {selectedIds.length === 0 ? (
+          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            Chưa chọn người thực hiện (Chờ nhận việc)
+          </span>
+        ) : (
+          selectedIds.map((uid, idx) => {
+            const user = userMap.get(uid);
+            const label = user ? renderUserLabel(user) : uid;
+            return (
+              <span
+                key={uid}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-semibold"
+              >
+                <span className="text-blue-500 font-bold">#{idx + 1}</span>
+                <span>{label}</span>
+                {!isDisabled && (
+                  <button
+                    type="button"
+                    aria-label={`Bỏ ${user?.fullName || uid}`}
+                    onClick={() => handleRemove(uid)}
+                    className="ml-0.5 rounded-full p-0.5 text-blue-500 hover:bg-blue-100 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </span>
+            );
+          })
         )}
       </div>
 
-      {activeRoleTab === 'primary' ? (
-        <select
-          aria-label="Người thực hiện 1"
-          disabled={disabledPrimary}
-          value={primaryId}
-          onChange={(e) => {
-            const next = e.target.value;
-            onChangePrimary(next);
-            if (next && next === secondaryId) {
-              onChangeSecondary('');
-            }
-          }}
-          className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white disabled:bg-slate-100"
-        >
-          <option value="">-- Để trống (Chờ nhận việc) --</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {renderUserLabel(u)}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <select
-          aria-label="Người thực hiện 2"
-          disabled={disabledSecondary}
-          value={secondaryId}
-          onChange={(e) => onChangeSecondary(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white disabled:bg-slate-100"
-        >
-          <option value="">-- Chưa chọn người thứ 2 --</option>
-          {users
-            .filter((u) => !primaryId || u.id !== primaryId)
-            .map((u) => (
+      {!isDisabled && availableUsers.length > 0 && (
+        <div className="flex items-center gap-1.5">
+          <UserPlus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <select
+            aria-label="Thêm người thực hiện"
+            value=""
+            onChange={(e) => handleAdd(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white text-xs text-slate-700"
+          >
+            <option value="">-- + Thêm người thực hiện --</option>
+            {availableUsers.map((u) => (
               <option key={u.id} value={u.id}>
                 {renderUserLabel(u)}
               </option>
             ))}
-        </select>
+          </select>
+        </div>
       )}
     </div>
   );

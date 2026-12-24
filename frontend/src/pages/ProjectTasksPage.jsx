@@ -169,6 +169,7 @@ export default function ProjectTasksPage({
     description: '',
     assigneeId: '',
     secondaryAssigneeId: '',
+    assigneeIds: [],
     dueDate: endOfDayDatetimeLocalVn()
   });
 
@@ -177,11 +178,25 @@ export default function ProjectTasksPage({
     title: '',
     description: '',
     assigneeId: '',
+    secondaryAssigneeId: '',
+    assigneeIds: [],
     dueDate: '',
     status: PROJECT_TASK_STATUSES.IN_PROGRESS,
     resultNote: '',
     attachments: []
   });
+
+  const getTaskAssignees = (task) => {
+    const out = [];
+    if (Array.isArray(task?.assigneeIds)) {
+      for (const uid of task.assigneeIds) {
+        if (uid && !out.includes(uid)) out.push(uid);
+      }
+    }
+    if (task?.assigneeId && !out.includes(task.assigneeId)) out.unshift(task.assigneeId);
+    if (task?.secondaryAssigneeId && !out.includes(task.secondaryAssigneeId)) out.push(task.secondaryAssigneeId);
+    return out;
+  };
 
   const accessibleTasks = useMemo(() => {
     if (!isUnifiedWorkspace || (bidMap.size === 0 && projectMap.size === 0)) return tasks;
@@ -209,8 +224,9 @@ export default function ProjectTasksPage({
     let completed = 0;
     let mine = 0;
     for (const t of scopedTasks) {
-      if (!t.assigneeId && !t.secondaryAssigneeId) open += 1;
-      if (currentUser && (t.assigneeId === currentUser.id || t.secondaryAssigneeId === currentUser.id)) mine += 1;
+      const assignees = getTaskAssignees(t);
+      if (assignees.length === 0) open += 1;
+      if (currentUser && assignees.includes(currentUser.id)) mine += 1;
       if (t.status === PROJECT_TASK_STATUSES.COMPLETED) completed += 1;
       else if (t.status === PROJECT_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
     }
@@ -221,8 +237,9 @@ export default function ProjectTasksPage({
     const q = searchQuery.trim().toLowerCase();
     return scopedTasks.filter((t) => {
       if (!t) return false;
-      if (scopeFilter === 'open' && (t.assigneeId || t.secondaryAssigneeId)) return false;
-      if (scopeFilter === 'mine' && (!currentUser || (t.assigneeId !== currentUser.id && t.secondaryAssigneeId !== currentUser.id))) return false;
+      const assignees = getTaskAssignees(t);
+      if (scopeFilter === 'open' && assignees.length > 0) return false;
+      if (scopeFilter === 'mine' && (!currentUser || !assignees.includes(currentUser.id))) return false;
       const taskPhase = t.phase || (isBiddingStepCode(t.stepCode) ? PROJECT_TASK_PHASES.PRE_PROJECT : PROJECT_TASK_PHASES.EXECUTION);
       if (phaseFilter !== 'ALL' && taskPhase !== phaseFilter) return false;
       if (stepFilter !== 'ALL' && t.stepCode !== stepFilter) return false;
@@ -285,12 +302,14 @@ export default function ProjectTasksPage({
 
   const handleOpenEdit = (task) => {
     setEditingTask(task);
+    const assignees = getTaskAssignees(task);
     setEditForm({
       stepCode: task.stepCode || PROJECT_TASK_STEPS.CHUNG,
       title: task.title || '',
       description: task.description || '',
-      assigneeId: task.assigneeId || '',
-      secondaryAssigneeId: task.secondaryAssigneeId || '',
+      assigneeId: assignees[0] || '',
+      secondaryAssigneeId: assignees[1] || '',
+      assigneeIds: assignees,
       dueDate: toDatetimeLocalVnWithDefault(task.dueDate, false),
       status: task.status || PROJECT_TASK_STATUSES.PENDING,
       resultNote: task.resultNote || '',
@@ -322,13 +341,17 @@ export default function ProjectTasksPage({
   const handleSaveCreate = async (e) => {
     e.preventDefault();
     await runSafe(async () => {
-      const allowSecondaryCreate = createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2';
+      const allowMultiCreate = createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2';
+      const nextIds = allowMultiCreate
+        ? (Array.isArray(createForm.assigneeIds) ? createForm.assigneeIds : [])
+        : (createForm.assigneeId ? [createForm.assigneeId] : []);
       const payload = {
         stepCode: createForm.stepCode,
         title: createForm.title,
         description: createForm.description,
-        assigneeId: createForm.assigneeId || null,
-        secondaryAssigneeId: allowSecondaryCreate ? (createForm.secondaryAssigneeId || null) : null,
+        assigneeId: nextIds[0] || createForm.assigneeId || null,
+        secondaryAssigneeId: allowMultiCreate ? (nextIds[1] || createForm.secondaryAssigneeId || null) : null,
+        assigneeIds: nextIds,
         dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
       };
       if (isUnifiedWorkspace) {
@@ -350,6 +373,7 @@ export default function ProjectTasksPage({
         description: '',
         assigneeId: '',
         secondaryAssigneeId: '',
+        assigneeIds: [],
         dueDate: endOfDayDatetimeLocalVn()
       });
     });
@@ -359,14 +383,18 @@ export default function ProjectTasksPage({
     e.preventDefault();
     if (!editingTask) return;
     await runSafe(async () => {
-      const allowSecondaryEdit = editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2';
+      const allowMultiEdit = editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2';
+      const nextIds = allowMultiEdit
+        ? (Array.isArray(editForm.assigneeIds) ? editForm.assigneeIds : [])
+        : (editForm.assigneeId ? [editForm.assigneeId] : []);
       const patch = isLeader
         ? {
             stepCode: editForm.stepCode,
             title: editForm.title,
             description: editForm.description,
-            assigneeId: editForm.assigneeId || null,
-            secondaryAssigneeId: allowSecondaryEdit ? (editForm.secondaryAssigneeId || null) : null,
+            assigneeId: nextIds[0] || editForm.assigneeId || null,
+            secondaryAssigneeId: allowMultiEdit ? (nextIds[1] || editForm.secondaryAssigneeId || null) : null,
+            assigneeIds: nextIds,
             dueDate: fromDatetimeLocalToIsoVn(editForm.dueDate),
             status: editForm.status,
             resultNote: editForm.resultNote,
@@ -836,10 +864,16 @@ export default function ProjectTasksPage({
                               </select>
                             ) : assignee ? (
                               <span className="text-[11px] text-slate-700 font-medium px-2 py-0.5 rounded bg-slate-100">
-                                Người thực hiện: {renderUserLabel(assignee)}
-                                {(task.stepCode === 'DT_B1' || task.stepCode === 'DT_B2') && task.secondaryAssigneeId
-                                  ? ` & ${userMap.get(task.secondaryAssigneeId) ? renderUserLabel(userMap.get(task.secondaryAssigneeId)) : (task.secondaryAssigneeName || task.secondaryAssigneeId)}`
-                                  : ''}
+                                Người thực hiện:{' '}
+                                {(task.stepCode === 'DT_B1' || task.stepCode === 'DT_B2')
+                                  ? getTaskAssignees(task)
+                                      .map((uid, i) => {
+                                        const u = userMap.get(uid);
+                                        if (u) return renderUserLabel(u);
+                                        return i === 0 ? (task.assigneeName || uid) : i === 1 ? (task.secondaryAssigneeName || uid) : uid;
+                                      })
+                                      .join(' & ')
+                                  : renderUserLabel(assignee)}
                               </span>
                             ) : null}
 
@@ -1114,22 +1148,30 @@ export default function ProjectTasksPage({
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 {createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2'
-                  ? 'Người thực hiện (tối đa 2 người)'
+                  ? 'Người thực hiện (có thể chọn nhiều người)'
                   : 'Người thực hiện (hoặc bỏ trống)'}
               </label>
               {createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2' ? (
                 <TaskAssigneeTabs
                   users={activeUsers}
-                  primaryId={createForm.assigneeId}
-                  secondaryId={createForm.secondaryAssigneeId}
-                  onChangePrimary={(val) => setCreateForm((prev) => ({ ...prev, assigneeId: val }))}
-                  onChangeSecondary={(val) => setCreateForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+                  assigneeIds={createForm.assigneeIds}
+                  onChangeAssigneeIds={(ids) => setCreateForm((prev) => ({
+                    ...prev,
+                    assigneeIds: ids,
+                    assigneeId: ids[0] || '',
+                    secondaryAssigneeId: ids[1] || ''
+                  }))}
                   renderUserLabel={renderUserLabel}
                 />
               ) : (
                 <select
                   value={createForm.assigneeId}
-                  onChange={(e) => setCreateForm({ ...createForm, assigneeId: e.target.value, secondaryAssigneeId: '' })}
+                  onChange={(e) => setCreateForm({
+                    ...createForm,
+                    assigneeId: e.target.value,
+                    secondaryAssigneeId: '',
+                    assigneeIds: e.target.value ? [e.target.value] : []
+                  })}
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white text-xs"
                 >
                   <option value="">-- Để trống (Chờ nhận việc) --</option>
@@ -1205,22 +1247,30 @@ export default function ProjectTasksPage({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     {editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2'
-                      ? 'Người thực hiện (tối đa 2 người)'
+                      ? 'Người thực hiện (có thể chọn nhiều người)'
                       : 'Người thực hiện'}
                   </label>
                   {editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2' ? (
                     <TaskAssigneeTabs
                       users={activeUsers}
-                      primaryId={editForm.assigneeId}
-                      secondaryId={editForm.secondaryAssigneeId}
-                      onChangePrimary={(val) => setEditForm((prev) => ({ ...prev, assigneeId: val }))}
-                      onChangeSecondary={(val) => setEditForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+                      assigneeIds={editForm.assigneeIds}
+                      onChangeAssigneeIds={(ids) => setEditForm((prev) => ({
+                        ...prev,
+                        assigneeIds: ids,
+                        assigneeId: ids[0] || '',
+                        secondaryAssigneeId: ids[1] || ''
+                      }))}
                       renderUserLabel={renderUserLabel}
                     />
                   ) : (
                     <select
                       value={editForm.assigneeId}
-                      onChange={(e) => setEditForm({ ...editForm, assigneeId: e.target.value, secondaryAssigneeId: '' })}
+                      onChange={(e) => setEditForm({
+                        ...editForm,
+                        assigneeId: e.target.value,
+                        secondaryAssigneeId: '',
+                        assigneeIds: e.target.value ? [e.target.value] : []
+                      })}
                       className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white text-xs"
                     >
                       <option value="">-- Chờ nhận việc --</option>

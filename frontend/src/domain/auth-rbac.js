@@ -304,6 +304,7 @@ export function canEditTask(actor, task) {
   return (
     task.assigneeId === actor.id ||
     task.secondaryAssigneeId === actor.id ||
+    (Array.isArray(task.assigneeIds) && task.assigneeIds.includes(actor.id)) ||
     task.signerId === actor.id ||
     task.ownerId === actor.id
   );

@@ -326,7 +326,11 @@ export function canEditProjectTask(actor, task) {
   if (isLeader(actor)) {
     return true;
   }
-  return Boolean(task.assigneeId && task.assigneeId === actor.id);
+  return (
+    (task.assigneeId && task.assigneeId === actor.id) ||
+    (task.secondaryAssigneeId && task.secondaryAssigneeId === actor.id) ||
+    (Array.isArray(task.assigneeIds) && task.assigneeIds.includes(actor.id))
+  );
 }
 
 /**
@@ -351,9 +355,14 @@ export function createProjectTask(input, context = {}) {
   const stepCode = validateStepCode(data.stepCode || defaultStep);
   const phase = resolveTaskPhase(stepCode, data.phase);
   const status = validateTaskStatus(data.status);
-  const assigneeId = resolveAssigneeId(data.assigneeId, users);
-  const rawSecondary = resolveAssigneeId(data.secondaryAssigneeId, users);
-  const secondaryAssigneeId = rawSecondary && rawSecondary !== assigneeId ? rawSecondary : null;
+  const assigneeIds = Array.isArray(data.assigneeIds)
+    ? Array.from(new Set(data.assigneeIds.map((id) => resolveAssigneeId(id, users)).filter(Boolean)))
+    : Array.from(new Set([
+        resolveAssigneeId(data.assigneeId, users),
+        resolveAssigneeId(data.secondaryAssigneeId, users)
+      ].filter(Boolean)));
+  const assigneeId = assigneeIds[0] || null;
+  const secondaryAssigneeId = assigneeIds[1] || null;
   const dueDate = data.dueDate ? String(data.dueDate).trim() : null;
   const sortOrder = Number.isFinite(Number(data.sortOrder)) ? Number(data.sortOrder) : existingCount + 1;
 
@@ -368,6 +377,7 @@ export function createProjectTask(input, context = {}) {
     description: optionalString(data.description, 'Hướng dẫn'),
     assigneeId,
     secondaryAssigneeId,
+    assigneeIds,
     claimedAt: assigneeId ? now : null,
     dueDate,
     completedAt: status === PROJECT_TASK_STATUSES.COMPLETED ? now : null,
@@ -426,16 +436,28 @@ export function updateProjectTask(task, patch, context = {}) {
 
   const actorIsLeader = !actor || isLeader(actor);
   const nextStatus = updates.status !== undefined ? validateTaskStatus(updates.status) : current.status;
-  const isUnclaiming = updates.assigneeId !== undefined && (updates.assigneeId === null || String(updates.assigneeId).trim() === '');
-  const nextAssigneeId = updates.assigneeId !== undefined && (actorIsLeader || isUnclaiming)
-    ? resolveAssigneeId(updates.assigneeId, users)
-    : current.assigneeId;
-  const resolvedSecondary = actorIsLeader && updates.secondaryAssigneeId !== undefined
-    ? resolveAssigneeId(updates.secondaryAssigneeId, users)
-    : (current.secondaryAssigneeId || null);
-  const nextSecondaryAssigneeId = resolvedSecondary && resolvedSecondary !== nextAssigneeId
-    ? resolvedSecondary
-    : null;
+  let nextAssigneeIds;
+  if (actorIsLeader && Array.isArray(updates.assigneeIds)) {
+    nextAssigneeIds = Array.from(new Set(updates.assigneeIds.map((id) => resolveAssigneeId(id, users)).filter(Boolean)));
+  } else {
+    const isUnclaiming = updates.assigneeId !== undefined && (updates.assigneeId === null || String(updates.assigneeId).trim() === '');
+    const nextAssigneeId = updates.assigneeId !== undefined && (actorIsLeader || isUnclaiming)
+      ? resolveAssigneeId(updates.assigneeId, users)
+      : current.assigneeId;
+    const resolvedSecondary = actorIsLeader && updates.secondaryAssigneeId !== undefined
+      ? resolveAssigneeId(updates.secondaryAssigneeId, users)
+      : (current.secondaryAssigneeId || null);
+    const nextSecondaryAssigneeId = resolvedSecondary && resolvedSecondary !== nextAssigneeId
+      ? resolvedSecondary
+      : null;
+    nextAssigneeIds = Array.from(new Set([
+      nextAssigneeId,
+      nextSecondaryAssigneeId,
+      ...(Array.isArray(current.assigneeIds) ? current.assigneeIds : [])
+    ].filter(Boolean)));
+  }
+  const nextAssigneeId = nextAssigneeIds[0] || null;
+  const nextSecondaryAssigneeId = nextAssigneeIds[1] || null;
 
   const nextStepCode = actorIsLeader && updates.stepCode !== undefined
     ? validateStepCode(updates.stepCode)
@@ -454,6 +476,7 @@ export function updateProjectTask(task, patch, context = {}) {
     dueDate: actorIsLeader && updates.dueDate !== undefined ? (updates.dueDate ? String(updates.dueDate).trim() : null) : current.dueDate,
     assigneeId: nextAssigneeId,
     secondaryAssigneeId: nextSecondaryAssigneeId,
+    assigneeIds: nextAssigneeIds,
     claimedAt: nextAssigneeId ? (current.assigneeId === nextAssigneeId ? current.claimedAt : now) : null,
     status: nextStatus,
     completedAt: nextStatus === PROJECT_TASK_STATUSES.COMPLETED ? (current.completedAt || now) : null,

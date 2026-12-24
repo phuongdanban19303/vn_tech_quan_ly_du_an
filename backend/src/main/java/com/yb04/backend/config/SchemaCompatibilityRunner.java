@@ -105,6 +105,8 @@ public class SchemaCompatibilityRunner implements ApplicationRunner {
         runStep("add users.must_change_password", () -> jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE"));
         runStep("add project_tasks.secondary_assignee_id", () -> jdbcTemplate.execute("ALTER TABLE project_tasks ADD COLUMN IF NOT EXISTS secondary_assignee_id VARCHAR(64)"));
         runStep("add daily_tasks.secondary_assignee_id", () -> jdbcTemplate.execute("ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS secondary_assignee_id VARCHAR(64)"));
+        runStep("add project_tasks.assignee_ids_json", () -> jdbcTemplate.execute("ALTER TABLE project_tasks ADD COLUMN IF NOT EXISTS assignee_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb"));
+        runStep("add daily_tasks.assignee_ids_json", () -> jdbcTemplate.execute("ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS assignee_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb"));
     }
 
     private void migrateDeliveryBatchesColumns() {

@@ -7,32 +7,43 @@ afterEach(() => cleanup());
 
 const USERS = [
   { id: 'u1', fullName: 'Thu Vân' },
-  { id: 'u2', fullName: 'Duy Phương' }
+  { id: 'u2', fullName: 'Duy Phương' },
+  { id: 'u3', fullName: 'Minh Tâm' }
 ];
 
 describe('TaskAssigneeTabs', () => {
-  it('switches to Phụ tab when clicking + Thêm người thứ 2 and prevents selecting duplicate user', () => {
-    const onChangePrimary = vi.fn();
-    const onChangeSecondary = vi.fn();
+  it('supports adding more than 2 assignees, excludes already-selected users, and allows removing', () => {
+    const onChangeAssigneeIds = vi.fn();
 
-    render(
+    const { rerender } = render(
       <TaskAssigneeTabs
         users={USERS}
-        primaryId="u1"
-        secondaryId=""
-        onChangePrimary={onChangePrimary}
-        onChangeSecondary={onChangeSecondary}
+        assigneeIds={['u1', 'u2']}
+        onChangeAssigneeIds={onChangeAssigneeIds}
       />
     );
 
-    expect(screen.getByRole('button', { name: /Người 1 \(Thu Vân\)/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /\+ Thêm người thứ 2/i }));
+    expect(screen.getByText('Thu Vân')).toBeInTheDocument();
+    expect(screen.getByText('Duy Phương')).toBeInTheDocument();
 
-    const secondarySelect = screen.getByLabelText('Người thực hiện 2');
-    expect(secondarySelect).toBeInTheDocument();
+    const select = screen.getByLabelText('Thêm người thực hiện');
     expect(screen.queryByRole('option', { name: 'Thu Vân' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Duy Phương' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Minh Tâm' })).toBeInTheDocument();
 
-    fireEvent.change(secondarySelect, { target: { value: 'u2' } });
-    expect(onChangeSecondary).toHaveBeenCalledWith('u2');
+    fireEvent.change(select, { target: { value: 'u3' } });
+    expect(onChangeAssigneeIds).toHaveBeenCalledWith(['u1', 'u2', 'u3']);
+
+    rerender(
+      <TaskAssigneeTabs
+        users={USERS}
+        assigneeIds={['u1', 'u2', 'u3']}
+        onChangeAssigneeIds={onChangeAssigneeIds}
+      />
+    );
+    expect(screen.getByText('Minh Tâm')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Bỏ Duy Phương'));
+    expect(onChangeAssigneeIds).toHaveBeenCalledWith(['u1', 'u3']);
   });
 });

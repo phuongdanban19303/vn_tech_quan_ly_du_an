@@ -69,10 +69,9 @@ public class DailyTasksService {
         return dailyTaskRepository.findAllByOrderByCreatedAtDesc().stream()
                 .filter(t -> "all".equals(statusFilter) || statusFilter.equalsIgnoreCase(t.getStatus()))
                 .filter(t -> "all".equals(priorityFilter) || priorityFilter.equalsIgnoreCase(t.getPriority()))
-                .filter(t -> assigneeFilter == null || assigneeFilter.equals(t.getAssigneeId()))
+                .filter(t -> assigneeFilter == null || effectiveAssigneeIds(t).contains(assigneeFilter))
                 .filter(t -> !Boolean.TRUE.equals(mineOnly)
-                        || actor.getId().equals(t.getAssigneeId())
-                        || actor.getId().equals(t.getSecondaryAssigneeId()))
+                        || effectiveAssigneeIds(t).contains(actor.getId()))
                 .filter(t -> query.isEmpty()
                         || t.getTitle().toLowerCase(Locale.ROOT).contains(query)
                         || (t.getDescription() != null && t.getDescription().toLowerCase(Locale.ROOT).contains(query)))
@@ -89,11 +88,9 @@ public class DailyTasksService {
         String priority = normalizePriority(asString(body.get("priority")));
         String rawStatus = asString(body.get("status"));
         String status = normalizeStatus(rawStatus);
-        String assigneeId = resolveOptionalAssignee(asString(body.get("assigneeId")));
-        String secondaryAssigneeId = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
-        if (assigneeId != null && assigneeId.equals(secondaryAssigneeId)) {
-            secondaryAssigneeId = null;
-        }
+        List<String> assigneeIds = resolveAssigneeIdsFromBody(body);
+        String assigneeId = assigneeIds.isEmpty() ? null : assigneeIds.get(0);
+        String secondaryAssigneeId = assigneeIds.size() > 1 ? assigneeIds.get(1) : null;
 
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
         String todayVn = LocalDate.now(ValidationUtils.VN_ZONE_OFFSET).toString();
@@ -113,6 +110,7 @@ public class DailyTasksService {
         entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
         entity.setAssigneeId(assigneeId);
         entity.setSecondaryAssigneeId(secondaryAssigneeId);
+        entity.setAssigneeIds(assigneeIds);
         entity.setPriority(priority);
         entity.setStatus(status);
         entity.setCreatedDate(createdDate);
@@ -160,9 +158,9 @@ public class DailyTasksService {
         }
         DailyTaskEntity current = getOrThrow(taskId);
         boolean isLeader = authService.isLeader(actor);
-        boolean isAssignee = actor.getId().equals(current.getAssigneeId())
-                || actor.getId().equals(current.getSecondaryAssigneeId());
-        boolean isUnassignedCreator = (current.getAssigneeId() == null || current.getAssigneeId().isBlank())
+        List<String> currentIds = effectiveAssigneeIds(current);
+        boolean isAssignee = currentIds.contains(actor.getId());
+        boolean isUnassignedCreator = currentIds.isEmpty()
                 && actor.getId().equals(current.getCreatedBy());
         if (!isLeader && !isAssignee && !isUnassignedCreator) {
             throw new DomainException(
@@ -196,24 +194,62 @@ public class DailyTasksService {
             assertDateOrder(current.getCreatedDate(), current.getDueDate());
         }
 
-        if (isLeader && body.containsKey("assigneeId")) {
-            String nextAssignee = resolveOptionalAssignee(asString(body.get("assigneeId")));
-            if (nextAssignee == null) {
+        if (canEditMeta && body.containsKey("assigneeIds")) {
+            List<String> nextIds = resolveAssigneeIdsList(body.get("assigneeIds"));
+            if (!isLeader && nextIds.isEmpty()) {
+                current.setAssigneeIds(List.of());
                 current.setAssigneeId(null);
+                current.setSecondaryAssigneeId(null);
                 current.setClaimedAt(null);
-            } else {
-                if (!nextAssignee.equals(current.getAssigneeId())) {
+            } else if (isLeader) {
+                String nextFirst = nextIds.isEmpty() ? null : nextIds.get(0);
+                if (nextFirst == null) {
+                    current.setClaimedAt(null);
+                } else if (!nextFirst.equals(current.getAssigneeId())) {
                     current.setClaimedAt(now);
                 }
-                current.setAssigneeId(nextAssignee);
+                current.setAssigneeIds(nextIds);
+                current.setAssigneeId(nextFirst);
+                current.setSecondaryAssigneeId(nextIds.size() > 1 ? nextIds.get(1) : null);
+            } else {
+                List<String> merged = new ArrayList<>();
+                if (current.getAssigneeId() != null && !current.getAssigneeId().isBlank()) {
+                    merged.add(current.getAssigneeId());
+                }
+                for (String uid : nextIds) {
+                    if (!merged.contains(uid)) merged.add(uid);
+                }
+                current.setAssigneeIds(merged);
+                current.setSecondaryAssigneeId(merged.size() > 1 ? merged.get(1) : null);
             }
-        }
-        if (canEditMeta && body.containsKey("secondaryAssigneeId")) {
-            String nextSecondary = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
-            if (nextSecondary != null && nextSecondary.equals(current.getAssigneeId())) {
-                nextSecondary = null;
+        } else {
+            if (isLeader && body.containsKey("assigneeId")) {
+                String nextAssignee = resolveOptionalAssignee(asString(body.get("assigneeId")));
+                if (nextAssignee == null) {
+                    current.setAssigneeId(null);
+                    current.setClaimedAt(null);
+                } else {
+                    if (!nextAssignee.equals(current.getAssigneeId())) {
+                        current.setClaimedAt(now);
+                    }
+                    current.setAssigneeId(nextAssignee);
+                }
             }
-            current.setSecondaryAssigneeId(nextSecondary);
+            if (canEditMeta && body.containsKey("secondaryAssigneeId")) {
+                String nextSecondary = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
+                if (nextSecondary != null && nextSecondary.equals(current.getAssigneeId())) {
+                    nextSecondary = null;
+                }
+                current.setSecondaryAssigneeId(nextSecondary);
+            }
+            if (body.containsKey("assigneeId") || body.containsKey("secondaryAssigneeId")) {
+                List<String> synced = new ArrayList<>();
+                if (current.getAssigneeId() != null && !current.getAssigneeId().isBlank()) synced.add(current.getAssigneeId());
+                if (current.getSecondaryAssigneeId() != null && !current.getSecondaryAssigneeId().isBlank() && !synced.contains(current.getSecondaryAssigneeId())) {
+                    synced.add(current.getSecondaryAssigneeId());
+                }
+                current.setAssigneeIds(synced);
+            }
         }
 
         if (body.containsKey("status")) {
@@ -442,6 +478,12 @@ public class DailyTasksService {
     }
 
     private Map<String, Object> toDto(DailyTaskEntity t, Map<String, UserEntity> userMap) {
+        List<String> assigneeIds = effectiveAssigneeIds(t);
+        List<String> assigneeNames = new ArrayList<>();
+        for (String uid : assigneeIds) {
+            UserEntity u = userMap.get(uid);
+            if (u != null) assigneeNames.add(u.getFullName());
+        }
         UserEntity assignee = t.getAssigneeId() != null ? userMap.get(t.getAssigneeId()) : null;
         UserEntity secondaryAssignee = t.getSecondaryAssigneeId() != null ? userMap.get(t.getSecondaryAssigneeId()) : null;
         Map<String, Object> dto = new LinkedHashMap<>();
@@ -452,6 +494,8 @@ public class DailyTasksService {
         dto.put("assigneeName", assignee != null ? assignee.getFullName() : null);
         dto.put("secondaryAssigneeId", t.getSecondaryAssigneeId());
         dto.put("secondaryAssigneeName", secondaryAssignee != null ? secondaryAssignee.getFullName() : null);
+        dto.put("assigneeIds", assigneeIds);
+        dto.put("assigneeNames", assigneeNames);
         dto.put("priority", t.getPriority());
         dto.put("status", t.getStatus());
         dto.put("createdDate", t.getCreatedDate());
@@ -509,6 +553,49 @@ public class DailyTasksService {
     private String resolveOptionalAssignee(String rawId) {
         if (rawId == null || rawId.isBlank()) return null;
         return usersService.assertActiveUser(rawId.trim(), "Người thực hiện").getId();
+    }
+
+    private List<String> resolveAssigneeIdsList(Object rawListObj) {
+        List<String> result = new ArrayList<>();
+        if (rawListObj instanceof List<?> rawList) {
+            for (Object item : rawList) {
+                String resolved = resolveOptionalAssignee(asString(item));
+                if (resolved != null && !result.contains(resolved)) {
+                    result.add(resolved);
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<String> resolveAssigneeIdsFromBody(Map<String, Object> body) {
+        if (body.get("assigneeIds") instanceof List<?>) {
+            return resolveAssigneeIdsList(body.get("assigneeIds"));
+        }
+        List<String> result = new ArrayList<>();
+        String primary = resolveOptionalAssignee(asString(body.get("assigneeId")));
+        if (primary != null) result.add(primary);
+        String secondary = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
+        if (secondary != null && !result.contains(secondary)) result.add(secondary);
+        return result;
+    }
+
+    private List<String> effectiveAssigneeIds(DailyTaskEntity t) {
+        List<String> result = new ArrayList<>();
+        if (t.getAssigneeIds() != null) {
+            for (String uid : t.getAssigneeIds()) {
+                if (uid != null && !uid.isBlank() && !result.contains(uid)) {
+                    result.add(uid);
+                }
+            }
+        }
+        if (t.getAssigneeId() != null && !t.getAssigneeId().isBlank() && !result.contains(t.getAssigneeId())) {
+            result.add(0, t.getAssigneeId());
+        }
+        if (t.getSecondaryAssigneeId() != null && !t.getSecondaryAssigneeId().isBlank() && !result.contains(t.getSecondaryAssigneeId())) {
+            result.add(t.getSecondaryAssigneeId());
+        }
+        return result;
     }
 
     @SuppressWarnings("unchecked")
