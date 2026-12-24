@@ -783,39 +783,6 @@ export default function Step2DeliveryPanel({
         </div>
       )}
 
-      {/* 4 Summary Report Cards for Step 2 */}
-      {(() => {
-        const qStats = summarizeStep2DeliveryQuantities(procurements, deliveries);
-        return (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-white border border-slate-200 rounded-xl p-3">
-              <div className="text-[11px] font-semibold uppercase text-slate-500">Tổng số hàng đã nhập mua</div>
-              <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-                {qStats.totalPurchasedQty.toLocaleString('vi-VN')} SP · {procurements.length} đơn
-              </div>
-            </div>
-            <div className="bg-white border border-blue-200 rounded-xl p-3">
-              <div className="text-[11px] font-semibold uppercase text-blue-600">Đã giao / Tổng mua</div>
-              <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">
-                {qStats.totalReceivedQty.toLocaleString('vi-VN')} / {qStats.totalPurchasedQty.toLocaleString('vi-VN')} SP
-              </div>
-            </div>
-            <div className="bg-white border border-emerald-200 rounded-xl p-3">
-              <div className="text-[11px] font-semibold uppercase text-emerald-700">Đã bàn giao điểm lắp / Đã mua</div>
-              <div className="text-base font-bold text-emerald-700 mt-0.5 tabular-nums">
-                {qStats.totalAtSiteQty.toLocaleString('vi-VN')} / {qStats.totalPurchasedQty.toLocaleString('vi-VN')} SP
-              </div>
-            </div>
-            <div className="bg-white border border-amber-200 rounded-xl p-3">
-              <div className="text-[11px] font-semibold uppercase text-amber-700">Chưa giao đến điểm lắp / Mua</div>
-              <div className="text-base font-bold text-amber-700 mt-0.5 tabular-nums">
-                {qStats.totalNotAtSiteQty.toLocaleString('vi-VN')} / {qStats.totalPurchasedQty.toLocaleString('vi-VN')} SP
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
       {/* Unified list: Step 1 orders (unassigned or already converted to Step 2 deliveries) in stable order */}
       {(() => {
         const procOrderMap = new Map((procurements || []).map((p, idx) => [p.id, idx]));

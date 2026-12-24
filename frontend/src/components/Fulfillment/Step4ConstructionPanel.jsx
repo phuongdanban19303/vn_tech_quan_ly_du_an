@@ -394,30 +394,6 @@ export default function Step4ConstructionPanel({
         </div>
       </div>
 
-      {/* Compact Summary Cards */}
-      {demandSummary.rows.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-2.5">
-            <div className="text-[11px] font-semibold text-slate-500 uppercase">Tổng cần lắp</div>
-            <div className="text-lg font-bold text-slate-900 tabular-nums">{totals.totalRequiredQty} SP</div>
-          </div>
-          <div className="rounded-xl bg-white border border-blue-200 px-3.5 py-2.5">
-            <div className="text-[11px] font-semibold text-blue-600 uppercase">Đã giao đội thợ</div>
-            <div className="text-lg font-bold text-blue-700 tabular-nums">{totals.totalAssignedQty} SP</div>
-          </div>
-          <div className="rounded-xl bg-white border border-amber-200 px-3.5 py-2.5">
-            <div className="text-[11px] font-semibold text-amber-700 uppercase">Chưa giao / Hoàn trả</div>
-            <div className="text-lg font-bold text-amber-700 tabular-nums">{totals.totalUnassignedQty} SP</div>
-          </div>
-          <div className="rounded-xl bg-white border border-emerald-200 px-3.5 py-2.5">
-            <div className="text-[11px] font-semibold text-emerald-700 uppercase">Đã lắp xong</div>
-            <div className="text-lg font-bold text-emerald-700 tabular-nums">
-              {totals.totalCompletedQty} SP ({totals.overallProgressPct}%)
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 2 View Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold">

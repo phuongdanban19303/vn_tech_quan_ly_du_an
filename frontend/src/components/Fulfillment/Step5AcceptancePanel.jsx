@@ -173,37 +173,6 @@ export default function Step5AcceptancePanel({
         </div>
       </div>
 
-      {/* Readiness Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        <div className="bg-white border border-emerald-200 rounded-xl p-3">
-          <div className="text-emerald-700 font-semibold">Tổng số hàng đã bàn giao</div>
-          <div className="text-base font-bold text-emerald-700 mt-0.5 tabular-nums">
-            {goodsStats.totals.totalHandedOverQty.toLocaleString('vi-VN')} / {goodsStats.totals.totalOrderedQty.toLocaleString('vi-VN')} SP
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-            Có LĐ đã lắp: <strong>{goodsStats.totals.totalInstalledQty.toLocaleString('vi-VN')}</strong> · Không LĐ đã giao: <strong>{goodsStats.totals.totalNonInstallHandedOverQty.toLocaleString('vi-VN')}</strong>
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="text-slate-500">Hồ sơ bắt buộc đã duyệt</div>
-          <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-            {approvedRequiredCount} / {requiredDocs.length} bộ
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="text-slate-500">Phiếu Bước 3 Thi công còn dang dở</div>
-          <div className={`text-base font-bold mt-0.5 tabular-nums ${unfinishedConstructions > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-            {unfinishedConstructions} phiếu {unfinishedConstructions === 0 ? '(Sẵn sàng)' : '(Cần xong trước khi chốt)'}
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="text-slate-500">Đối chiếu chứng từ Bước 1 (CO-CQ / GTCNXX)</div>
-          <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">
-            {totalStep1Docs} file từ {procurements.length} đơn hàng nhập ({batchGate?.summary?.deliveredBatches ?? deliveries.filter((d) => d.status === 'delivered').length} đơn hàng đã giao)
-          </div>
-        </div>
-      </div>
-
       {/* Project Products Handover Summary Table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
