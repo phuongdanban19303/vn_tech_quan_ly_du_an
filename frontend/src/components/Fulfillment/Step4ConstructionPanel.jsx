@@ -937,10 +937,11 @@ export default function Step4ConstructionPanel({
                     {visibleRows.map((row) => {
                       const entry = selectedItemMap[row.key] || { checked: false, qty: row.unassignedQty };
                       return (
-                        <div key={row.key} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
+                        <div key={row.key} className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
                           <label className="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
                             <input
                               type="checkbox"
+                              className="shrink-0"
                               checked={Boolean(entry.checked)}
                               onChange={(e) => {
                                 const checked = e.target.checked;
@@ -951,10 +952,7 @@ export default function Step4ConstructionPanel({
                               }}
                             />
                             <span className="font-semibold text-slate-900 truncate">{row.productName}</span>
-                            {(row.orderCodes || []).length > 0 && (
-                              <span className="text-[10px] text-blue-700 font-mono shrink-0">[{row.orderCodes.join(', ')}]</span>
-                            )}
-                            <span className="text-[11px] text-amber-700 shrink-0">(Còn {row.unassignedQty}/{row.requiredQty})</span>
+                            <span className="text-[11px] text-amber-700 shrink-0 whitespace-nowrap">(Còn {row.unassignedQty}/{row.requiredQty})</span>
                           </label>
                           {entry.checked && (
                             <label className="flex items-center gap-1.5 shrink-0">
