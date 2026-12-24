@@ -432,8 +432,9 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       )
     );
 
-    // Pending B1 order appears with collapsible product table (closed initially) and outer auto-pulled contacts
-    expect(screen.getByText(/Đơn hàng từ Bước 1 chờ Giao nhận/i)).toBeInTheDocument();
+    // Pending B1 order appears directly in the unified list without the old "chờ Giao nhận" box
+    expect(screen.queryByText(/Đơn hàng từ Bước 1 chờ Giao nhận/i)).not.toBeInTheDocument();
+    expect(screen.getByText('NM-01')).toBeInTheDocument();
     expect(screen.queryByText('TV65')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Chi tiết mặt hàng trong đơn \(1 mặt hàng\)/i }));
     expect(screen.getByText('TV65')).toBeInTheDocument();

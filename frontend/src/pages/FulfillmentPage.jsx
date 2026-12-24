@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ShoppingCart, Truck, Wrench, FileCheck2 } from 'lucide-react';
 import { formatVnd } from '../utils/formatters.js';
 import { evaluateBatchClassificationGate } from '../domain/fulfillment-delivery.js';
+import { summarizeProjectProcurementByProduct } from '../domain/fulfillment-pull-through.js';
 import Step1ProcurementPanel from '../components/Fulfillment/Step1ProcurementPanel.jsx';
 import Step2DeliveryPanel from '../components/Fulfillment/Step2DeliveryPanel.jsx';
 import Step4ConstructionPanel from '../components/Fulfillment/Step4ConstructionPanel.jsx';
@@ -47,13 +48,28 @@ export default function FulfillmentPage({
   }, [project?.__jumpStep, project?.__jumpStamp]);
 
   const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
-  const totalDeliveryCost = deliveries.reduce((s, d) => s + (d.totalDeliveryCost || 0), 0);
-  const totalConstructionCost = constructions.reduce((s, c) => s + (c.totalConstructionCost || 0), 0);
   const receivedProcs = procurements.filter((p) => p.status === 'received').length;
   const deliveredBatches = deliveries.filter((d) => d.status === 'delivered').length;
   const doneConstructions = constructions.filter((c) => c.constructionStatus === 'da_xong' && c.handoverConfirmed).length;
   const approvedAccDocs = (acceptance?.documents || []).filter((d) => d.isRequired && d.approvalStatus === 'da_duoc_duyet').length;
   const totalReqAccDocs = (acceptance?.documents || []).filter((d) => d.isRequired).length;
+
+  const totalOrderAmountB1 = procurements.reduce((sum, batch) => {
+    const items = Array.isArray(batch?.items) ? batch.items : [];
+    if (items.length === 0) return sum + Number(batch?.totalAmount || 0);
+    return sum + items.reduce((s, it) => {
+      const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
+        ? Number(it.lineTotal)
+        : (Number(it.qty || 0) * Number(it.unitPrice || 0));
+      return s + lineTotal;
+    }, 0);
+  }, 0);
+  const totalOrderedQtyB1 = procurements.reduce(
+    (sum, p) => sum + (Array.isArray(p?.items) ? p.items.reduce((s, it) => s + Math.max(0, Number(it?.qty || 0)), 0) : 0),
+    0
+  );
+  const orderedProductCountB1 = summarizeProjectProcurementByProduct(procurements, products, allocations, users)
+    .filter((r) => r.orderedQty > 0).length;
 
   const stepsMeta = [
     {
@@ -84,26 +100,22 @@ export default function FulfillmentPage({
 
   return (
     <div className="space-y-4">
-      {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Top KPI Strip (Shared across all 4 steps) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Đơn nhập mua</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng giá trị đặt mua (B1)</div>
+          <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalOrderAmountB1)}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng số hàng đã nhập mua</div>
           <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-            {receivedProcs}/{procurements.length} <span className="text-xs font-normal text-slate-500">đơn đã bàn giao</span>
+            {totalOrderedQtyB1.toLocaleString('vi-VN')} SP · {procurements.length} đơn
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Giao nhận</div>
-          <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalDeliveryCost)}</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Thi công</div>
-          <div className="text-lg font-bold text-indigo-700 mt-0.5 tabular-nums">{formatVnd(totalConstructionCost)}</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Ngoài Hàng hóa</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Mặt hàng đã đặt mua</div>
           <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-            {formatVnd(totalDeliveryCost + totalConstructionCost)}
+            {orderedProductCountB1} mặt hàng
           </div>
         </div>
       </div>

@@ -816,222 +816,238 @@ export default function Step2DeliveryPanel({
         );
       })()}
 
-      {/* Pending Step 1 Orders waiting for Step 2 Delivery assignment / receipt */}
-      {pendingProcurements.length > 0 && (
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-2.5">
-          <div className="text-xs font-bold text-indigo-950 flex items-center justify-between gap-2">
-            <span>Đơn hàng từ Bước 1 chờ Giao nhận ({pendingProcurements.length} đơn)</span>
-          </div>
-          <div className="space-y-2.5">
-            {pendingProcurements.map((proc) => {
-              const destLabel = formatDestinationLabel(proc);
-              const procItems = Array.isArray(proc.items) ? proc.items : [];
-              const itemsCount = procItems.length;
-              const isExpanded = expandedPendingIds.has(proc.id);
-              const drivers = getDriversForSupplier(proc.supplierId);
-              const receivers = getReceiversForLocation(proc.destinationLocationNodeId);
-              const draft = pendingDraftContacts[proc.id] || {};
-              const selectedDriverName = draft.senderContactName ?? drivers[0]?.contactName ?? '';
-              const selectedDriverPhone = draft.senderContactPhone ?? drivers[0]?.phone ?? '';
-              const selectedReceiverName = draft.receiverContactName ?? receivers[0]?.contactName ?? '';
-              const selectedReceiverPhone = draft.receiverContactPhone ?? receivers[0]?.phone ?? '';
-              const supplierObj = proc.supplierId ? supplierMap.get(proc.supplierId) : null;
-              const assignableUsers = isLeader
-                ? activeUsers
-                : activeUsers.filter((u) => u.id === currentUser?.id);
-              const totalAmount = procItems.reduce((sum, it) => {
-                const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
-                  ? Number(it.lineTotal)
-                  : (Number(it.qty || 0) * Number(it.unitPrice || 0));
-                return sum + lineTotal;
-              }, 0);
+      {/* Unified list: Step 1 orders (unassigned or already converted to Step 2 deliveries) in stable order */}
+      {(() => {
+        const procOrderMap = new Map((procurements || []).map((p, idx) => [p.id, idx]));
+        const unifiedEntries = [
+          ...pendingProcurements.map((proc) => ({
+            kind: 'pending',
+            key: `pending-${proc.id}`,
+            proc,
+            sortOrder: procOrderMap.get(proc.id) ?? 999999,
+            subOrder: 0
+          })),
+          ...deliveries.map((del, idx) => ({
+            kind: 'delivery',
+            key: del.id,
+            del,
+            sortOrder: del.procurementBatchId ? (procOrderMap.get(del.procurementBatchId) ?? 999999) : 999999,
+            subOrder: idx
+          }))
+        ].sort((a, b) => (a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.subOrder - b.subOrder));
 
-              return (
-                <div
-                  key={proc.id}
-                  className="bg-white border border-indigo-100 rounded-xl p-3.5 space-y-2.5 text-xs"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1.5 min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[11px] font-bold text-slate-700">
-                          {proc.code}
-                        </span>
-                        <span className="font-bold text-slate-900">{proc.batchName || proc.code}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px]">
-                          {itemsCount} mặt hàng
-                        </span>
-                        {proc.deliveryDestinationType !== DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
-                            Qua trung chuyển
+        if (unifiedEntries.length === 0) {
+          return (
+            <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
+              Chưa có đơn hàng hoặc đợt giao nhận nào.
+            </div>
+          );
+        }
+
+        return (
+          <div className="space-y-3">
+            {unifiedEntries.map((entry) => {
+              if (entry.kind === 'pending') {
+                const proc = entry.proc;
+                const destLabel = formatDestinationLabel(proc);
+                const procItems = Array.isArray(proc.items) ? proc.items : [];
+                const itemsCount = procItems.length;
+                const isExpanded = expandedPendingIds.has(proc.id);
+                const drivers = getDriversForSupplier(proc.supplierId);
+                const receivers = getReceiversForLocation(proc.destinationLocationNodeId);
+                const draft = pendingDraftContacts[proc.id] || {};
+                const selectedDriverName = draft.senderContactName ?? drivers[0]?.contactName ?? '';
+                const selectedDriverPhone = draft.senderContactPhone ?? drivers[0]?.phone ?? '';
+                const selectedReceiverName = draft.receiverContactName ?? receivers[0]?.contactName ?? '';
+                const selectedReceiverPhone = draft.receiverContactPhone ?? receivers[0]?.phone ?? '';
+                const supplierObj = proc.supplierId ? supplierMap.get(proc.supplierId) : null;
+                const assignableUsers = isLeader
+                  ? activeUsers
+                  : activeUsers.filter((u) => u.id === currentUser?.id);
+                const totalAmount = procItems.reduce((sum, it) => {
+                  const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
+                    ? Number(it.lineTotal)
+                    : (Number(it.qty || 0) * Number(it.unitPrice || 0));
+                  return sum + lineTotal;
+                }, 0);
+
+                return (
+                  <div
+                    key={entry.key}
+                    className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[11px] font-bold text-slate-700">
+                            {proc.code}
                           </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                        {destLabel && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
-                            <span>Địa điểm NCC bàn giao (B1): <strong>{destLabel}</strong></span>
+                          <span className="text-sm font-bold text-slate-900">{proc.batchName || proc.code}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px]">
+                            {itemsCount} mặt hàng
                           </span>
-                        )}
-                        {supplierObj && (
-                          <span>
-                            NCC: <strong>{supplierObj.name}</strong>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <span className="font-semibold text-slate-700">Phụ trách:</span>
-                      <select
-                        aria-label={`Phụ trách giao nhận ${proc.code}`}
-                        value=""
-                        onChange={(e) => handleQuickAssignPendingProc(proc, e.target.value)}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 font-medium min-w-[170px]"
-                      >
-                        <option value="">-- Chọn nhân sự nhận việc --</option>
-                        {assignableUsers.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.fullName}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Outer 3-contact bar: Người giao (NCC) + Người nhận tại điểm lắp đặt */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px]">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <strong className="text-slate-700">Người giao (NCC):</strong>
-                      {drivers.length > 0 ? (
-                        <select
-                          aria-label={`Chọn người giao hàng ${proc.code}`}
-                          value={formatContactOptionValue({ contactName: selectedDriverName, phone: selectedDriverPhone })}
-                          onChange={(e) => {
-                            const parsed = parseContactOptionValue(e.target.value);
-                            setPendingDraftContacts((prev) => ({
-                              ...prev,
-                              [proc.id]: {
-                                ...(prev[proc.id] || {}),
-                                senderContactName: parsed.contactName,
-                                senderContactPhone: parsed.phone
-                              }
-                            }));
-                          }}
-                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
-                        >
-                          {drivers.map((drv, idx) => (
-                            <option key={`${drv.contactName}-${idx}`} value={formatContactOptionValue(drv)}>
-                              {drv.contactName || 'Lái xe'}{drv.phone ? ` (${drv.phone})` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-slate-500">Chưa cấu hình người vận chuyển ở NCC</span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <strong className="text-slate-700">Người nhận tại điểm LĐ:</strong>
-                      {receivers.length > 0 ? (
-                        <select
-                          aria-label={`Chọn người nhận tại điểm lắp đặt ${proc.code}`}
-                          value={formatContactOptionValue({ contactName: selectedReceiverName, phone: selectedReceiverPhone })}
-                          onChange={(e) => {
-                            const parsed = parseContactOptionValue(e.target.value);
-                            setPendingDraftContacts((prev) => ({
-                              ...prev,
-                              [proc.id]: {
-                                ...(prev[proc.id] || {}),
-                                receiverContactName: parsed.contactName,
-                                receiverContactPhone: parsed.phone
-                              }
-                            }));
-                          }}
-                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
-                        >
-                          {receivers.map((rec, idx) => (
-                            <option key={`${rec.contactName}-${idx}`} value={formatContactOptionValue(rec)}>
-                              {rec.contactName || 'Người nhận'}{rec.phone ? ` (${rec.phone})` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-slate-500">Chưa cấu hình ở Cây địa điểm</span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Collapsible Product Details Dropdown (matching Step 1) */}
-                  {procItems.length > 0 && (
-                    <div className="border border-slate-200 rounded-lg overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => togglePendingExpand(proc.id)}
-                        className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-700 cursor-pointer"
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                          Chi tiết mặt hàng trong đơn ({procItems.length} mặt hàng)
-                        </span>
-                        <span className="tabular-nums text-blue-700 font-bold">
-                          {formatVnd(totalAmount)}
-                        </span>
-                      </button>
-
-                      {isExpanded && (
-                        <div className="overflow-x-auto bg-white">
-                          <table className="w-full text-[11px]">
-                            <thead className="bg-slate-50 text-slate-500 border-t border-b border-slate-200">
-                              <tr>
-                                <th className="px-2.5 py-1.5 text-left">Mã SP</th>
-                                <th className="px-2.5 py-1.5 text-left">Tên sản phẩm</th>
-                                <th className="px-2.5 py-1.5 text-left">ĐVT</th>
-                                <th className="px-2.5 py-1.5 text-right">SL</th>
-                                <th className="px-2.5 py-1.5 text-right">Đơn giá</th>
-                                <th className="px-2.5 py-1.5 text-right">Thành tiền</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {procItems.map((it, idx) => {
-                                const prod = it.productId ? productMap.get(it.productId) : null;
-                                const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
-                                  ? Number(it.lineTotal)
-                                  : (Number(it.qty || 0) * Number(it.unitPrice || 0));
-                                return (
-                                  <tr key={`${it.productId || idx}-${idx}`}>
-                                    <td className="px-2.5 py-1.5 font-mono text-slate-500">{it.productCode || prod?.code || '—'}</td>
-                                    <td className="px-2.5 py-1.5 font-medium text-slate-800">{it.productName || prod?.name || 'Sản phẩm'}</td>
-                                    <td className="px-2.5 py-1.5 text-slate-600">{it.unit || prod?.unit || '—'}</td>
-                                    <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums">{it.qty || 0}</td>
-                                    <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">{formatVnd(it.unitPrice || 0)}</td>
-                                    <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-blue-700">{formatVnd(lineTotal)}</td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
+                          {proc.deliveryDestinationType !== DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                              Qua trung chuyển
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                          {destLabel && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
+                              <span>Địa điểm NCC bàn giao (B1): <strong>{destLabel}</strong></span>
+                            </span>
+                          )}
+                          {supplierObj && (
+                            <span>
+                              NCC: <strong>{supplierObj.name}</strong>
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-      {deliveries.length === 0 ? (
-        <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
-          Chưa có đợt giao nhận nào.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {deliveries.map((del) => {
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span className="font-semibold text-slate-700">Phụ trách:</span>
+                        <select
+                          aria-label={`Phụ trách giao nhận ${proc.code}`}
+                          value=""
+                          onChange={(e) => handleQuickAssignPendingProc(proc, e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 font-medium min-w-[170px]"
+                        >
+                          <option value="">-- Chọn nhân sự nhận việc --</option>
+                          {assignableUsers.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.fullName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Outer 3-contact bar: Người giao (NCC) + Người nhận tại điểm lắp đặt */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <strong className="text-slate-700">Người giao (NCC):</strong>
+                        {drivers.length > 0 ? (
+                          <select
+                            aria-label={`Chọn người giao hàng ${proc.code}`}
+                            value={formatContactOptionValue({ contactName: selectedDriverName, phone: selectedDriverPhone })}
+                            onChange={(e) => {
+                              const parsed = parseContactOptionValue(e.target.value);
+                              setPendingDraftContacts((prev) => ({
+                                ...prev,
+                                [proc.id]: {
+                                  ...(prev[proc.id] || {}),
+                                  senderContactName: parsed.contactName,
+                                  senderContactPhone: parsed.phone
+                                }
+                              }));
+                            }}
+                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
+                          >
+                            {drivers.map((drv, idx) => (
+                              <option key={`${drv.contactName}-${idx}`} value={formatContactOptionValue(drv)}>
+                                {drv.contactName || 'Lái xe'}{drv.phone ? ` (${drv.phone})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-slate-500">Chưa cấu hình người vận chuyển ở NCC</span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <strong className="text-slate-700">Người nhận tại điểm LĐ:</strong>
+                        {receivers.length > 0 ? (
+                          <select
+                            aria-label={`Chọn người nhận tại điểm lắp đặt ${proc.code}`}
+                            value={formatContactOptionValue({ contactName: selectedReceiverName, phone: selectedReceiverPhone })}
+                            onChange={(e) => {
+                              const parsed = parseContactOptionValue(e.target.value);
+                              setPendingDraftContacts((prev) => ({
+                                ...prev,
+                                [proc.id]: {
+                                  ...(prev[proc.id] || {}),
+                                  receiverContactName: parsed.contactName,
+                                  receiverContactPhone: parsed.phone
+                                }
+                              }));
+                            }}
+                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
+                          >
+                            {receivers.map((rec, idx) => (
+                              <option key={`${rec.contactName}-${idx}`} value={formatContactOptionValue(rec)}>
+                                {rec.contactName || 'Người nhận'}{rec.phone ? ` (${rec.phone})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-slate-500">Chưa cấu hình ở Cây địa điểm</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Collapsible Product Details Dropdown (matching Step 1) */}
+                    {procItems.length > 0 && (
+                      <div className="border border-slate-200 rounded-lg overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => togglePendingExpand(proc.id)}
+                          className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-700 cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                            Chi tiết mặt hàng trong đơn ({procItems.length} mặt hàng)
+                          </span>
+                          <span className="tabular-nums text-blue-700 font-bold">
+                            {formatVnd(totalAmount)}
+                          </span>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="overflow-x-auto bg-white">
+                            <table className="w-full text-[11px]">
+                              <thead className="bg-slate-50 text-slate-500 border-t border-b border-slate-200">
+                                <tr>
+                                  <th className="px-2.5 py-1.5 text-left">Mã SP</th>
+                                  <th className="px-2.5 py-1.5 text-left">Tên sản phẩm</th>
+                                  <th className="px-2.5 py-1.5 text-left">ĐVT</th>
+                                  <th className="px-2.5 py-1.5 text-right">SL</th>
+                                  <th className="px-2.5 py-1.5 text-right">Đơn giá</th>
+                                  <th className="px-2.5 py-1.5 text-right">Thành tiền</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {procItems.map((it, idx) => {
+                                  const prod = it.productId ? productMap.get(it.productId) : null;
+                                  const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
+                                    ? Number(it.lineTotal)
+                                    : (Number(it.qty || 0) * Number(it.unitPrice || 0));
+                                  return (
+                                    <tr key={`${it.productId || idx}-${idx}`}>
+                                      <td className="px-2.5 py-1.5 font-mono text-slate-500">{it.productCode || prod?.code || '—'}</td>
+                                      <td className="px-2.5 py-1.5 font-medium text-slate-800">{it.productName || prod?.name || 'Sản phẩm'}</td>
+                                      <td className="px-2.5 py-1.5 text-slate-600">{it.unit || prod?.unit || '—'}</td>
+                                      <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums">{it.qty || 0}</td>
+                                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">{formatVnd(it.unitPrice || 0)}</td>
+                                      <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-blue-700">{formatVnd(lineTotal)}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const del = entry.del;
             const loc = locMap.get(del.locationNodeId);
             const assignee = userMap.get(del.assigneeId);
             const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) : null;
@@ -1573,10 +1589,11 @@ export default function Step2DeliveryPanel({
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {distributeBatch && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">

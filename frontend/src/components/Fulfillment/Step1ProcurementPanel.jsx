@@ -366,9 +366,6 @@ export default function Step1ProcurementPanel({
           <h3 className="text-sm font-bold text-slate-900">
             Bước 1: Đơn nhập mua (Chọn từ Danh mục SP, Đơn giá · Thành tiền &amp; 3 TH Bàn giao)
           </h3>
-          <p className="text-xs text-slate-500">
-            Mỗi <strong>Đơn nhập mua</strong> gán cho 1 người phụ trách &amp; 1 NCC, chọn trực tiếp mặt hàng từ kho Danh mục SP ({products.length} SP) hoặc Import Excel. Theo dõi rõ giá trị tiền, ngày NCC bàn giao và 3 trường hợp địa điểm nhận hàng.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -390,26 +387,6 @@ export default function Step1ProcurementPanel({
             <Plus className="w-3.5 h-3.5" />
             Tạo đơn nhập mua
           </button>
-        </div>
-      </div>
-
-      {/* Step 1 Summary Strip (Visible to both Leader & Staff) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-        <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="text-[11px] font-semibold uppercase text-slate-500">Tổng giá trị đặt mua (B1)</div>
-          <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalProjectOrderAmount)}</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="text-[11px] font-semibold uppercase text-slate-500">Tổng số hàng đã nhập mua</div>
-          <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-            {procurements.reduce((sum, p) => sum + (Array.isArray(p?.items) ? p.items.reduce((s, it) => s + Math.max(0, Number(it?.qty || 0)), 0) : 0), 0).toLocaleString('vi-VN')} SP · {procurements.length} đơn
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="text-[11px] font-semibold uppercase text-slate-500">Mặt hàng đã đặt mua</div>
-          <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-            {productSummary.filter((r) => r.orderedQty > 0).length} mặt hàng
-          </div>
         </div>
       </div>
 
