@@ -309,20 +309,6 @@ export default function Step1ProcurementPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {onImportBom && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuotaError('');
-                setQuotaPreview(null);
-                setShowQuotaModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold cursor-pointer"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              Định mức HĐ ({allocations.length})
-            </button>
-          )}
           {onBulkImportProcurements && (
             <button
               type="button"
@@ -345,7 +331,7 @@ export default function Step1ProcurementPanel({
       </div>
 
       {/* Step 1 Summary Strip (Visible to both Leader & Staff) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-[11px] font-semibold uppercase text-slate-500">Tổng giá trị đặt mua (B1)</div>
           <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalProjectOrderAmount)}</div>
@@ -360,18 +346,6 @@ export default function Step1ProcurementPanel({
           <div className="text-[11px] font-semibold uppercase text-slate-500">Mặt hàng đã đặt mua</div>
           <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
             {productSummary.filter((r) => r.orderedQty > 0).length} mặt hàng
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="text-[11px] font-semibold uppercase text-slate-500">Đối chiếu Định mức HĐ</div>
-          <div className="text-base font-bold mt-0.5 tabular-nums">
-            {quotaRowsWithTarget.length > 0 ? (
-              <span className={quotaMetCount === quotaRowsWithTarget.length ? 'text-emerald-700' : 'text-amber-700'}>
-                {quotaMetCount}/{quotaRowsWithTarget.length} mã đủ SL
-              </span>
-            ) : (
-              <span className="text-slate-400 text-xs font-medium">Chưa nạp (tùy chọn)</span>
-            )}
           </div>
         </div>
       </div>
