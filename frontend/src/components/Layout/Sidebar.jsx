@@ -273,6 +273,11 @@ export default function Sidebar({
         projects={pickerProjects}
         activeProjectId={activeEntity?.key || activeProjectId}
         onSelectProject={handlePickerSelect}
+        onCreateNew={() => {
+          setPickerOpen(false);
+          onOpenNewProject?.();
+          onCloseMobile?.();
+        }}
         onClose={() => setPickerOpen(false)}
       />
     </>

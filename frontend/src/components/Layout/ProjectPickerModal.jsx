@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   FolderKanban,
+  Plus,
   Search,
   Star,
   X
@@ -43,6 +44,7 @@ export default function ProjectPickerModal({
   projects = [],
   activeProjectId = '',
   onSelectProject,
+  onCreateNew,
   onClose
 }) {
   const [search, setSearch] = useState('');
@@ -153,14 +155,26 @@ export default function ProjectPickerModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng bảng chọn dự án"
-            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onCreateNew && (
+              <button
+                type="button"
+                onClick={onCreateNew}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tạo mới dự án
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng bảng chọn dự án"
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Search & Filter Tabs */}
