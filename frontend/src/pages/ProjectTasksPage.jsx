@@ -207,8 +207,8 @@ export default function ProjectTasksPage({
     let completed = 0;
     let mine = 0;
     for (const t of scopedTasks) {
-      if (!t.assigneeId) open += 1;
-      if (t.assigneeId && currentUser && t.assigneeId === currentUser.id) mine += 1;
+      if (!t.assigneeId && !t.secondaryAssigneeId) open += 1;
+      if (currentUser && (t.assigneeId === currentUser.id || t.secondaryAssigneeId === currentUser.id)) mine += 1;
       if (t.status === PROJECT_TASK_STATUSES.COMPLETED) completed += 1;
       else if (t.status === PROJECT_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
     }
@@ -219,8 +219,8 @@ export default function ProjectTasksPage({
     const q = searchQuery.trim().toLowerCase();
     return scopedTasks.filter((t) => {
       if (!t) return false;
-      if (scopeFilter === 'open' && t.assigneeId) return false;
-      if (scopeFilter === 'mine' && (!currentUser || t.assigneeId !== currentUser.id)) return false;
+      if (scopeFilter === 'open' && (t.assigneeId || t.secondaryAssigneeId)) return false;
+      if (scopeFilter === 'mine' && (!currentUser || (t.assigneeId !== currentUser.id && t.secondaryAssigneeId !== currentUser.id))) return false;
       const taskPhase = t.phase || (isBiddingStepCode(t.stepCode) ? PROJECT_TASK_PHASES.PRE_PROJECT : PROJECT_TASK_PHASES.EXECUTION);
       if (phaseFilter !== 'ALL' && taskPhase !== phaseFilter) return false;
       if (stepFilter !== 'ALL' && t.stepCode !== stepFilter) return false;
@@ -831,9 +831,18 @@ export default function ProjectTasksPage({
                               </select>
                             ) : assignee ? (
                               <span className="text-[11px] text-slate-700 font-medium px-2 py-0.5 rounded bg-slate-100">
-                                {renderUserLabel(assignee)}
+                                Chính: {renderUserLabel(assignee)}
                               </span>
                             ) : null}
+                            {task.secondaryAssigneeId && (() => {
+                              const secUser = userMap.get(task.secondaryAssigneeId);
+                              const secLabel = secUser ? renderUserLabel(secUser) : (task.secondaryAssigneeName || task.secondaryAssigneeId);
+                              return (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-semibold">
+                                  Phụ: {secLabel}
+                                </span>
+                              );
+                            })()}
 
                             {isUnifiedWorkspace && task.bidPackageId && !task.projectId && onOpenBidPackage && (
                               <button

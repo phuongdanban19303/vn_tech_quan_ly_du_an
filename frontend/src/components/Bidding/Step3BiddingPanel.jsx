@@ -12,6 +12,7 @@ import { nowDatetimeLocalVn } from '../../utils/dateTimeDefaults.js';
 import Step3DocumentChecklist from './Step3DocumentChecklist.jsx';
 import Step3TimeSummary from './Step3TimeSummary.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import TaskAssigneeTabs from '../Common/TaskAssigneeTabs.jsx';
 
 export default function Step3BiddingPanel({
   pkg,
@@ -35,6 +36,7 @@ export default function Step3BiddingPanel({
   const defaultUser = users.find((u) => u.active !== false);
   const [configForm, setConfigForm] = useState({
     assigneeId: step3.assigneeId || defaultUser?.id || '',
+    secondaryAssigneeId: step3.secondaryAssigneeId || '',
     biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt) || nowDatetimeLocalVn(),
     submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline) || nowDatetimeLocalVn(),
     resultNote: step3.resultNote || ''
@@ -43,11 +45,12 @@ export default function Step3BiddingPanel({
   useEffect(() => {
     setConfigForm({
       assigneeId: step3.assigneeId || defaultUser?.id || '',
+      secondaryAssigneeId: step3.secondaryAssigneeId || '',
       biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt) || nowDatetimeLocalVn(),
       submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline) || nowDatetimeLocalVn(),
       resultNote: step3.resultNote || ''
     });
-  }, [pkg.id, step3.assigneeId, step3.biddingStartAt, step3.submissionDeadline, step3.resultNote, users.length]);
+  }, [pkg.id, step3.assigneeId, step3.secondaryAssigneeId, step3.biddingStartAt, step3.submissionDeadline, step3.resultNote, users.length]);
 
   const evaluation = useMemo(() => evaluateStep3Bidding(step3, nowIso), [step3, nowIso]);
   const slaMeta = SLA_RATING_LABELS[evaluation.slaRating] || SLA_RATING_LABELS.CHUA_HOAN_THANH;
@@ -57,6 +60,7 @@ export default function Step3BiddingPanel({
     e.preventDefault();
     const payload = {
       assigneeId: configForm.assigneeId,
+      secondaryAssigneeId: configForm.secondaryAssigneeId || null,
       biddingStartAt: fromDatetimeLocalVn(configForm.biddingStartAtLocal),
       submissionDeadline: fromDatetimeLocalVn(configForm.submissionDeadlineLocal)
     };
@@ -154,40 +158,38 @@ export default function Step3BiddingPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div className="space-y-3 text-xs">
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Người đấu thầu <span className="text-rose-500">*</span></label>
-            <select
-              value={configForm.assigneeId}
-              onChange={(e) => setConfigForm({ ...configForm, assigneeId: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
-            >
-              {users.filter((u) => u.active !== false).map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.fullName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu dự thầu <span className="text-rose-500">*</span></label>
-            <input
-              type="datetime-local"
-              required
-              value={configForm.biddingStartAtLocal}
-              onChange={(e) => setConfigForm({ ...configForm, biddingStartAtLocal: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+            <label className="block font-medium text-slate-700 mb-1">Người đấu thầu (Chính / Phụ) <span className="text-rose-500">*</span></label>
+            <TaskAssigneeTabs
+              users={users.filter((u) => u.active !== false)}
+              primaryId={configForm.assigneeId}
+              secondaryId={configForm.secondaryAssigneeId}
+              onChangePrimary={(val) => setConfigForm((prev) => ({ ...prev, assigneeId: val }))}
+              onChangeSecondary={(val) => setConfigForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
             />
           </div>
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ kết thúc dự thầu <span className="text-rose-500">*</span></label>
-            <input
-              type="datetime-local"
-              required
-              value={configForm.submissionDeadlineLocal}
-              onChange={(e) => setConfigForm({ ...configForm, submissionDeadlineLocal: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
-            />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu dự thầu <span className="text-rose-500">*</span></label>
+              <input
+                type="datetime-local"
+                required
+                value={configForm.biddingStartAtLocal}
+                onChange={(e) => setConfigForm({ ...configForm, biddingStartAtLocal: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ kết thúc dự thầu <span className="text-rose-500">*</span></label>
+              <input
+                type="datetime-local"
+                required
+                value={configForm.submissionDeadlineLocal}
+                onChange={(e) => setConfigForm({ ...configForm, submissionDeadlineLocal: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+              />
+            </div>
           </div>
         </div>
 

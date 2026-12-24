@@ -5,6 +5,7 @@ import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
+import TaskAssigneeTabs from '../Common/TaskAssigneeTabs.jsx';
 
 export default function Step2EstimationPanel({
   pkg,
@@ -16,6 +17,7 @@ export default function Step2EstimationPanel({
   const step2 = pkg.step2;
   const [form, setForm] = useState({
     assigneeId: step2.assigneeId || users.find((u) => u.active !== false)?.id || '',
+    secondaryAssigneeId: step2.secondaryAssigneeId || '',
     startDate: step2.startDate || '',
     dueDate: step2.dueDate || '',
     estimatedAmount: step2.estimatedAmount || 0,
@@ -25,17 +27,19 @@ export default function Step2EstimationPanel({
   useEffect(() => {
     setForm({
       assigneeId: step2.assigneeId || users.find((u) => u.active !== false)?.id || '',
+      secondaryAssigneeId: step2.secondaryAssigneeId || '',
       startDate: step2.startDate || '',
       dueDate: step2.dueDate || '',
       estimatedAmount: step2.estimatedAmount || 0,
       note: step2.note || ''
     });
-  }, [pkg.id, step2.assigneeId, step2.startDate, step2.dueDate, step2.estimatedAmount, step2.note, users.length]);
+  }, [pkg.id, step2.assigneeId, step2.secondaryAssigneeId, step2.startDate, step2.dueDate, step2.estimatedAmount, step2.note, users.length]);
 
   const handleSave = (e) => {
     e.preventDefault();
     onUpdateStep2({
       assigneeId: form.assigneeId,
+      secondaryAssigneeId: form.secondaryAssigneeId || null,
       startDate: form.startDate || null,
       dueDate: form.dueDate || null,
       estimatedAmount: Number(form.estimatedAmount || 0),
@@ -47,6 +51,7 @@ export default function Step2EstimationPanel({
   const handleComplete = () => {
     onUpdateStep2({
       assigneeId: form.assigneeId,
+      secondaryAssigneeId: form.secondaryAssigneeId || null,
       startDate: form.startDate || null,
       dueDate: form.dueDate || null,
       estimatedAmount: Number(form.estimatedAmount || 0),
@@ -78,20 +83,16 @@ export default function Step2EstimationPanel({
         </span>
       </div>
 
-      <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
-        <div>
-          <label className="block font-medium text-slate-700 mb-1">Người lập dự toán <span className="text-rose-500">*</span></label>
-          <select
-            value={form.assigneeId}
-            onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 bg-white"
-          >
-            {users.filter((u) => u.active !== false).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.fullName}
-              </option>
-            ))}
-          </select>
+      <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div className="md:col-span-3">
+          <label className="block font-medium text-slate-700 mb-1">Người lập dự toán (Chính / Phụ) <span className="text-rose-500">*</span></label>
+          <TaskAssigneeTabs
+            users={users.filter((u) => u.active !== false)}
+            primaryId={form.assigneeId}
+            secondaryId={form.secondaryAssigneeId}
+            onChangePrimary={(val) => setForm((prev) => ({ ...prev, assigneeId: val }))}
+            onChangeSecondary={(val) => setForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+          />
         </div>
         <div>
           <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu</label>

@@ -69,7 +69,7 @@ export default function MyDailyTasksPage({
 
   const myTasks = useMemo(() => {
     if (!currentUser) return [];
-    return tasks.filter((t) => t && t.assigneeId === currentUser.id);
+    return tasks.filter((t) => t && (t.assigneeId === currentUser.id || t.secondaryAssigneeId === currentUser.id));
   }, [tasks, currentUser]);
 
   const userMap = useMemo(() => {

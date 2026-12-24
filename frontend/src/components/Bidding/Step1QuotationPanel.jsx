@@ -5,6 +5,7 @@ import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
+import TaskAssigneeTabs from '../Common/TaskAssigneeTabs.jsx';
 
 export default function Step1QuotationPanel({
   pkg,
@@ -16,6 +17,7 @@ export default function Step1QuotationPanel({
   const step1 = pkg.step1;
   const [form, setForm] = useState({
     assigneeId: step1.assigneeId || users.find((u) => u.active !== false)?.id || '',
+    secondaryAssigneeId: step1.secondaryAssigneeId || '',
     startDate: step1.startDate || '',
     dueDate: step1.dueDate || '',
     resultNote: step1.resultNote || ''
@@ -24,16 +26,18 @@ export default function Step1QuotationPanel({
   useEffect(() => {
     setForm({
       assigneeId: step1.assigneeId || users.find((u) => u.active !== false)?.id || '',
+      secondaryAssigneeId: step1.secondaryAssigneeId || '',
       startDate: step1.startDate || '',
       dueDate: step1.dueDate || '',
       resultNote: step1.resultNote || ''
     });
-  }, [pkg.id, step1.assigneeId, step1.startDate, step1.dueDate, step1.resultNote, users.length]);
+  }, [pkg.id, step1.assigneeId, step1.secondaryAssigneeId, step1.startDate, step1.dueDate, step1.resultNote, users.length]);
 
   const handleSaveInfo = (e) => {
     e.preventDefault();
     onUpdateStep1({
       assigneeId: form.assigneeId,
+      secondaryAssigneeId: form.secondaryAssigneeId || null,
       startDate: form.startDate || null,
       dueDate: form.dueDate || null,
       resultNote: form.resultNote
@@ -69,19 +73,15 @@ export default function Step1QuotationPanel({
       </div>
 
       <form onSubmit={handleSaveInfo} className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-        <div>
-          <label className="block font-medium text-slate-700 mb-1">Người báo giá</label>
-          <select
-            value={form.assigneeId}
-            onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 bg-white"
-          >
-            {users.filter((u) => u.active !== false).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.fullName}
-              </option>
-            ))}
-          </select>
+        <div className="md:col-span-3">
+          <label className="block font-medium text-slate-700 mb-1">Người báo giá (Chính / Phụ)</label>
+          <TaskAssigneeTabs
+            users={users.filter((u) => u.active !== false)}
+            primaryId={form.assigneeId}
+            secondaryId={form.secondaryAssigneeId}
+            onChangePrimary={(val) => setForm((prev) => ({ ...prev, assigneeId: val }))}
+            onChangeSecondary={(val) => setForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+          />
         </div>
         <div>
           <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu</label>
