@@ -1509,15 +1509,30 @@ export default function Step2DeliveryPanel({
                       </span>
                     ))}
                     {Array.isArray(del.handoverReceiptFiles) && del.handoverReceiptFiles.length > 0 ? (
-                      del.handoverReceiptFiles.map((receiptFile, rIdx) => (
-                        <AttachmentChip
-                          key={receiptFile.id || receiptFile.fileId || rIdx}
-                          file={receiptFile}
-                          scope="delivery"
-                          entityId={del.id}
-                          ownerAssigneeId={del.assigneeId}
-                        />
-                      ))
+                      del.handoverReceiptFiles.map((receiptFile, rIdx) => {
+                        const isReceived = receiptFile?.fileType === 'HARD_COPY' || receiptFile?.storageRef === 'hardcopy://physical';
+                        if (isReceived) {
+                          return (
+                            <span
+                              key={receiptFile.id || receiptFile.fileId || rIdx}
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
+                            >
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              Đã nhận
+                            </span>
+                          );
+                        }
+                        return (
+                          <AttachmentChip
+                            key={receiptFile.id || receiptFile.fileId || rIdx}
+                            file={receiptFile}
+                            scope="delivery"
+                            entityId={del.id}
+                            ownerAssigneeId={del.assigneeId}
+                            hideApproval
+                          />
+                        );
+                      })
                     ) : (
                       <span className="text-xs text-amber-700 font-medium">Chưa có Biên bản bàn giao</span>
                     )}
@@ -1525,6 +1540,12 @@ export default function Step2DeliveryPanel({
                       <SmartFileUploader
                         buttonLabel="Tải Biên bản bàn giao"
                         folderButtonLabel="Thư mục"
+                        allowHardCopy={!(del.handoverReceiptFiles || []).some(
+                          (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
+                        )}
+                        hardCopyButtonLabel="Đã nhận"
+                        hardCopyLabel="Đã nhận"
+                        hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
                         hint=""
                         existingFiles={del.handoverReceiptFiles || []}
                         onUploadFile={(file, meta) => handleUploadReceiptFile(del.id, file, meta)}
@@ -1718,6 +1739,9 @@ export default function Step2DeliveryPanel({
               <div className="font-semibold text-slate-700">Biên bản bàn giao đính kèm ({distReceipts.length} file)</div>
               <SmartFileUploader
                 buttonLabel="Tải Biên bản bàn giao"
+                hardCopyButtonLabel="Đã nhận"
+                hardCopyLabel="Đã nhận"
+                hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
                 existingFiles={distReceipts}
                 onUploadFile={(file, meta) => handleModalReceiptFile(file, meta, setDistReceipts)}
               />
@@ -2155,6 +2179,9 @@ export default function Step2DeliveryPanel({
                 <SmartFileUploader
                   buttonLabel="Tải Biên bản bàn giao"
                   fileInputAriaLabel="Tải Biên bản bàn giao khi tạo"
+                  hardCopyButtonLabel="Đã nhận"
+                  hardCopyLabel="Đã nhận"
+                  hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
                   existingFiles={createReceipts}
                   onUploadFile={(file, meta) => handleModalReceiptFile(file, meta, setCreateReceipts)}
                 />
