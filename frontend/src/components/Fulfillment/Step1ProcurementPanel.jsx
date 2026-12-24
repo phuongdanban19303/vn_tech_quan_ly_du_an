@@ -15,6 +15,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
   Truck,
   Upload,
   Users,
@@ -41,6 +42,7 @@ import {
 } from '../../domain/project-bom-import.js';
 import { formatVnd } from '../../utils/formatters.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
 import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
@@ -102,9 +104,11 @@ export default function Step1ProcurementPanel({
   onBulkImportProcurements,
   onUpdateProcurement,
   onAddProcurementFile,
+  onDeleteProcurement,
   onImportBom
 }) {
-  const { isLeader, canEditTask } = useAuth();
+  const { isLeader, canEditTask, currentUser } = useAuth();
+  const confirm = useConfirm();
   const [viewMode, setViewMode] = useState('orders'); // orders | by_product
   const [assigneeFilter, setAssigneeFilter] = useState('all');
   const [productSearch, setProductSearch] = useState('');
@@ -601,6 +605,22 @@ export default function Step1ProcurementPanel({
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
                           >
                             <Pencil className="w-3 h-3" /> Sửa đơn
+                          </button>
+                        )}
+                        {onDeleteProcurement && (isLeader || (batch.createdBy && batch.createdBy === currentUser?.id)) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: 'Xác nhận xóa đơn nhập mua',
+                                message: `Bạn có chắc chắn muốn xóa đơn "${batch.batchName || batch.code}"?`
+                              });
+                              if (ok) await onDeleteProcurement(batch.id);
+                            }}
+                            aria-label={`Xóa đơn ${batch.code}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Xóa
                           </button>
                         )}
                         {editable && batch.status === PROCUREMENT_STATUSES.ORDERED && (

@@ -12,7 +12,8 @@ import {
   Save,
   Layers,
   ClipboardList,
-  NotebookPen
+  NotebookPen,
+  Trash2
 } from 'lucide-react';
 import {
   CONSTRUCTION_STATUSES,
@@ -24,6 +25,7 @@ import { IMPORT_ENTITY_TYPES } from '../../domain/excel-bulk-import.js';
 import { getLeafLocations } from '../../domain/partners-locations.js';
 import { formatVnd } from '../../utils/formatters.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
 import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
@@ -50,9 +52,11 @@ export default function Step4ConstructionPanel({
   onCreateConstruction,
   onBulkImportConstructions,
   onUpdateConstruction,
-  onAddCommitmentFile
+  onAddCommitmentFile,
+  onDeleteConstruction
 }) {
-  const { isLeader, canEditTask } = useAuth();
+  const { isLeader, canEditTask, currentUser } = useAuth();
+  const confirm = useConfirm();
   const projectLocations = useMemo(
     () => locations.filter((l) => l.projectId === project.id && l.active !== false),
     [locations, project.id]
@@ -705,6 +709,25 @@ export default function Step4ConstructionPanel({
                         <span>Tổng CP thi công:</span>
                         <span className="tabular-nums text-blue-700">{formatVnd(task.totalConstructionCost || 0)}</span>
                       </div>
+                      {onDeleteConstruction && (isLeader || (task.createdBy && task.createdBy === currentUser?.id)) && (
+                        <div className="pt-1.5 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: 'Xác nhận xóa phiếu thi công',
+                                message: `Bạn có chắc chắn muốn xóa phiếu thi công "${task.workTitle || task.code}"?`
+                              });
+                              if (ok) await onDeleteConstruction(task.id);
+                            }}
+                            aria-label={`Xóa phiếu thi công ${task.code}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Xóa phiếu
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
 

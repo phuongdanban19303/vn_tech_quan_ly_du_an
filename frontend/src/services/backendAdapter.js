@@ -330,6 +330,11 @@ export const backendAdapter = {
       body: docInput
     });
   },
+  deleteProcurement(projectId, batchId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/procurements/${encodeURIComponent(batchId)}`, {
+      method: 'DELETE'
+    });
+  },
 
   createDelivery(projectId, input) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/deliveries`, { method: 'POST', body: input });
@@ -349,6 +354,11 @@ export const backendAdapter = {
       body: fileInput
     });
   },
+  deleteDelivery(projectId, batchId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/deliveries/${encodeURIComponent(batchId)}`, {
+      method: 'DELETE'
+    });
+  },
 
   createConstruction(projectId, input) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/constructions`, { method: 'POST', body: input });
@@ -366,6 +376,11 @@ export const backendAdapter = {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/constructions/${encodeURIComponent(taskId)}/commitment-files`, {
       method: 'POST',
       body: fileInput
+    });
+  },
+  deleteConstruction(projectId, taskId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/constructions/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE'
     });
   },
 

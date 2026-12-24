@@ -1813,6 +1813,14 @@ export default function App() {
                   { sync: 'upsert:procurements' }
                 )
               }
+              onDeleteProcurement={(batchId) =>
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.deleteProcurement(activeProject.id, batchId)
+                    : store.deleteProcurement(batchId)),
+                  'Đã xóa đơn nhập mua.'
+                )
+              }
               onCreateDelivery={(input) =>
                 runAction(
                   () => (backendMode === 'live'
@@ -1849,6 +1857,14 @@ export default function App() {
                   { sync: 'upsert:deliveries' }
                 )
               }
+              onDeleteDelivery={(batchId) =>
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.deleteDelivery(activeProject.id, batchId)
+                    : store.deleteDelivery(batchId)),
+                  'Đã xóa đợt giao nhận.'
+                )
+              }
               onCreateConstruction={(input) =>
                 runAction(
                   () => (backendMode === 'live'
@@ -1883,6 +1899,14 @@ export default function App() {
                     : store.addConstructionCommitment(taskId, fileInput)),
                   'Đã tải Văn bản cam kết thanh toán NCTM.',
                   { sync: 'upsert:constructions' }
+                )
+              }
+              onDeleteConstruction={(taskId) =>
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.deleteConstruction(activeProject.id, taskId)
+                    : store.deleteConstruction(taskId)),
+                  'Đã xóa phiếu thi công.'
                 )
               }
               onUpdateAcceptanceMeta={(patch) =>

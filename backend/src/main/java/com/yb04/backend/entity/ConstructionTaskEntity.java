@@ -94,6 +94,9 @@ public class ConstructionTaskEntity {
     @Column(columnDefinition = "TEXT")
     private String note = "";
 
+    @Column(name = "created_by", length = 64)
+    private String createdBy;
+
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
     public String getProjectId() { return projectId; }
@@ -138,4 +141,6 @@ public class ConstructionTaskEntity {
     public void setTotalConstructionCost(Double totalConstructionCost) { this.totalConstructionCost = totalConstructionCost; }
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
+    public String getCreatedBy() { return createdBy; }
+    public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
 }

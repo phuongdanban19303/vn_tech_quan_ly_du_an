@@ -17,6 +17,7 @@ import { IMPORT_ENTITY_TYPES } from '../../domain/excel-bulk-import.js';
 import { formatVnd } from '../../utils/formatters.js';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
 import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
@@ -49,10 +50,12 @@ export default function Step2DeliveryPanel({
   onCreateDelivery,
   onBulkImportDeliveries,
   onUpdateDelivery,
-  onAddDeliveryFile
+  onAddDeliveryFile,
+  onDeleteDelivery
 }) {
   const { openFileViewer } = useFileViewer();
   const { currentUser, isLeader, canEditTask } = useAuth();
+  const confirm = useConfirm();
   const projectLocations = locations.filter((l) => l.projectId === project.id && l.active !== false);
   const leafLocations = getLeafLocations(project.id, locations);
   const activeUsers = users.filter((u) => u && u.active !== false);
@@ -1562,6 +1565,23 @@ export default function Step2DeliveryPanel({
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         Sửa
+                      </button>
+                    )}
+                    {onDeleteDelivery && (isLeader || (del.createdBy && del.createdBy === currentUser?.id)) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Xác nhận xóa đợt giao nhận',
+                            message: `Bạn có chắc chắn muốn xóa đợt giao nhận "${del.batchName || del.code}"?`
+                          });
+                          if (ok) await onDeleteDelivery(del.id);
+                        }}
+                        aria-label={`Xóa đợt giao nhận ${del.code}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Xóa
                       </button>
                     )}
                     {editable && del.status !== DELIVERY_STATUSES.DELIVERED && (

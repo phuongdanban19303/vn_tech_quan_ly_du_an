@@ -136,6 +136,9 @@ public class DeliveryBatchEntity {
     @Column(nullable = false, length = 32)
     private String status = "scheduled";
 
+    @Column(name = "created_by", length = 64)
+    private String createdBy;
+
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
     public String getProjectId() { return projectId; }
@@ -208,4 +211,6 @@ public class DeliveryBatchEntity {
     public void setHandoverReceiptFiles(List<Map<String, Object>> handoverReceiptFiles) { this.handoverReceiptFiles = handoverReceiptFiles != null ? handoverReceiptFiles : new ArrayList<>(); }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getCreatedBy() { return createdBy; }
+    public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
 }

@@ -31,14 +31,17 @@ export default function FulfillmentPage({
   onBulkImportProcurements,
   onUpdateProcurement,
   onAddProcurementFile,
+  onDeleteProcurement,
   onCreateDelivery,
   onBulkImportDeliveries,
   onUpdateDelivery,
   onAddDeliveryFile,
+  onDeleteDelivery,
   onCreateConstruction,
   onBulkImportConstructions,
   onUpdateConstruction,
   onAddCommitmentFile,
+  onDeleteConstruction,
   onUpdateAcceptanceMeta,
   onAddAcceptanceDoc,
   onUploadAcceptanceFile,
@@ -273,6 +276,7 @@ export default function FulfillmentPage({
           onBulkImportProcurements={onBulkImportProcurements}
           onUpdateProcurement={onUpdateProcurement}
           onAddProcurementFile={onAddProcurementFile}
+          onDeleteProcurement={onDeleteProcurement}
           onImportBom={onImportBom}
         />
       )}
@@ -291,6 +295,7 @@ export default function FulfillmentPage({
           onBulkImportDeliveries={onBulkImportDeliveries}
           onUpdateDelivery={onUpdateDelivery}
           onAddDeliveryFile={onAddDeliveryFile}
+          onDeleteDelivery={onDeleteDelivery}
         />
       )}
 
@@ -309,6 +314,7 @@ export default function FulfillmentPage({
           onBulkImportConstructions={onBulkImportConstructions}
           onUpdateConstruction={onUpdateConstruction}
           onAddCommitmentFile={onAddCommitmentFile}
+          onDeleteConstruction={onDeleteConstruction}
         />
       )}
 

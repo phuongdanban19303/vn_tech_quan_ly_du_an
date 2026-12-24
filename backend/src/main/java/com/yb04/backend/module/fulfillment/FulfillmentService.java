@@ -40,6 +40,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -354,10 +355,24 @@ public class FulfillmentService {
         entity.setHasWarranty(Boolean.TRUE.equals(body.get("hasWarranty")));
         entity.setStatus(status);
         entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
+        UserEntity actor = authService.getCurrentActor();
+        entity.setCreatedBy(actor != null ? actor.getId() : null);
         ProcurementBatchEntity saved = procurementRepository.save(entity);
         projectsService.ensureProjectMember(projectId, assigneeId);
         projectDocumentsService.syncFromProcurementBatch(saved, assigneeId);
         return saved;
+    }
+
+    @Transactional
+    public Map<String, Object> deleteProcurement(String projectId, String batchId) {
+        projectsService.getOrThrow(projectId);
+        ProcurementBatchEntity batch = procurementRepository.findById(batchId)
+                .filter(b -> b.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt nhập mua \"" + batchId + "\"."));
+        assertAdminOrCreator(batch.getCreatedBy(), "đơn nhập mua");
+        procurementRepository.delete(batch);
+        syncAllocationsForProject(projectId);
+        return Map.of("deleted", true, "id", batchId);
     }
 
     @Transactional
@@ -631,11 +646,25 @@ public class FulfillmentService {
         entity.setTotalDeliveryCost(totalDeliveryCost);
         entity.setHandoverReceiptFiles(receipts);
         entity.setStatus(status);
+        UserEntity actor = authService.getCurrentActor();
+        entity.setCreatedBy(actor != null ? actor.getId() : null);
 
         DeliveryBatchEntity saved = deliveryRepository.save(entity);
         projectsService.ensureProjectMember(projectId, assigneeId);
         syncAllocationsForProject(projectId);
         return saved;
+    }
+
+    @Transactional
+    public Map<String, Object> deleteDelivery(String projectId, String batchId) {
+        projectsService.getOrThrow(projectId);
+        DeliveryBatchEntity batch = deliveryRepository.findById(batchId)
+                .filter(d -> d.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt giao nhận \"" + batchId + "\"."));
+        assertAdminOrCreator(batch.getCreatedBy(), "đợt giao nhận");
+        deliveryRepository.delete(batch);
+        syncAllocationsForProject(projectId);
+        return Map.of("deleted", true, "id", batchId);
     }
 
     @Transactional
@@ -952,11 +981,36 @@ public class FulfillmentService {
         entity.setAllowanceExtraCosts(allowances);
         entity.setTotalConstructionCost(totalConstructionCost);
         entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
+        UserEntity actor = authService.getCurrentActor();
+        entity.setCreatedBy(actor != null ? actor.getId() : null);
 
         ConstructionTaskEntity saved = constructionRepository.save(entity);
         projectsService.ensureProjectMember(projectId, assigneeId);
         syncAllocationsForProject(projectId);
         return saved;
+    }
+
+    @Transactional
+    public Map<String, Object> deleteConstruction(String projectId, String taskId) {
+        projectsService.getOrThrow(projectId);
+        ConstructionTaskEntity task = constructionRepository.findById(taskId)
+                .filter(c -> c.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy phiếu thi công \"" + taskId + "\"."));
+        assertAdminOrCreator(task.getCreatedBy(), "phiếu thi công");
+        constructionRepository.delete(task);
+        syncAllocationsForProject(projectId);
+        return Map.of("deleted", true, "id", taskId);
+    }
+
+    private void assertAdminOrCreator(String createdBy, String label) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        if (authService.isLeader(actor)) return;
+        if (createdBy != null && !createdBy.isBlank() && createdBy.equals(actor.getId())) return;
+        throw new DomainException(
+                ErrorCode.FORBIDDEN,
+                HttpStatus.FORBIDDEN,
+                "Chỉ Admin hoặc người tạo " + label + " mới được phép xóa."
+        );
     }
 
     @Transactional

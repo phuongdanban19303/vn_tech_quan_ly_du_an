@@ -113,6 +113,9 @@ public class SchemaCompatibilityRunner implements ApplicationRunner {
         runStep("drop delivery_batches.location_node_id not null", () -> jdbcTemplate.execute("ALTER TABLE delivery_batches ALTER COLUMN location_node_id DROP NOT NULL"));
         runStep("drop delivery_batches.forward_shipping_cost not null", () -> jdbcTemplate.execute("ALTER TABLE delivery_batches ALTER COLUMN forward_shipping_cost DROP NOT NULL"));
         runStep("drop procurement_batches.destination_location_node_id not null", () -> jdbcTemplate.execute("ALTER TABLE procurement_batches ALTER COLUMN destination_location_node_id DROP NOT NULL"));
+        runStep("add procurement_batches.created_by", () -> jdbcTemplate.execute("ALTER TABLE procurement_batches ADD COLUMN IF NOT EXISTS created_by VARCHAR(64)"));
+        runStep("add delivery_batches.created_by", () -> jdbcTemplate.execute("ALTER TABLE delivery_batches ADD COLUMN IF NOT EXISTS created_by VARCHAR(64)"));
+        runStep("add construction_tasks.created_by", () -> jdbcTemplate.execute("ALTER TABLE construction_tasks ADD COLUMN IF NOT EXISTS created_by VARCHAR(64)"));
     }
 
     private void runStep(String label, Runnable sqlStep) {
