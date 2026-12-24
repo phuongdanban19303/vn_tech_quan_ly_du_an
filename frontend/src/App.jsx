@@ -982,7 +982,7 @@ export default function App() {
       setActiveTab(preferredTab);
       return;
     }
-    setActiveTab(entity.projectId ? 'dashboard' : 'tasks');
+    setActiveTab('tasks');
   };
 
   const exitEntityContext = () => {
