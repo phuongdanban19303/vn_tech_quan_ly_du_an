@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -86,5 +87,14 @@ public class ProjectsController {
                 ? list.stream().map(String::valueOf).toList()
                 : List.of();
         return projectsService.updateMembers(id, memberIds);
+    }
+
+    @DeleteMapping("/{id}")
+    public Map<String, Object> delete(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @PathVariable String id
+    ) {
+        authService.assertLeaderIfPresent(authHeader);
+        return projectsService.delete(id);
     }
 }

@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ProjectsHubPage from './ProjectsHubPage.jsx';
+import { ConfirmProvider } from '../contexts/ConfirmContext.jsx';
 
 describe('SPEC-026 F3: ProjectsHubPage unified list', () => {
   const entities = [
@@ -29,17 +30,26 @@ describe('SPEC-026 F3: ProjectsHubPage unified list', () => {
 
   it('lọc theo giai đoạn và mở đúng ngữ cảnh khi bấm vào dự án', () => {
     const onOpenEntity = vi.fn();
+    const onEditProject = vi.fn();
     render(
-      <ProjectsHubPage
-        entities={entities}
-        isLeader={true}
-        onOpenEntity={onOpenEntity}
-        onCreateNew={vi.fn()}
-      />
+      <ConfirmProvider>
+        <ProjectsHubPage
+          entities={entities}
+          isLeader={true}
+          onOpenEntity={onOpenEntity}
+          onCreateNew={vi.fn()}
+          onEditProject={onEditProject}
+          onDeleteProject={vi.fn()}
+        />
+      </ConfirmProvider>
     );
 
     expect(screen.getByText('Gói thầu Ba Vì')).toBeInTheDocument();
     expect(screen.getByText('Dự án Sơn Tây')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Chỉnh sửa dự án Dự án Sơn Tây/i }));
+    expect(onEditProject).toHaveBeenCalledTimes(1);
+    expect(onOpenEntity).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /^Đang đấu thầu$/i }));
     expect(screen.getByText('Gói thầu Ba Vì')).toBeInTheDocument();

@@ -61,8 +61,8 @@ export default function DashboardPage({
           {project.description && <p className="text-xs text-slate-600">{project.description}</p>}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isLeader && (
+        {isLeader && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onNavigateTab('portfolio')}
@@ -71,16 +71,8 @@ export default function DashboardPage({
               <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
               Báo cáo tổng Các dự án
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('fulfillment')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            Mở Quy trình 5 Bước
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* 4 Executive KPI Cards */}

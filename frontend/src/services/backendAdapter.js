@@ -119,6 +119,9 @@ export const backendAdapter = {
   updateProject(id, patch) {
     return apiRequest(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
   },
+  deleteProject(id) {
+    return apiRequest(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
   updateProjectMembers(projectId, memberIds) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/members`, {
       method: 'PATCH',
