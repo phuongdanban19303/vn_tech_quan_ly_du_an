@@ -550,8 +550,8 @@ export default function DailyTasksPage({
                       Chính: <strong className="text-slate-700">{assignee ? assignee.fullName : 'Chờ nhận việc'}</strong>
                     </span>
                     {task.secondaryAssigneeId && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-semibold">
-                        Phụ: {userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || task.secondaryAssigneeId}
+                      <span>
+                        Phụ: <strong className="text-slate-700">{userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || task.secondaryAssigneeId}</strong>
                       </span>
                     )}
                   </div>

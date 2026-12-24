@@ -838,8 +838,8 @@ export default function ProjectTasksPage({
                               const secUser = userMap.get(task.secondaryAssigneeId);
                               const secLabel = secUser ? renderUserLabel(secUser) : (task.secondaryAssigneeName || task.secondaryAssigneeId);
                               return (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-semibold">
-                                  Phụ: {secLabel}
+                                <span className="text-[11px] text-slate-600">
+                                  Phụ: <strong className="font-medium text-slate-700">{secLabel}</strong>
                                 </span>
                               );
                             })()}
