@@ -748,7 +748,7 @@ export default function Step2DeliveryPanel({
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Người phụ trách giao nhận *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Người phụ trách giao nhận <span className="text-rose-500">*</span></label>
                 <select
                   required
                   value={distAssigneeId}
@@ -802,7 +802,7 @@ export default function Step2DeliveryPanel({
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Điểm nhỏ nhận hàng *</label>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Điểm nhỏ nhận hàng <span className="text-rose-500">*</span></label>
                       <LocationTreeSelect
                         locations={projectLocations}
                         value={row.locationNodeId}
@@ -867,7 +867,7 @@ export default function Step2DeliveryPanel({
                           )}
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-semibold text-amber-900 mb-1">Gửi nhờ tại đâu / Ghi chú xử lý *</label>
+                          <label className="block text-[11px] font-semibold text-amber-900 mb-1">Gửi nhờ tại đâu / Ghi chú xử lý <span className="text-rose-500">*</span></label>
                           <input
                             type="text"
                             required
@@ -915,7 +915,7 @@ export default function Step2DeliveryPanel({
             <h3 className="text-base font-bold text-slate-900">Tạo đợt Giao nhận mới (Bước 2)</h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã đợt giao nhận *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã đợt giao nhận <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
@@ -925,7 +925,7 @@ export default function Step2DeliveryPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Người phụ trách (1 người) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Người phụ trách (1 người) <span className="text-rose-500">*</span></label>
                 <select
                   required
                   value={form.assigneeId}
@@ -955,7 +955,7 @@ export default function Step2DeliveryPanel({
 
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đơn hàng giao nhận *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đơn hàng giao nhận <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
@@ -979,7 +979,7 @@ export default function Step2DeliveryPanel({
             </div>
 
             <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50/40 p-3">
-              <label className="block text-xs font-bold text-slate-900">Địa điểm Nhà cung cấp bàn giao hàng (3 trường hợp) *</label>
+              <label className="block text-xs font-bold text-slate-900">Địa điểm Nhà cung cấp bàn giao hàng (3 trường hợp) <span className="text-rose-500">*</span></label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
                   { type: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE, label: 'TH1: Điểm lắp đặt', icon: MapPin },
@@ -1015,7 +1015,7 @@ export default function Step2DeliveryPanel({
 
               {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm lắp đặt (Cây địa điểm) *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm lắp đặt (Cây địa điểm) <span className="text-rose-500">*</span></label>
                   <LocationTreeSelect
                     locations={projectLocations}
                     value={form.locationNodeId}
@@ -1028,7 +1028,7 @@ export default function Step2DeliveryPanel({
 
               {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tên &amp; Địa chỉ Điểm tập kết khác *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tên &amp; Địa chỉ Điểm tập kết khác <span className="text-rose-500">*</span></label>
                   <input
                     type="text"
                     required

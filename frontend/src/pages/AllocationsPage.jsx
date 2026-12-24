@@ -576,7 +576,7 @@ export default function AllocationsPage({
           <form onSubmit={handleAddSingle} className="w-full max-w-md bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
             <h3 className="text-base font-bold text-slate-900">Thêm nhanh 1 mặt hàng vào Dự án</h3>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên hàng hóa / Thiết bị *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên hàng hóa / Thiết bị <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -607,7 +607,7 @@ export default function AllocationsPage({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Số lượng *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Số lượng <span className="text-rose-500">*</span></label>
                 <input
                   type="number"
                   min="1"

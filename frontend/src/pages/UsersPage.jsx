@@ -308,7 +308,7 @@ export default function UsersPage({
             </div>
             {errorMsg && <div className="p-2.5 rounded bg-rose-50 text-xs text-rose-700">{errorMsg}</div>}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Họ và tên *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Họ và tên <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -319,7 +319,7 @@ export default function UsersPage({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Quyền tài khoản *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Quyền tài khoản <span className="text-rose-500">*</span></label>
               <select
                 aria-label="Quyền tài khoản"
                 value={form.systemRole}

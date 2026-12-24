@@ -558,7 +558,7 @@ export default function BidPackageList({
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Tên gói thầu *</label>
+                <label className="block font-medium text-slate-700 mb-1">Tên gói thầu <span className="text-rose-500">*</span></label>
                 <input
                   required
                   value={form.baseName}

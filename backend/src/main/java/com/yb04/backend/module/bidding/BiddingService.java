@@ -373,19 +373,18 @@ public class BiddingService {
         if (body.containsKey("biddingStartAt")) {
             step3.put("biddingStartAt", ValidationUtils.optionalIsoOrDate(asString(body.get("biddingStartAt")), "Thời điểm bắt đầu đấu thầu"));
         }
-        if (body.containsKey("biddingDurationDays")) {
+        if (body.containsKey("biddingDurationDays") && body.get("biddingDurationDays") != null && !asString(body.get("biddingDurationDays")).isBlank()) {
             Integer days = asInt(body.get("biddingDurationDays"));
-            if (days == null || days < 1) {
-                throw DomainException.badRequest(ErrorCode.INVALID_BIDDING_DURATION, "Số ngày chuẩn bị đấu thầu phải là số nguyên >= 1.");
+            if (days != null && days >= 1) {
+                step3.put("biddingDurationDays", days);
             }
-            step3.put("biddingDurationDays", days);
         }
         if (body.containsKey("submissionDeadline")) {
             String newDeadline = ValidationUtils.optionalIsoOrDate(asString(body.get("submissionDeadline")), "Hạn nộp thầu");
             step3.put("submissionDeadline", newDeadline);
         }
 
-        // Auto-compute submissionDeadline (17:00+07:00) if biddingStartAt + biddingDurationDays provided without explicit deadline
+        // Auto-compute submissionDeadline if only biddingDurationDays provided, OR auto-compute biddingDurationDays from start->deadline
         String deadlineIso = asString(step3.get("submissionDeadline"));
         String startIso = asString(step3.get("biddingStartAt"));
         Integer durationDays = asInt(step3.get("biddingDurationDays"));
@@ -395,6 +394,14 @@ public class BiddingService {
             deadlineIso = String.format("%04d-%02d-%02dT17:00:00+07:00",
                     vnTarget.getYear(), vnTarget.getMonthValue(), vnTarget.getDayOfMonth());
             step3.put("submissionDeadline", deadlineIso);
+        } else if (deadlineIso != null && !deadlineIso.isBlank() && startIso != null && !startIso.isBlank()) {
+            Instant startInst = ValidationUtils.parseIsoOrDate(startIso, "Thời điểm bắt đầu đấu thầu");
+            Instant endInst = ValidationUtils.parseIsoOrDate(deadlineIso, "Hạn nộp thầu");
+            if (!endInst.isAfter(startInst)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Ngày kết thúc dự thầu phải sau ngày bắt đầu.");
+            }
+            long computedDays = Math.max(1L, ChronoUnit.DAYS.between(startInst, endInst));
+            step3.put("biddingDurationDays", (int) computedDays);
         }
 
         // Compute default targetDueAt (< submissionDeadline) for docs without targetDueAt, and validate existing targetDueAt
@@ -695,7 +702,6 @@ public class BiddingService {
             String signStatus = ValidationUtils.requireEnum(asString(body.get("signStatus")), Set.of("cho_ky", "da_ky"), "Trạng thái ký hợp đồng");
             if ("da_ky".equals(signStatus)) {
                 ValidationUtils.requireNonEmpty(asString(step4.get("signerId")), "Người ký hợp đồng");
-                ValidationUtils.requireNonEmpty(asString(step4.get("signedAt")), "Thời gian ký hợp đồng");
                 pkg.setOverallStatus("won_contract_signed");
             } else {
                 pkg.setOverallStatus("step4_contracting");

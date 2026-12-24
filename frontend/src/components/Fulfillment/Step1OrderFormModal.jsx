@@ -309,7 +309,7 @@ export default function Step1OrderFormModal({
           {/* Row 1: General PO Info */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Mã đơn *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Mã đơn <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -333,7 +333,7 @@ export default function Step1OrderFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Người đảm nhận *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Người đảm nhận <span className="text-rose-500">*</span></label>
               <select
                 required
                 value={form.assigneeId}
@@ -348,7 +348,7 @@ export default function Step1OrderFormModal({
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Nhà cung cấp *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Nhà cung cấp <span className="text-rose-500">*</span></label>
               <select
                 required
                 value={form.supplierId}
@@ -362,7 +362,7 @@ export default function Step1OrderFormModal({
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày đặt *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày đặt <span className="text-rose-500">*</span></label>
                 <input
                   type="date"
                   required

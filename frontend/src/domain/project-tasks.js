@@ -387,6 +387,8 @@ export function createProjectTask(input, context = {}) {
   const phase = resolveTaskPhase(stepCode, data.phase);
   const status = validateTaskStatus(data.status);
   const assigneeId = resolveAssigneeId(data.assigneeId, users);
+  const rawSecondary = resolveAssigneeId(data.secondaryAssigneeId, users);
+  const secondaryAssigneeId = rawSecondary && rawSecondary !== assigneeId ? rawSecondary : null;
   const dueDate = data.dueDate ? String(data.dueDate).trim() : null;
   const sortOrder = Number.isFinite(Number(data.sortOrder)) ? Number(data.sortOrder) : existingCount + 1;
 
@@ -400,6 +402,7 @@ export function createProjectTask(input, context = {}) {
     title,
     description: optionalString(data.description, 'Hướng dẫn'),
     assigneeId,
+    secondaryAssigneeId,
     claimedAt: assigneeId ? now : null,
     dueDate,
     completedAt: status === PROJECT_TASK_STATUSES.COMPLETED ? now : null,
@@ -462,6 +465,12 @@ export function updateProjectTask(task, patch, context = {}) {
   const nextAssigneeId = updates.assigneeId !== undefined && (actorIsLeader || isUnclaiming)
     ? resolveAssigneeId(updates.assigneeId, users)
     : current.assigneeId;
+  const resolvedSecondary = actorIsLeader && updates.secondaryAssigneeId !== undefined
+    ? resolveAssigneeId(updates.secondaryAssigneeId, users)
+    : (current.secondaryAssigneeId || null);
+  const nextSecondaryAssigneeId = resolvedSecondary && resolvedSecondary !== nextAssigneeId
+    ? resolvedSecondary
+    : null;
 
   const nextStepCode = actorIsLeader && updates.stepCode !== undefined
     ? validateStepCode(updates.stepCode)
@@ -479,6 +488,7 @@ export function updateProjectTask(task, patch, context = {}) {
     description: actorIsLeader && updates.description !== undefined ? optionalString(updates.description, 'Hướng dẫn') : current.description,
     dueDate: actorIsLeader && updates.dueDate !== undefined ? (updates.dueDate ? String(updates.dueDate).trim() : null) : current.dueDate,
     assigneeId: nextAssigneeId,
+    secondaryAssigneeId: nextSecondaryAssigneeId,
     claimedAt: nextAssigneeId ? (current.assigneeId === nextAssigneeId ? current.claimedAt : now) : null,
     status: nextStatus,
     completedAt: nextStatus === PROJECT_TASK_STATUSES.COMPLETED ? (current.completedAt || now) : null,

@@ -25,6 +25,12 @@ import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
 import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { SYSTEM_ROLE_LABELS, isLeader as checkIsLeader } from '../domain/auth-rbac.js';
+import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
+import {
+  fromDatetimeLocalToIsoVn,
+  nowDatetimeLocalVn,
+  toDatetimeLocalVnWithDefault
+} from '../utils/dateTimeDefaults.js';
 import {
   PROJECT_TASK_PHASES,
   PROJECT_TASK_STATUSES,
@@ -160,7 +166,8 @@ export default function ProjectTasksPage({
     title: '',
     description: '',
     assigneeId: '',
-    dueDate: ''
+    secondaryAssigneeId: '',
+    dueDate: nowDatetimeLocalVn()
   });
 
   const [editForm, setEditForm] = useState({
@@ -281,7 +288,8 @@ export default function ProjectTasksPage({
       title: task.title || '',
       description: task.description || '',
       assigneeId: task.assigneeId || '',
-      dueDate: task.dueDate || '',
+      secondaryAssigneeId: task.secondaryAssigneeId || '',
+      dueDate: toDatetimeLocalVnWithDefault(task.dueDate, false),
       status: task.status || PROJECT_TASK_STATUSES.PENDING,
       resultNote: task.resultNote || '',
       attachments: Array.isArray(task.attachments) ? [...task.attachments] : []
@@ -317,7 +325,8 @@ export default function ProjectTasksPage({
         title: createForm.title,
         description: createForm.description,
         assigneeId: createForm.assigneeId || null,
-        dueDate: createForm.dueDate || null
+        secondaryAssigneeId: createForm.secondaryAssigneeId || null,
+        dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
       };
       if (isUnifiedWorkspace) {
         const chosenKey = createForm.targetScopeKey
@@ -337,7 +346,8 @@ export default function ProjectTasksPage({
         title: '',
         description: '',
         assigneeId: '',
-        dueDate: ''
+        secondaryAssigneeId: '',
+        dueDate: nowDatetimeLocalVn()
       });
     });
   };
@@ -352,7 +362,8 @@ export default function ProjectTasksPage({
             title: editForm.title,
             description: editForm.description,
             assigneeId: editForm.assigneeId || null,
-            dueDate: editForm.dueDate || null,
+            secondaryAssigneeId: editForm.secondaryAssigneeId || null,
+            dueDate: fromDatetimeLocalToIsoVn(editForm.dueDate),
             status: editForm.status,
             resultNote: editForm.resultNote,
             attachments: editForm.attachments
@@ -1066,7 +1077,7 @@ export default function ProjectTasksPage({
             </div>
             {isUnifiedWorkspace && (
               <div className="text-xs">
-                <label className="block font-semibold text-slate-700 mb-1">Gắn vào Gói thầu / Dự án *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Gắn vào Gói thầu / Dự án <span className="text-rose-500">*</span></label>
                 <select
                   aria-label="Gắn vào Gói thầu hoặc Dự án"
                   required
@@ -1080,35 +1091,31 @@ export default function ProjectTasksPage({
                 </select>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Thuộc Bước *</label>
-                <select
-                  value={createForm.stepCode}
-                  onChange={(e) => setCreateForm({ ...createForm, stepCode: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
-                >
-                  {STEP_ORDER.map((s) => (
-                    <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Giao nhân sự (hoặc bỏ trống)</label>
-                <select
-                  value={createForm.assigneeId}
-                  onChange={(e) => setCreateForm({ ...createForm, assigneeId: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
-                >
-                  <option value="">-- Để trống (Chờ nhận việc) --</option>
-                  {activeUsers.map((u) => (
-                    <option key={u.id} value={u.id}>{renderUserLabel(u)}</option>
-                  ))}
-                </select>
-              </div>
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">Thuộc Bước <span className="text-rose-500">*</span></label>
+              <select
+                value={createForm.stepCode}
+                onChange={(e) => setCreateForm({ ...createForm, stepCode: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+              >
+                {STEP_ORDER.map((s) => (
+                  <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Phân công nhân sự (Chính / Phụ)</label>
+              <TaskAssigneeTabs
+                users={activeUsers}
+                primaryId={createForm.assigneeId}
+                secondaryId={createForm.secondaryAssigneeId}
+                onChangePrimary={(val) => setCreateForm((prev) => ({ ...prev, assigneeId: val }))}
+                onChangeSecondary={(val) => setCreateForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+                renderUserLabel={renderUserLabel}
+              />
             </div>
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -1128,9 +1135,9 @@ export default function ProjectTasksPage({
               />
             </div>
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến</label>
+              <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến (Ngày &amp; giờ)</label>
               <input
-                type="date"
+                type="datetime-local"
                 value={createForm.dueDate}
                 onChange={(e) => setCreateForm({ ...createForm, dueDate: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
@@ -1157,35 +1164,31 @@ export default function ProjectTasksPage({
 
             {isLeader && (
               <>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Bước</label>
-                    <select
-                      value={editForm.stepCode}
-                      onChange={(e) => setEditForm({ ...editForm, stepCode: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
-                    >
-                      {STEP_ORDER.map((s) => (
-                        <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Người phụ trách</label>
-                    <select
-                      value={editForm.assigneeId}
-                      onChange={(e) => setEditForm({ ...editForm, assigneeId: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
-                    >
-                      <option value="">-- Chờ nhận việc --</option>
-                      {activeUsers.map((u) => (
-                        <option key={u.id} value={u.id}>{renderUserLabel(u)}</option>
-                      ))}
-                    </select>
-                  </div>
+                <div className="text-xs">
+                  <label className="block font-semibold text-slate-700 mb-1">Bước</label>
+                  <select
+                    value={editForm.stepCode}
+                    onChange={(e) => setEditForm({ ...editForm, stepCode: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                  >
+                    {STEP_ORDER.map((s) => (
+                      <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Người phụ trách (Chính / Phụ)</label>
+                  <TaskAssigneeTabs
+                    users={activeUsers}
+                    primaryId={editForm.assigneeId}
+                    secondaryId={editForm.secondaryAssigneeId}
+                    onChangePrimary={(val) => setEditForm((prev) => ({ ...prev, assigneeId: val }))}
+                    onChangeSecondary={(val) => setEditForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+                    renderUserLabel={renderUserLabel}
+                  />
                 </div>
                 <div className="text-xs">
-                  <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc <span className="text-rose-500">*</span></label>
                   <input
                     type="text"
                     required
@@ -1205,9 +1208,9 @@ export default function ProjectTasksPage({
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến</label>
+                    <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến (Ngày &amp; giờ)</label>
                     <input
-                      type="date"
+                      type="datetime-local"
                       value={editForm.dueDate}
                       onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-2.5 py-2"

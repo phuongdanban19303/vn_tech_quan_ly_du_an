@@ -84,18 +84,18 @@ export default function Step1QuotationPanel({
           </select>
         </div>
         <div>
-          <label className="block font-medium text-slate-700 mb-1">Ngày bắt đầu</label>
+          <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu</label>
           <input
-            type="date"
+            type="datetime-local"
             value={form.startDate}
             onChange={(e) => setForm({ ...form, startDate: e.target.value })}
             className="w-full rounded-lg border border-slate-200 px-3 py-2"
           />
         </div>
         <div>
-          <label className="block font-medium text-slate-700 mb-1">Hạn thực hiện</label>
+          <label className="block font-medium text-slate-700 mb-1">Hạn thực hiện (Ngày &amp; giờ)</label>
           <input
-            type="date"
+            type="datetime-local"
             value={form.dueDate}
             onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
             className="w-full rounded-lg border border-slate-200 px-3 py-2"

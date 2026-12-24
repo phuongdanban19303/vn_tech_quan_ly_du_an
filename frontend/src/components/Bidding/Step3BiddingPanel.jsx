@@ -8,6 +8,7 @@ import {
   fromDatetimeLocalVn,
   toDatetimeLocalVn
 } from '../../utils/biddingFormatters.js';
+import { nowDatetimeLocalVn } from '../../utils/dateTimeDefaults.js';
 import Step3DocumentChecklist from './Step3DocumentChecklist.jsx';
 import Step3TimeSummary from './Step3TimeSummary.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
@@ -34,21 +35,19 @@ export default function Step3BiddingPanel({
   const defaultUser = users.find((u) => u.active !== false);
   const [configForm, setConfigForm] = useState({
     assigneeId: step3.assigneeId || defaultUser?.id || '',
-    biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt || '2026-12-15T08:00:00+07:00'),
-    biddingDurationDays: step3.biddingDurationDays || 12,
-    submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline || ''),
+    biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt) || nowDatetimeLocalVn(),
+    submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline) || nowDatetimeLocalVn(),
     resultNote: step3.resultNote || ''
   });
 
   useEffect(() => {
     setConfigForm({
       assigneeId: step3.assigneeId || defaultUser?.id || '',
-      biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt || '2026-12-15T08:00:00+07:00'),
-      biddingDurationDays: step3.biddingDurationDays || 12,
-      submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline || ''),
+      biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt) || nowDatetimeLocalVn(),
+      submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline) || nowDatetimeLocalVn(),
       resultNote: step3.resultNote || ''
     });
-  }, [pkg.id, step3.assigneeId, step3.biddingStartAt, step3.biddingDurationDays, step3.submissionDeadline, step3.resultNote, users.length]);
+  }, [pkg.id, step3.assigneeId, step3.biddingStartAt, step3.submissionDeadline, step3.resultNote, users.length]);
 
   const evaluation = useMemo(() => evaluateStep3Bidding(step3, nowIso), [step3, nowIso]);
   const slaMeta = SLA_RATING_LABELS[evaluation.slaRating] || SLA_RATING_LABELS.CHUA_HOAN_THANH;
@@ -59,11 +58,8 @@ export default function Step3BiddingPanel({
     const payload = {
       assigneeId: configForm.assigneeId,
       biddingStartAt: fromDatetimeLocalVn(configForm.biddingStartAtLocal),
-      biddingDurationDays: Number(configForm.biddingDurationDays)
+      submissionDeadline: fromDatetimeLocalVn(configForm.submissionDeadlineLocal)
     };
-    if (configForm.submissionDeadlineLocal) {
-      payload.submissionDeadline = fromDatetimeLocalVn(configForm.submissionDeadlineLocal);
-    }
     if (!isInitialized) {
       onInitStep3(payload);
     } else {
@@ -158,9 +154,9 @@ export default function Step3BiddingPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Người đấu thầu *</label>
+            <label className="block font-medium text-slate-700 mb-1">Người đấu thầu <span className="text-rose-500">*</span></label>
             <select
               value={configForm.assigneeId}
               onChange={(e) => setConfigForm({ ...configForm, assigneeId: e.target.value })}
@@ -174,7 +170,7 @@ export default function Step3BiddingPanel({
             </select>
           </div>
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Bắt đầu chuẩn bị *</label>
+            <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu dự thầu <span className="text-rose-500">*</span></label>
             <input
               type="datetime-local"
               required
@@ -184,20 +180,10 @@ export default function Step3BiddingPanel({
             />
           </div>
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Số ngày CĐT cho *</label>
-            <input
-              type="number"
-              min="1"
-              required
-              value={configForm.biddingDurationDays}
-              onChange={(e) => setConfigForm({ ...configForm, biddingDurationDays: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
-            />
-          </div>
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">Giờ đóng thầu (tùy chỉnh)</label>
+            <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ kết thúc dự thầu <span className="text-rose-500">*</span></label>
             <input
               type="datetime-local"
+              required
               value={configForm.submissionDeadlineLocal}
               onChange={(e) => setConfigForm({ ...configForm, submissionDeadlineLocal: e.target.value })}
               className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"

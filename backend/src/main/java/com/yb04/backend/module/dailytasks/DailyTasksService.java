@@ -70,7 +70,9 @@ public class DailyTasksService {
                 .filter(t -> "all".equals(statusFilter) || statusFilter.equalsIgnoreCase(t.getStatus()))
                 .filter(t -> "all".equals(priorityFilter) || priorityFilter.equalsIgnoreCase(t.getPriority()))
                 .filter(t -> assigneeFilter == null || assigneeFilter.equals(t.getAssigneeId()))
-                .filter(t -> !Boolean.TRUE.equals(mineOnly) || actor.getId().equals(t.getAssigneeId()))
+                .filter(t -> !Boolean.TRUE.equals(mineOnly)
+                        || actor.getId().equals(t.getAssigneeId())
+                        || actor.getId().equals(t.getSecondaryAssigneeId()))
                 .filter(t -> query.isEmpty()
                         || t.getTitle().toLowerCase(Locale.ROOT).contains(query)
                         || (t.getDescription() != null && t.getDescription().toLowerCase(Locale.ROOT).contains(query)))
@@ -88,6 +90,10 @@ public class DailyTasksService {
         String rawStatus = asString(body.get("status"));
         String status = normalizeStatus(rawStatus);
         String assigneeId = resolveOptionalAssignee(asString(body.get("assigneeId")));
+        String secondaryAssigneeId = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
+        if (assigneeId != null && assigneeId.equals(secondaryAssigneeId)) {
+            secondaryAssigneeId = null;
+        }
 
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
         String todayVn = LocalDate.now(ValidationUtils.VN_ZONE_OFFSET).toString();
@@ -106,6 +112,7 @@ public class DailyTasksService {
         entity.setTitle(title);
         entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
         entity.setAssigneeId(assigneeId);
+        entity.setSecondaryAssigneeId(secondaryAssigneeId);
         entity.setPriority(priority);
         entity.setStatus(status);
         entity.setCreatedDate(createdDate);
@@ -153,7 +160,8 @@ public class DailyTasksService {
         }
         DailyTaskEntity current = getOrThrow(taskId);
         boolean isLeader = authService.isLeader(actor);
-        boolean isAssignee = actor.getId().equals(current.getAssigneeId());
+        boolean isAssignee = actor.getId().equals(current.getAssigneeId())
+                || actor.getId().equals(current.getSecondaryAssigneeId());
         boolean isUnassignedCreator = (current.getAssigneeId() == null || current.getAssigneeId().isBlank())
                 && actor.getId().equals(current.getCreatedBy());
         if (!isLeader && !isAssignee && !isUnassignedCreator) {
@@ -199,6 +207,13 @@ public class DailyTasksService {
                 }
                 current.setAssigneeId(nextAssignee);
             }
+        }
+        if (canEditMeta && body.containsKey("secondaryAssigneeId")) {
+            String nextSecondary = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
+            if (nextSecondary != null && nextSecondary.equals(current.getAssigneeId())) {
+                nextSecondary = null;
+            }
+            current.setSecondaryAssigneeId(nextSecondary);
         }
 
         if (body.containsKey("status")) {
@@ -428,12 +443,15 @@ public class DailyTasksService {
 
     private Map<String, Object> toDto(DailyTaskEntity t, Map<String, UserEntity> userMap) {
         UserEntity assignee = t.getAssigneeId() != null ? userMap.get(t.getAssigneeId()) : null;
+        UserEntity secondaryAssignee = t.getSecondaryAssigneeId() != null ? userMap.get(t.getSecondaryAssigneeId()) : null;
         Map<String, Object> dto = new LinkedHashMap<>();
         dto.put("id", t.getId());
         dto.put("title", t.getTitle());
         dto.put("description", t.getDescription());
         dto.put("assigneeId", t.getAssigneeId());
         dto.put("assigneeName", assignee != null ? assignee.getFullName() : null);
+        dto.put("secondaryAssigneeId", t.getSecondaryAssigneeId());
+        dto.put("secondaryAssigneeName", secondaryAssignee != null ? secondaryAssignee.getFullName() : null);
         dto.put("priority", t.getPriority());
         dto.put("status", t.getStatus());
         dto.put("createdDate", t.getCreatedDate());
@@ -474,12 +492,12 @@ public class DailyTasksService {
 
     private String normalizeDateOrDefault(String raw, String fallback, String label) {
         if (raw == null || raw.isBlank()) return fallback;
-        return ValidationUtils.optionalIsoOrDate(raw, label).substring(0, 10);
+        String clean = ValidationUtils.optionalIsoOrDate(raw, label);
+        return clean != null ? clean : fallback;
     }
 
     private String normalizeOptionalDate(String raw, String label) {
-        String clean = ValidationUtils.optionalIsoOrDate(raw, label);
-        return clean != null ? clean.substring(0, 10) : null;
+        return ValidationUtils.optionalIsoOrDate(raw, label);
     }
 
     private void assertDateOrder(String createdDate, String dueDate) {

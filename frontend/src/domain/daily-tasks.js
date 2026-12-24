@@ -234,6 +234,12 @@ export function updateDailyTask(taskId, updates, existingTasks = [], context = {
   const nextAssigneeId = actorIsLeader && patch.assigneeId !== undefined
     ? resolveOptionalAssignee(patch.assigneeId, users)
     : current.assigneeId;
+  const resolvedSecondary = actorIsLeader && patch.secondaryAssigneeId !== undefined
+    ? resolveOptionalAssignee(patch.secondaryAssigneeId, users)
+    : (current.secondaryAssigneeId || null);
+  const nextSecondaryAssigneeId = resolvedSecondary && resolvedSecondary !== nextAssigneeId
+    ? resolvedSecondary
+    : null;
 
   const nextStatus = patch.status !== undefined ? validateStatus(patch.status) : current.status;
 
@@ -245,6 +251,7 @@ export function updateDailyTask(taskId, updates, existingTasks = [], context = {
     createdDate: nextCreatedDate,
     dueDate: nextDueDate,
     assigneeId: nextAssigneeId,
+    secondaryAssigneeId: nextSecondaryAssigneeId,
     claimedAt: nextAssigneeId ? (current.assigneeId === nextAssigneeId ? current.claimedAt : now) : null,
     status: nextStatus,
     completedAt: nextStatus === DAILY_TASK_STATUSES.COMPLETED ? (current.completedAt || now) : null,

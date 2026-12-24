@@ -368,7 +368,7 @@ export default function LocationsPage({
             <h3 className="text-base font-bold text-slate-900">Thêm cấp / Điểm triển khai mới</h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã điểm *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã điểm <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
@@ -403,7 +403,7 @@ export default function LocationsPage({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên địa điểm *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên địa điểm <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required

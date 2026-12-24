@@ -373,7 +373,7 @@ export default function DailyDocumentsPage({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Chọn công việc hàng ngày *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Chọn công việc hàng ngày <span className="text-rose-500">*</span></label>
               <select
                 required
                 value={selectedTaskId}
@@ -387,7 +387,7 @@ export default function DailyDocumentsPage({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Chọn nhiều tệp hoặc nguyên thư mục *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Chọn nhiều tệp hoặc nguyên thư mục <span className="text-rose-500">*</span></label>
               <SmartFileUploader
                 buttonLabel="Chọn nhiều file"
                 disabled={!selectedTaskId}

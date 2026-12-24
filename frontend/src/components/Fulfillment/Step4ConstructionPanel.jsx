@@ -873,11 +873,11 @@ export default function Step4ConstructionPanel({
             <h3 className="text-base font-bold text-slate-900">Tạo phiếu Thi công / Giao đội thợ (Bước 4)</h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã phiếu *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã phiếu <span className="text-rose-500">*</span></label>
                 <input type="text" required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Giám sát phụ trách (1 người) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Giám sát phụ trách (1 người) <span className="text-rose-500">*</span></label>
                 <select required value={form.assigneeId} onChange={(e) => setForm({ ...form, assigneeId: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
                   {users.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}
                 </select>
@@ -960,7 +960,7 @@ export default function Step4ConstructionPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phiếu / hạng mục thi công *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phiếu / hạng mục thi công <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -972,7 +972,7 @@ export default function Step4ConstructionPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm thi công (Nút lá) *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm thi công (Nút lá) <span className="text-rose-500">*</span></label>
               <LocationTreeSelect locations={projectLocations} value={form.locationNodeId} onChange={(val) => setForm({ ...form, locationNodeId: val })} leafOnly ariaLabel="Điểm thi công" />
             </div>
 
@@ -997,11 +997,11 @@ export default function Step4ConstructionPanel({
             {form.usesExternalWorkers && (
               <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-purple-50 border border-purple-200">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Họ tên thợ NCTM *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Họ tên thợ NCTM <span className="text-rose-500">*</span></label>
                   <input type="text" required value={form.workerName} onChange={(e) => setForm({ ...form, workerName: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">SĐT thợ NCTM *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">SĐT thợ NCTM <span className="text-rose-500">*</span></label>
                   <input type="text" required value={form.workerPhone} onChange={(e) => setForm({ ...form, workerPhone: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
                 </div>
               </div>
@@ -1065,7 +1065,7 @@ export default function Step4ConstructionPanel({
               </div>
             )}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Lý do vướng mắc (bắt buộc để Leader điều phối) *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Lý do vướng mắc (bắt buộc để Leader điều phối) <span className="text-rose-500">*</span></label>
               <textarea
                 rows={3}
                 required

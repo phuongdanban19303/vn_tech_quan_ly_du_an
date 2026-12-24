@@ -20,6 +20,12 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
+import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
+import {
+  fromDatetimeLocalToIsoVn,
+  nowDatetimeLocalVn,
+  toDatetimeLocalVnWithDefault
+} from '../utils/dateTimeDefaults.js';
 import {
   DAILY_TASK_PRIORITIES,
   DAILY_TASK_PRIORITY_LABELS,
@@ -74,10 +80,11 @@ export default function DailyTasksPage({
     title: '',
     description: '',
     assigneeId: '',
+    secondaryAssigneeId: '',
     priority: DAILY_TASK_PRIORITIES.MEDIUM,
     status: DAILY_TASK_STATUSES.BACKLOG,
-    createdDate: todayIso,
-    dueDate: ''
+    createdDate: nowDatetimeLocalVn(),
+    dueDate: nowDatetimeLocalVn()
   });
 
   const [editingTask, setEditingTask] = useState(null);
@@ -85,9 +92,10 @@ export default function DailyTasksPage({
     title: '',
     description: '',
     assigneeId: '',
+    secondaryAssigneeId: '',
     priority: DAILY_TASK_PRIORITIES.MEDIUM,
     status: DAILY_TASK_STATUSES.BACKLOG,
-    createdDate: todayIso,
+    createdDate: nowDatetimeLocalVn(),
     dueDate: '',
     resultNote: '',
     attachments: []
@@ -106,8 +114,8 @@ export default function DailyTasksPage({
       else if (t.status === DAILY_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
       else if (t.status === DAILY_TASK_STATUSES.COMPLETED) completed += 1;
       else if (t.status === DAILY_TASK_STATUSES.CANCELLED) cancelled += 1;
-      if (!t.assigneeId) open += 1;
-      if (currentUser && t.assigneeId === currentUser.id) mine += 1;
+      if (!t.assigneeId && !t.secondaryAssigneeId) open += 1;
+      if (currentUser && (t.assigneeId === currentUser.id || t.secondaryAssigneeId === currentUser.id)) mine += 1;
     }
     return { total: tasks.length, backlog, inProgress, completed, cancelled, open, mine };
   }, [tasks, currentUser]);
@@ -157,10 +165,11 @@ export default function DailyTasksPage({
       title: '',
       description: '',
       assigneeId: '',
+      secondaryAssigneeId: '',
       priority: DAILY_TASK_PRIORITIES.MEDIUM,
       status: defaultStatus,
-      createdDate: getTodayIsoVn(),
-      dueDate: ''
+      createdDate: nowDatetimeLocalVn(),
+      dueDate: nowDatetimeLocalVn()
     });
     setShowCreateModal(true);
   };
@@ -171,10 +180,11 @@ export default function DailyTasksPage({
       title: task.title || '',
       description: task.description || '',
       assigneeId: task.assigneeId || '',
+      secondaryAssigneeId: task.secondaryAssigneeId || '',
       priority: task.priority || DAILY_TASK_PRIORITIES.MEDIUM,
       status: task.status || DAILY_TASK_STATUSES.BACKLOG,
-      createdDate: task.createdDate || todayIso,
-      dueDate: task.dueDate || '',
+      createdDate: toDatetimeLocalVnWithDefault(task.createdDate, true),
+      dueDate: toDatetimeLocalVnWithDefault(task.dueDate, false),
       resultNote: task.resultNote || '',
       attachments: Array.isArray(task.attachments) ? [...task.attachments] : []
     });
@@ -206,10 +216,11 @@ export default function DailyTasksPage({
         title: createForm.title,
         description: createForm.description,
         assigneeId: createForm.assigneeId || null,
+        secondaryAssigneeId: createForm.secondaryAssigneeId || null,
         priority: createForm.priority,
         status: createForm.status,
-        createdDate: createForm.createdDate,
-        dueDate: createForm.dueDate || null
+        createdDate: fromDatetimeLocalToIsoVn(createForm.createdDate),
+        dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
       });
       setShowCreateModal(false);
     });
@@ -223,11 +234,16 @@ export default function DailyTasksPage({
         ? {
             title: editForm.title,
             description: editForm.description,
-            ...(isLeader ? { assigneeId: editForm.assigneeId || null } : {}),
+            ...(isLeader
+              ? {
+                  assigneeId: editForm.assigneeId || null,
+                  secondaryAssigneeId: editForm.secondaryAssigneeId || null
+                }
+              : {}),
             priority: editForm.priority,
             status: editForm.status,
-            createdDate: editForm.createdDate,
-            dueDate: editForm.dueDate || null,
+            createdDate: fromDatetimeLocalToIsoVn(editForm.createdDate),
+            dueDate: fromDatetimeLocalToIsoVn(editForm.dueDate),
             resultNote: editForm.resultNote,
             attachments: editForm.attachments
           }
@@ -634,7 +650,7 @@ export default function DailyTasksPage({
               </button>
             </div>
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Tên công việc *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Tên công việc <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -681,25 +697,21 @@ export default function DailyTasksPage({
                 </select>
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (Chính / Phụ)</label>
+              <TaskAssigneeTabs
+                users={activeUsers}
+                primaryId={createForm.assigneeId}
+                secondaryId={createForm.secondaryAssigneeId}
+                onChangePrimary={(val) => setCreateForm((prev) => ({ ...prev, assigneeId: val }))}
+                onChangeSecondary={(val) => setCreateForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Người thực hiện</label>
-                <select
-                  aria-label="Người thực hiện"
-                  value={createForm.assigneeId}
-                  onChange={(e) => setCreateForm({ ...createForm, assigneeId: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2 bg-white"
-                >
-                  <option value="">-- Chờ nhận việc --</option>
-                  {activeUsers.map((u) => (
-                    <option key={u.id} value={u.id}>{u.fullName}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày tạo</label>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày &amp; giờ tạo</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   aria-label="Ngày tạo"
                   value={createForm.createdDate}
                   onChange={(e) => setCreateForm({ ...createForm, createdDate: e.target.value })}
@@ -707,9 +719,9 @@ export default function DailyTasksPage({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày kết thúc</label>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày &amp; giờ kết thúc</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   aria-label="Ngày kết thúc"
                   value={createForm.dueDate}
                   onChange={(e) => setCreateForm({ ...createForm, dueDate: e.target.value })}
@@ -737,7 +749,7 @@ export default function DailyTasksPage({
             </div>
 
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Tên công việc *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Tên công việc <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -776,25 +788,24 @@ export default function DailyTasksPage({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (Chính / Phụ)</label>
+              <TaskAssigneeTabs
+                users={activeUsers}
+                primaryId={editForm.assigneeId}
+                secondaryId={editForm.secondaryAssigneeId}
+                disabledPrimary={!isLeader}
+                disabledSecondary={!isLeader}
+                onChangePrimary={(val) => setEditForm((prev) => ({ ...prev, assigneeId: val }))}
+                onChangeSecondary={(val) => setEditForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Người thực hiện</label>
-                <select
-                  disabled={!isLeader}
-                  value={editForm.assigneeId}
-                  onChange={(e) => setEditForm({ ...editForm, assigneeId: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2 bg-white disabled:bg-slate-50"
-                >
-                  <option value="">-- Chờ nhận --</option>
-                  {activeUsers.map((u) => (
-                    <option key={u.id} value={u.id}>{u.fullName}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày tạo</label>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày &amp; giờ tạo</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   disabled={!isLeader && editingTask.createdBy !== currentUser?.id}
                   value={editForm.createdDate}
                   onChange={(e) => setEditForm({ ...editForm, createdDate: e.target.value })}
@@ -802,9 +813,9 @@ export default function DailyTasksPage({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày kết thúc</label>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày &amp; giờ kết thúc</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   disabled={!isLeader && editingTask.createdBy !== currentUser?.id}
                   value={editForm.dueDate}
                   onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}

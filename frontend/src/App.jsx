@@ -982,7 +982,7 @@ export default function App() {
       setActiveTab(preferredTab);
       return;
     }
-    setActiveTab(entity.projectId ? 'dashboard' : 'bidding');
+    setActiveTab(entity.projectId ? 'dashboard' : 'tasks');
   };
 
   const exitEntityContext = () => {
@@ -2216,7 +2216,7 @@ export default function App() {
                 />
               </div>
               <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên dự án *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên dự án <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required

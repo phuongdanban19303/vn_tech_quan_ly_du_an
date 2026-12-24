@@ -49,6 +49,9 @@ public class ProjectTaskEntity {
     @Column(name = "assignee_id", length = 64)
     private String assigneeId;
 
+    @Column(name = "secondary_assignee_id", length = 64)
+    private String secondaryAssigneeId;
+
     @Column(name = "claimed_at", length = 64)
     private String claimedAt;
 
@@ -92,6 +95,8 @@ public class ProjectTaskEntity {
     public void setDescription(String description) { this.description = description != null ? description : ""; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
+    public String getSecondaryAssigneeId() { return secondaryAssigneeId; }
+    public void setSecondaryAssigneeId(String secondaryAssigneeId) { this.secondaryAssigneeId = secondaryAssigneeId; }
     public String getClaimedAt() { return claimedAt; }
     public void setClaimedAt(String claimedAt) { this.claimedAt = claimedAt; }
     public String getDueDate() { return dueDate; }

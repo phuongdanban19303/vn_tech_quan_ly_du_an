@@ -102,6 +102,8 @@ public class SchemaCompatibilityRunner implements ApplicationRunner {
         runStep("add users.telegram_username", () -> jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_username VARCHAR(64) NOT NULL DEFAULT ''"));
         runStep("add users.telegram_chat_id", () -> jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id VARCHAR(64) NOT NULL DEFAULT ''"));
         runStep("add users.must_change_password", () -> jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE"));
+        runStep("add project_tasks.secondary_assignee_id", () -> jdbcTemplate.execute("ALTER TABLE project_tasks ADD COLUMN IF NOT EXISTS secondary_assignee_id VARCHAR(64)"));
+        runStep("add daily_tasks.secondary_assignee_id", () -> jdbcTemplate.execute("ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS secondary_assignee_id VARCHAR(64)"));
     }
 
     private void runStep(String label, Runnable sqlStep) {

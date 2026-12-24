@@ -60,18 +60,18 @@ describe('SPEC-025 F1: Bidding Steps 1-4 allow advancing without required files'
     );
     expect(afterB3.overallStatus).toBe('step4_contracting');
 
-    // B4: da_ky khi chưa có file (vẫn kiểm tra signerId & signedAt)
+    // B4: da_ky khi chưa có file & không bắt buộc signedAt (chỉ kiểm tra signerId)
     expect(() =>
       updateStep4Contract(
         afterB3,
-        { signStatus: 'da_ky', signerId: 'u1', signedAt: null },
+        { signStatus: 'da_ky', signerId: '', signedAt: null },
         { users: USERS, now: NOW }
       )
     ).toThrow();
 
     const afterB4 = updateStep4Contract(
       afterB3,
-      { signStatus: 'da_ky', signerId: 'u1', signedAt: NOW },
+      { signStatus: 'da_ky', signerId: 'u1', signedAt: null },
       { users: USERS, now: NOW }
     );
     expect(afterB4.step4.signStatus).toBe('da_ky');

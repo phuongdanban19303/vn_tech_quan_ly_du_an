@@ -34,6 +34,9 @@ public class DailyTaskEntity {
     @Column(name = "assignee_id", length = 64)
     private String assigneeId;
 
+    @Column(name = "secondary_assignee_id", length = 64)
+    private String secondaryAssigneeId;
+
     @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'medium' NOT NULL")
     private String priority = "medium";
 
@@ -73,6 +76,8 @@ public class DailyTaskEntity {
     public void setDescription(String description) { this.description = description != null ? description : ""; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
+    public String getSecondaryAssigneeId() { return secondaryAssigneeId; }
+    public void setSecondaryAssigneeId(String secondaryAssigneeId) { this.secondaryAssigneeId = secondaryAssigneeId; }
     public String getPriority() { return priority; }
     public void setPriority(String priority) { this.priority = priority != null && !priority.isBlank() ? priority : "medium"; }
     public String getStatus() { return status; }

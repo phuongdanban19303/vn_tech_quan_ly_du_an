@@ -762,8 +762,10 @@ public class ProjectTasksService {
             if ("pending".equals(task.getStatus())) pending++;
             else if ("in_progress".equals(task.getStatus())) inProgress++;
             else if ("completed".equals(task.getStatus())) completed++;
-            boolean isUnclaimed = task.getAssigneeId() == null || task.getAssigneeId().isBlank();
-            boolean isMine = actor.getId().equals(task.getAssigneeId());
+            boolean isUnclaimed = (task.getAssigneeId() == null || task.getAssigneeId().isBlank())
+                    && (task.getSecondaryAssigneeId() == null || task.getSecondaryAssigneeId().isBlank());
+            boolean isMine = actor.getId().equals(task.getAssigneeId())
+                    || actor.getId().equals(task.getSecondaryAssigneeId());
             if (isUnclaimed) unclaimed++;
             if (isMine) mine++;
 
@@ -827,6 +829,10 @@ public class ProjectTasksService {
         String phase = resolvePhase(stepCode, asString(body.get("phase")));
         String status = normalizeStatus(asString(body.get("status")));
         String assigneeId = resolveOptionalAssignee(asString(body.get("assigneeId")));
+        String secondaryAssigneeId = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
+        if (assigneeId != null && assigneeId.equals(secondaryAssigneeId)) {
+            secondaryAssigneeId = null;
+        }
         String dueDate = ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành");
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
 
@@ -843,6 +849,7 @@ public class ProjectTasksService {
         entity.setTitle(title);
         entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
         entity.setAssigneeId(assigneeId);
+        entity.setSecondaryAssigneeId(secondaryAssigneeId);
         entity.setClaimedAt(assigneeId != null ? now : null);
         entity.setDueDate(dueDate);
         entity.setStatus(status);
@@ -858,6 +865,9 @@ public class ProjectTasksService {
         if (assigneeId != null && projectId != null) {
             projectsService.ensureProjectMember(projectId, assigneeId);
         }
+        if (secondaryAssigneeId != null && projectId != null) {
+            projectsService.ensureProjectMember(projectId, secondaryAssigneeId);
+        }
         notifyTelegram(saved, authService.getCurrentActor(), "ĐẦU VIỆC DỰ ÁN MỚI");
         notifyAssignedStaff(saved, authService.getCurrentActor());
         return saved;
@@ -867,9 +877,11 @@ public class ProjectTasksService {
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu cập nhật đầu việc không hợp lệ.");
         }
-        authService.assertTaskOwnerOrLeader(current.getAssigneeId());
-
         UserEntity actor = authService.getCurrentActor();
+        boolean isSecondaryOwner = actor != null && actor.getId().equals(current.getSecondaryAssigneeId());
+        if (!isSecondaryOwner) {
+            authService.assertTaskOwnerOrLeader(current.getAssigneeId());
+        }
         boolean isLeader = actor == null || authService.isLeader(actor);
         String previousAssigneeId = current.getAssigneeId();
         String previousStatus = current.getStatus();
@@ -911,6 +923,16 @@ public class ProjectTasksService {
                     if (linkedProjectId != null) {
                         projectsService.ensureProjectMember(linkedProjectId, nextAssignee);
                     }
+                }
+            }
+            if (body.containsKey("secondaryAssigneeId")) {
+                String nextSecondary = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
+                if (nextSecondary != null && nextSecondary.equals(current.getAssigneeId())) {
+                    nextSecondary = null;
+                }
+                current.setSecondaryAssigneeId(nextSecondary);
+                if (nextSecondary != null && linkedProjectId != null) {
+                    projectsService.ensureProjectMember(linkedProjectId, nextSecondary);
                 }
             }
         } else if (body.containsKey("assigneeId")) {
@@ -1019,6 +1041,7 @@ public class ProjectTasksService {
         ProjectEntity project = task.getProjectId() != null ? projectMap.get(task.getProjectId()) : null;
         BidPackageEntity bid = task.getBidPackageId() != null ? bidMap.get(task.getBidPackageId()) : null;
         UserEntity assignee = task.getAssigneeId() != null ? userMap.get(task.getAssigneeId()) : null;
+        UserEntity secondaryAssignee = task.getSecondaryAssigneeId() != null ? userMap.get(task.getSecondaryAssigneeId()) : null;
 
         Map<String, Object> dto = new LinkedHashMap<>();
         dto.put("id", task.getId());
@@ -1035,6 +1058,8 @@ public class ProjectTasksService {
         dto.put("description", task.getDescription());
         dto.put("assigneeId", task.getAssigneeId());
         dto.put("assigneeName", assignee != null ? assignee.getFullName() : null);
+        dto.put("secondaryAssigneeId", task.getSecondaryAssigneeId());
+        dto.put("secondaryAssigneeName", secondaryAssignee != null ? secondaryAssignee.getFullName() : null);
         dto.put("claimedAt", task.getClaimedAt());
         dto.put("dueDate", task.getDueDate());
         dto.put("completedAt", task.getCompletedAt());
