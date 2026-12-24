@@ -320,12 +320,13 @@ export default function ProjectTasksPage({
   const handleSaveCreate = async (e) => {
     e.preventDefault();
     await runSafe(async () => {
+      const allowSecondaryCreate = createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2';
       const payload = {
         stepCode: createForm.stepCode,
         title: createForm.title,
         description: createForm.description,
         assigneeId: createForm.assigneeId || null,
-        secondaryAssigneeId: createForm.secondaryAssigneeId || null,
+        secondaryAssigneeId: allowSecondaryCreate ? (createForm.secondaryAssigneeId || null) : null,
         dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
       };
       if (isUnifiedWorkspace) {
@@ -356,13 +357,14 @@ export default function ProjectTasksPage({
     e.preventDefault();
     if (!editingTask) return;
     await runSafe(async () => {
+      const allowSecondaryEdit = editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2';
       const patch = isLeader
         ? {
             stepCode: editForm.stepCode,
             title: editForm.title,
             description: editForm.description,
             assigneeId: editForm.assigneeId || null,
-            secondaryAssigneeId: editForm.secondaryAssigneeId || null,
+            secondaryAssigneeId: allowSecondaryEdit ? (editForm.secondaryAssigneeId || null) : null,
             dueDate: fromDatetimeLocalToIsoVn(editForm.dueDate),
             status: editForm.status,
             resultNote: editForm.resultNote,
@@ -834,7 +836,7 @@ export default function ProjectTasksPage({
                                 Chính: {renderUserLabel(assignee)}
                               </span>
                             ) : null}
-                            {task.secondaryAssigneeId && (() => {
+                            {(task.stepCode === 'DT_B1' || task.stepCode === 'DT_B2') && task.secondaryAssigneeId && (() => {
                               const secUser = userMap.get(task.secondaryAssigneeId);
                               const secLabel = secUser ? renderUserLabel(secUser) : (task.secondaryAssigneeName || task.secondaryAssigneeId);
                               return (
@@ -1113,15 +1115,32 @@ export default function ProjectTasksPage({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Phân công nhân sự (Chính / Phụ)</label>
-              <TaskAssigneeTabs
-                users={activeUsers}
-                primaryId={createForm.assigneeId}
-                secondaryId={createForm.secondaryAssigneeId}
-                onChangePrimary={(val) => setCreateForm((prev) => ({ ...prev, assigneeId: val }))}
-                onChangeSecondary={(val) => setCreateForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
-                renderUserLabel={renderUserLabel}
-              />
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2'
+                  ? 'Phân công nhân sự (Chính / Phụ)'
+                  : 'Giao nhân sự (hoặc bỏ trống)'}
+              </label>
+              {createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2' ? (
+                <TaskAssigneeTabs
+                  users={activeUsers}
+                  primaryId={createForm.assigneeId}
+                  secondaryId={createForm.secondaryAssigneeId}
+                  onChangePrimary={(val) => setCreateForm((prev) => ({ ...prev, assigneeId: val }))}
+                  onChangeSecondary={(val) => setCreateForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+                  renderUserLabel={renderUserLabel}
+                />
+              ) : (
+                <select
+                  value={createForm.assigneeId}
+                  onChange={(e) => setCreateForm({ ...createForm, assigneeId: e.target.value, secondaryAssigneeId: '' })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white text-xs"
+                >
+                  <option value="">-- Để trống (Chờ nhận việc) --</option>
+                  {activeUsers.map((u) => (
+                    <option key={u.id} value={u.id}>{renderUserLabel(u)}</option>
+                  ))}
+                </select>
+              )}
             </div>
             <div className="text-xs">
               <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc <span className="text-rose-500">*</span></label>
@@ -1186,15 +1205,32 @@ export default function ProjectTasksPage({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Người phụ trách (Chính / Phụ)</label>
-                  <TaskAssigneeTabs
-                    users={activeUsers}
-                    primaryId={editForm.assigneeId}
-                    secondaryId={editForm.secondaryAssigneeId}
-                    onChangePrimary={(val) => setEditForm((prev) => ({ ...prev, assigneeId: val }))}
-                    onChangeSecondary={(val) => setEditForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
-                    renderUserLabel={renderUserLabel}
-                  />
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2'
+                      ? 'Người phụ trách (Chính / Phụ)'
+                      : 'Người phụ trách'}
+                  </label>
+                  {editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2' ? (
+                    <TaskAssigneeTabs
+                      users={activeUsers}
+                      primaryId={editForm.assigneeId}
+                      secondaryId={editForm.secondaryAssigneeId}
+                      onChangePrimary={(val) => setEditForm((prev) => ({ ...prev, assigneeId: val }))}
+                      onChangeSecondary={(val) => setEditForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
+                      renderUserLabel={renderUserLabel}
+                    />
+                  ) : (
+                    <select
+                      value={editForm.assigneeId}
+                      onChange={(e) => setEditForm({ ...editForm, assigneeId: e.target.value, secondaryAssigneeId: '' })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white text-xs"
+                    >
+                      <option value="">-- Chờ nhận việc --</option>
+                      {activeUsers.map((u) => (
+                        <option key={u.id} value={u.id}>{renderUserLabel(u)}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <div className="text-xs">
                   <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc <span className="text-rose-500">*</span></label>
