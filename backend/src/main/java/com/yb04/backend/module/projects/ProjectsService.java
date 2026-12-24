@@ -245,23 +245,6 @@ public class ProjectsService {
     }
 
     @Transactional
-    public Map<String, Object> delete(String projectId) {
-        ProjectEntity current = getOrThrow(projectId);
-        String id = current.getId();
-        jdbcTemplate.update("UPDATE bid_packages SET linked_project_id = NULL WHERE linked_project_id = ?", id);
-        jdbcTemplate.update("DELETE FROM project_documents WHERE project_id = ?", id);
-        jdbcTemplate.update("DELETE FROM project_tasks WHERE project_id = ?", id);
-        jdbcTemplate.update("DELETE FROM acceptance_dossiers WHERE project_id = ?", id);
-        jdbcTemplate.update("DELETE FROM construction_tasks WHERE project_id = ?", id);
-        jdbcTemplate.update("DELETE FROM delivery_batches WHERE project_id = ?", id);
-        jdbcTemplate.update("DELETE FROM procurement_batches WHERE project_id = ?", id);
-        jdbcTemplate.update("DELETE FROM project_allocations WHERE project_id = ?", id);
-        jdbcTemplate.update("DELETE FROM location_nodes WHERE project_id = ?", id);
-        projectRepository.delete(current);
-        return Map.of("deletedProjectId", id);
-    }
-
-    @Transactional
     public void ensureProjectMember(String projectId, String userId) {
         if (projectId == null || projectId.isBlank() || userId == null || userId.isBlank()) {
             return;
