@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Upload, CheckCircle2, AlertCircle, AlertTriangle, Plus, History, Lock, Unlock, Eye } from 'lucide-react';
+import { Upload, FolderUp, CheckCircle2, AlertCircle, AlertTriangle, Plus, History, Lock, Unlock, Eye } from 'lucide-react';
 import {
   DOC_DEADLINE_STATUS_LABELS,
   DOC_REVIEW_STATUS_LABELS,
@@ -33,6 +33,7 @@ export default function Step3DocumentChecklist({
   const [showAddCustom, setShowAddCustom] = useState(false);
   const [customForm, setCustomForm] = useState({ name: '', isRequired: false });
   const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
 
   const statusMap = new Map((docStatuses || []).map((s) => [s.docId, s]));
   const activeUsers = users.filter((u) => u.active !== false);
@@ -40,6 +41,11 @@ export default function Step3DocumentChecklist({
   const triggerUpload = (docId) => {
     setUploadTargetId(docId);
     fileInputRef.current?.click();
+  };
+
+  const triggerFolderUpload = (docId) => {
+    setUploadTargetId(docId);
+    folderInputRef.current?.click();
   };
 
   const handleFileChange = async (e) => {
@@ -116,6 +122,15 @@ export default function Step3DocumentChecklist({
         type="file"
         multiple
         accept=".pdf,.doc,.docx,.xlsx,.xls,.png,.jpg,.jpeg,.zip"
+        className="hidden"
+        onChange={handleFileChange}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        webkitdirectory=""
+        directory=""
+        multiple
         className="hidden"
         onChange={handleFileChange}
       />
@@ -257,14 +272,25 @@ export default function Step3DocumentChecklist({
                         return (
                           <div className="flex justify-end flex-wrap gap-1.5">
                             {!isApproved && isOwner && (
-                              <button
-                                type="button"
-                                onClick={() => triggerUpload(doc.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium cursor-pointer"
-                              >
-                                <Upload className="w-3 h-3" />
-                                {doc.files.length > 0 ? 'Tải bản sửa' : 'Tải file'}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => triggerUpload(doc.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium cursor-pointer"
+                                >
+                                  <Upload className="w-3 h-3" />
+                                  {doc.files.length > 0 ? 'Tải bản sửa' : 'Tải file'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => triggerFolderUpload(doc.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium cursor-pointer"
+                                  title="Tải lên cả thư mục"
+                                >
+                                  <FolderUp className="w-3 h-3" />
+                                  Thư mục
+                                </button>
+                              </>
                             )}
 
                             {!isApproved && !isOwner && (

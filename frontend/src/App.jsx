@@ -725,9 +725,40 @@ export default function App() {
         return result
           .then(async (resolved) => {
             if (backendMode === 'live') {
+              const syncWorkspaceScope = (bidPkg, proj) => {
+                setWorkspaceTasksData((prev) => {
+                  if (!prev || typeof prev !== 'object') return prev;
+                  const prevScopes = prev.scopes || {};
+                  let nextBids = Array.isArray(prevScopes.bidPackages) ? prevScopes.bidPackages : prev.bidPackages;
+                  let nextProjects = Array.isArray(prevScopes.projects) ? prevScopes.projects : prev.projects;
+                  if (bidPkg && Array.isArray(nextBids)) {
+                    const exists = nextBids.some((b) => b.id === bidPkg.id);
+                    nextBids = exists
+                      ? nextBids.map((b) => (b.id === bidPkg.id ? { ...b, ...bidPkg } : b))
+                      : [...nextBids, bidPkg];
+                  }
+                  if (proj && Array.isArray(nextProjects)) {
+                    const exists = nextProjects.some((p) => p.id === proj.id);
+                    nextProjects = exists
+                      ? nextProjects.map((p) => (p.id === proj.id ? { ...p, ...proj } : p))
+                      : [...nextProjects, proj];
+                  }
+                  return {
+                    ...prev,
+                    ...(Array.isArray(nextBids) ? { bidPackages: nextBids } : {}),
+                    ...(Array.isArray(nextProjects) ? { projects: nextProjects } : {}),
+                    scopes: {
+                      ...prevScopes,
+                      ...(Array.isArray(nextBids) ? { bidPackages: nextBids } : {}),
+                      ...(Array.isArray(nextProjects) ? { projects: nextProjects } : {})
+                    }
+                  };
+                });
+              };
               if (resolved?.bidPackage && resolved?.project) {
                 store.upsertEntity('bidPackages', resolved.bidPackage);
                 store.upsertEntity('projects', resolved.project);
+                syncWorkspaceScope(resolved.bidPackage, resolved.project);
                 const freshTasks = await backendAdapter.fetchProjectTasks(resolved.project.id).catch(() => null);
                 if (Array.isArray(freshTasks)) {
                   store.mergeSlice({ projectId: resolved.project.id, projectTasks: freshTasks });
@@ -735,6 +766,7 @@ export default function App() {
                 refresh();
               } else if (resolved?.id) {
                 store.upsertEntity('bidPackages', resolved);
+                syncWorkspaceScope(resolved, null);
                 const hasCachedBidTasks = (store.getState().projectTasks || []).some(
                   (t) => t && t.bidPackageId === resolved.id
                 );
@@ -2299,14 +2331,30 @@ export default function App() {
                   'Đã chốt kết quả Bước 3.'
                 )
               }
-              onUpdateStep4={(bidId, patch) =>
-                runBidAction(
+              onUpdateStep4={async (bidId, patch) => {
+                const updated = await runBidAction(
                   () => (backendMode === 'live'
                     ? backendAdapter.updateBidStep4(bidId, patch)
                     : store.updateBidStep4(bidId, patch)),
-                  'Đã cập nhật Bước 4 (Ký hợp đồng).'
-                )
-              }
+                  patch?.signStatus === 'da_ky'
+                    ? 'Đã xác nhận ký hợp đồng.'
+                    : 'Đã cập nhật Bước 4 (Ký hợp đồng).'
+                );
+                if (updated && patch?.signStatus === 'da_ky' && !updated.linkedProjectId) {
+                  const converted = await runBidAction(
+                    () => (backendMode === 'live'
+                      ? backendAdapter.convertBidToProject(bidId)
+                      : store.convertBidToProject(bidId)),
+                    'Đã tự động mở khóa GĐ2 Triển khai & Cây Địa điểm.'
+                  );
+                  if (converted?.project?.id) {
+                    setActiveProjectId(converted.project.id);
+                    const nextKey = `proj:${converted.project.id}`;
+                    setActiveEntityKey(nextKey);
+                    writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, nextKey);
+                  }
+                }
+              }}
               onAddStep4File={(bidId, fileInput) =>
                 runBidAction(
                   () => (backendMode === 'live'
@@ -2324,6 +2372,9 @@ export default function App() {
                 );
                 if (res?.project?.id) {
                   setActiveProjectId(res.project.id);
+                  const nextKey = `proj:${res.project.id}`;
+                  setActiveEntityKey(nextKey);
+                  writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, nextKey);
                 }
               }}
               onOpenLinkedProject={(projectId) => {
