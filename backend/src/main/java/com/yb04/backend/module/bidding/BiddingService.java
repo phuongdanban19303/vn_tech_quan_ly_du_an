@@ -382,12 +382,6 @@ public class BiddingService {
         if (body.containsKey("assigneeId") && body.get("assigneeId") != null) {
             step3.put("assigneeId", usersService.assertActiveUser(asString(body.get("assigneeId")), "Người phụ trách Bước 3").getId());
         }
-        if (body.containsKey("secondaryAssigneeId")) {
-            String rawSec = asString(body.get("secondaryAssigneeId"));
-            String nextSec = rawSec == null || rawSec.isBlank() ? null : usersService.assertActiveUser(rawSec, "Người phụ Bước 3").getId();
-            if (nextSec != null && nextSec.equals(asString(step3.get("assigneeId")))) nextSec = null;
-            step3.put("secondaryAssigneeId", nextSec);
-        }
         if (body.containsKey("biddingStartAt")) {
             step3.put("biddingStartAt", ValidationUtils.optionalIsoOrDate(asString(body.get("biddingStartAt")), "Thời điểm bắt đầu đấu thầu"));
         }
@@ -700,12 +694,6 @@ public class BiddingService {
                 authService.assertLeader();
             }
             step4.put("signerId", nextSigner);
-        }
-        if (body.containsKey("secondaryAssigneeId")) {
-            String rawSec = asString(body.get("secondaryAssigneeId"));
-            String nextSec = rawSec == null || rawSec.isBlank() ? null : usersService.assertActiveUser(rawSec, "Người phụ Bước 4").getId();
-            if (nextSec != null && nextSec.equals(asString(step4.get("signerId")))) nextSec = null;
-            step4.put("secondaryAssigneeId", nextSec);
         }
         if (body.containsKey("counterpartyName")) {
             step4.put("counterpartyName", ValidationUtils.optionalString(asString(body.get("counterpartyName"))));
