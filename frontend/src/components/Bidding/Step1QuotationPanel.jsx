@@ -74,7 +74,7 @@ export default function Step1QuotationPanel({
 
       <form onSubmit={handleSaveInfo} className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
         <div className="md:col-span-3">
-          <label className="block font-medium text-slate-700 mb-1">Người báo giá (Chính / Phụ)</label>
+          <label className="block font-medium text-slate-700 mb-1">Người báo giá (tối đa 2 người)</label>
           <TaskAssigneeTabs
             users={users.filter((u) => u.active !== false)}
             primaryId={form.assigneeId}

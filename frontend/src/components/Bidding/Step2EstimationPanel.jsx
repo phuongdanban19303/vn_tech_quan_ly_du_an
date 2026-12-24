@@ -85,7 +85,7 @@ export default function Step2EstimationPanel({
 
       <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
         <div className="md:col-span-3">
-          <label className="block font-medium text-slate-700 mb-1">Người lập dự toán (Chính / Phụ) <span className="text-rose-500">*</span></label>
+          <label className="block font-medium text-slate-700 mb-1">Người lập dự toán (tối đa 2 người) <span className="text-rose-500">*</span></label>
           <TaskAssigneeTabs
             users={users.filter((u) => u.active !== false)}
             primaryId={form.assigneeId}

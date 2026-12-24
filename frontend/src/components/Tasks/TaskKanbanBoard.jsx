@@ -238,12 +238,10 @@ export default function TaskKanbanBoard({
                           </span>
                           <span className="text-[11px] font-medium text-slate-700 truncate">
                             {assignee.fullName}
+                            {task.secondaryAssigneeId
+                              ? `, ${userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || '—'}`
+                              : ''}
                           </span>
-                          {task.secondaryAssigneeId && (
-                            <span className="text-[11px] text-slate-600">
-                              Phụ: <strong className="font-medium text-slate-700">{userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || '—'}</strong>
-                            </span>
-                          )}
                         </div>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">

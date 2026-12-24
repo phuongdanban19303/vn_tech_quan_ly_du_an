@@ -25,10 +25,10 @@ describe('TaskAssigneeTabs', () => {
       />
     );
 
-    expect(screen.getByRole('button', { name: /Chính \(Thu Vân\)/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /\+ Thêm người thứ 2 \(Phụ\)/i }));
+    expect(screen.getByRole('button', { name: /Người 1 \(Thu Vân\)/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /\+ Thêm người thứ 2/i }));
 
-    const secondarySelect = screen.getByLabelText('Người thực hiện phụ');
+    const secondarySelect = screen.getByLabelText('Người thực hiện 2');
     expect(secondarySelect).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Thu Vân' })).not.toBeInTheDocument();
 

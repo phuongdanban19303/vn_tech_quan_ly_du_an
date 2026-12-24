@@ -33,7 +33,7 @@ export default function TaskAssigneeTabs({
             }`}
           >
             <Users className="w-3 h-3" />
-            Chính {primaryUser ? `(${primaryUser.fullName})` : ''}
+            Người 1 {primaryUser ? `(${primaryUser.fullName})` : ''}
           </button>
           <button
             type="button"
@@ -45,7 +45,7 @@ export default function TaskAssigneeTabs({
             }`}
           >
             <UserPlus className="w-3 h-3" />
-            Phụ {secondaryUser ? `(${secondaryUser.fullName})` : ''}
+            Người 2 {secondaryUser ? `(${secondaryUser.fullName})` : ''}
           </button>
         </div>
 
@@ -55,14 +55,14 @@ export default function TaskAssigneeTabs({
             onClick={() => setActiveRoleTab('secondary')}
             className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
           >
-            + Thêm người thứ 2 (Phụ)
+            + Thêm người thứ 2
           </button>
         )}
       </div>
 
       {activeRoleTab === 'primary' ? (
         <select
-          aria-label="Người thực hiện chính"
+          aria-label="Người thực hiện 1"
           disabled={disabledPrimary}
           value={primaryId}
           onChange={(e) => {
@@ -83,13 +83,13 @@ export default function TaskAssigneeTabs({
         </select>
       ) : (
         <select
-          aria-label="Người thực hiện phụ"
+          aria-label="Người thực hiện 2"
           disabled={disabledSecondary}
           value={secondaryId}
           onChange={(e) => onChangeSecondary(e.target.value)}
           className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white disabled:bg-slate-100"
         >
-          <option value="">-- Chưa chọn người phụ --</option>
+          <option value="">-- Chưa chọn người thứ 2 --</option>
           {users
             .filter((u) => !primaryId || u.id !== primaryId)
             .map((u) => (

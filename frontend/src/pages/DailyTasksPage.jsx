@@ -547,13 +547,14 @@ export default function DailyTasksPage({
                       </span>
                     )}
                     <span>
-                      Chính: <strong className="text-slate-700">{assignee ? assignee.fullName : 'Chờ nhận việc'}</strong>
+                      Người thực hiện:{' '}
+                      <strong className="text-slate-700">
+                        {assignee ? assignee.fullName : 'Chờ nhận việc'}
+                        {task.secondaryAssigneeId
+                          ? `, ${userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || task.secondaryAssigneeId}`
+                          : ''}
+                      </strong>
                     </span>
-                    {task.secondaryAssigneeId && (
-                      <span>
-                        Phụ: <strong className="text-slate-700">{userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || task.secondaryAssigneeId}</strong>
-                      </span>
-                    )}
                   </div>
 
                   {task.resultNote && (
@@ -703,7 +704,7 @@ export default function DailyTasksPage({
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (Chính / Phụ)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (tối đa 2 người)</label>
               <TaskAssigneeTabs
                 users={activeUsers}
                 primaryId={createForm.assigneeId}
@@ -794,7 +795,7 @@ export default function DailyTasksPage({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (Chính / Phụ)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (tối đa 2 người)</label>
               <TaskAssigneeTabs
                 users={activeUsers}
                 primaryId={editForm.assigneeId}

@@ -833,18 +833,12 @@ export default function ProjectTasksPage({
                               </select>
                             ) : assignee ? (
                               <span className="text-[11px] text-slate-700 font-medium px-2 py-0.5 rounded bg-slate-100">
-                                Chính: {renderUserLabel(assignee)}
+                                Người thực hiện: {renderUserLabel(assignee)}
+                                {(task.stepCode === 'DT_B1' || task.stepCode === 'DT_B2') && task.secondaryAssigneeId
+                                  ? `, ${userMap.get(task.secondaryAssigneeId) ? renderUserLabel(userMap.get(task.secondaryAssigneeId)) : (task.secondaryAssigneeName || task.secondaryAssigneeId)}`
+                                  : ''}
                               </span>
                             ) : null}
-                            {(task.stepCode === 'DT_B1' || task.stepCode === 'DT_B2') && task.secondaryAssigneeId && (() => {
-                              const secUser = userMap.get(task.secondaryAssigneeId);
-                              const secLabel = secUser ? renderUserLabel(secUser) : (task.secondaryAssigneeName || task.secondaryAssigneeId);
-                              return (
-                                <span className="text-[11px] text-slate-600">
-                                  Phụ: <strong className="font-medium text-slate-700">{secLabel}</strong>
-                                </span>
-                              );
-                            })()}
 
                             {isUnifiedWorkspace && task.bidPackageId && !task.projectId && onOpenBidPackage && (
                               <button
@@ -1117,8 +1111,8 @@ export default function ProjectTasksPage({
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 {createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2'
-                  ? 'Phân công nhân sự (Chính / Phụ)'
-                  : 'Giao nhân sự (hoặc bỏ trống)'}
+                  ? 'Người thực hiện (tối đa 2 người)'
+                  : 'Người thực hiện (hoặc bỏ trống)'}
               </label>
               {createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2' ? (
                 <TaskAssigneeTabs
@@ -1207,8 +1201,8 @@ export default function ProjectTasksPage({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     {editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2'
-                      ? 'Người phụ trách (Chính / Phụ)'
-                      : 'Người phụ trách'}
+                      ? 'Người thực hiện (tối đa 2 người)'
+                      : 'Người thực hiện'}
                   </label>
                   {editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2' ? (
                     <TaskAssigneeTabs
