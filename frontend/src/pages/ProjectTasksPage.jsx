@@ -835,7 +835,7 @@ export default function ProjectTasksPage({
                               <span className="text-[11px] text-slate-700 font-medium px-2 py-0.5 rounded bg-slate-100">
                                 Người thực hiện: {renderUserLabel(assignee)}
                                 {(task.stepCode === 'DT_B1' || task.stepCode === 'DT_B2') && task.secondaryAssigneeId
-                                  ? `, ${userMap.get(task.secondaryAssigneeId) ? renderUserLabel(userMap.get(task.secondaryAssigneeId)) : (task.secondaryAssigneeName || task.secondaryAssigneeId)}`
+                                  ? ` & ${userMap.get(task.secondaryAssigneeId) ? renderUserLabel(userMap.get(task.secondaryAssigneeId)) : (task.secondaryAssigneeName || task.secondaryAssigneeId)}`
                                   : ''}
                               </span>
                             ) : null}

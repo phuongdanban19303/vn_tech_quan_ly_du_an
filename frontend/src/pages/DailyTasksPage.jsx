@@ -551,7 +551,7 @@ export default function DailyTasksPage({
                       <strong className="text-slate-700">
                         {assignee ? assignee.fullName : 'Chờ nhận việc'}
                         {task.secondaryAssigneeId
-                          ? `, ${userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || task.secondaryAssigneeId}`
+                          ? ` & ${userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || task.secondaryAssigneeId}`
                           : ''}
                       </strong>
                     </span>

@@ -239,7 +239,7 @@ export default function TaskKanbanBoard({
                           <span className="text-[11px] font-medium text-slate-700 truncate">
                             {assignee.fullName}
                             {task.secondaryAssigneeId
-                              ? `, ${userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || '—'}`
+                              ? ` & ${userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || '—'}`
                               : ''}
                           </span>
                         </div>
