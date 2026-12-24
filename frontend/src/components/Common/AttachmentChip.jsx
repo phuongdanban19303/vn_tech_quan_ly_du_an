@@ -10,7 +10,8 @@ export default function AttachmentChip({
   scope,
   entityId,
   ownerAssigneeId = null,
-  label = null
+  label = null,
+  hideApproval = false
 }) {
   const { isLeader, canModifyDoc, onToggleAttachmentApproval, onRemoveAttachment } = useAuth();
   const { openFileViewer } = useFileViewer();
@@ -46,7 +47,7 @@ export default function AttachmentChip({
         </button>
       )}
 
-      {locked && (
+      {!hideApproval && locked && (
         <span
           title="Leader đã duyệt và khóa chỉnh sửa"
           className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-emerald-100 text-emerald-700 text-[10px] font-semibold"
@@ -56,7 +57,7 @@ export default function AttachmentChip({
         </span>
       )}
 
-      {isLeader && onToggleAttachmentApproval && (
+      {!hideApproval && isLeader && onToggleAttachmentApproval && (
         <button
           type="button"
           onClick={() => onToggleAttachmentApproval(scope, entityId, file.id, !locked)}

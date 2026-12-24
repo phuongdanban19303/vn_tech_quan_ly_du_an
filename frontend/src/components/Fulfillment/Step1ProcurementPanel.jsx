@@ -727,6 +727,9 @@ export default function Step1ProcurementPanel({
                           const latestDoc = uploaded[uploaded.length - 1];
                           const latestLocked = hasDoc && isDocumentApprovedLocked(latestDoc);
                           const canUploadThis = isLeader || (editable && !latestLocked);
+                          const hasReceivedMarker = uploaded.some(
+                            (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
+                          );
                           return (
                             <div
                               key={docType}
@@ -738,18 +741,33 @@ export default function Step1ProcurementPanel({
                                 <div className="font-semibold text-slate-800">{DOC_LABELS[docType]}</div>
                                 {hasDoc ? (
                                   <div className="mt-1 flex flex-wrap gap-1">
-                                    {uploaded.map((f) => (
-                                      <AttachmentChip
-                                        key={f.id}
-                                        file={f}
-                                        scope="procurement"
-                                        entityId={batch.id}
-                                        ownerAssigneeId={batch.assigneeId}
-                                      />
-                                    ))}
+                                    {uploaded.map((f) => {
+                                      const isReceived = f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical';
+                                      if (isReceived) {
+                                        return (
+                                          <span
+                                            key={f.id}
+                                            className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
+                                          >
+                                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                            Đã nhận
+                                          </span>
+                                        );
+                                      }
+                                      return (
+                                        <AttachmentChip
+                                          key={f.id}
+                                          file={f}
+                                          scope="procurement"
+                                          entityId={batch.id}
+                                          ownerAssigneeId={batch.assigneeId}
+                                          hideApproval
+                                        />
+                                      );
+                                    })}
                                   </div>
                                 ) : (
-                                  <div className="text-[11px] text-amber-700 mt-0.5">Chưa tải chứng từ</div>
+                                  <div className="text-[11px] text-amber-700 mt-0.5">Chưa nhận chứng từ</div>
                                 )}
                               </div>
                               {canUploadThis && (
@@ -757,8 +775,10 @@ export default function Step1ProcurementPanel({
                                   <SmartFileUploader
                                     buttonLabel="Tải file"
                                     folderButtonLabel="Thư mục"
+                                    allowHardCopy={!hasReceivedMarker}
                                     hardCopyButtonLabel="Đã nhận"
                                     hardCopyLabel="Đã nhận"
+                                    hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
                                     hint=""
                                     existingFiles={uploaded}
                                     onUploadFile={(file, meta) => handleUploadDocFile(batch.id, docType, file, meta)}

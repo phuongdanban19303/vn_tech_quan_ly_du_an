@@ -40,6 +40,7 @@ export default function SmartFileUploader({
   allowHardCopy = true,
   hardCopyButtonLabel = '+ Bản cứng (Giấy)',
   hardCopyLabel = 'Bản cứng (Giấy)',
+  hardCopyButtonClass = 'bg-amber-50 border-amber-300 hover:bg-amber-100 text-amber-800',
   onUploadFile,
   onError
 }) {
@@ -339,7 +340,7 @@ export default function SmartFileUploader({
               type="button"
               disabled={disabled || singleBusy}
               onClick={handleAddHardCopy}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${hardCopyButtonClass}`}
             >
               <FileText className="w-3 h-3" />
               {hardCopyButtonLabel}
