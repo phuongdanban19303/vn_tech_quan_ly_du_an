@@ -75,7 +75,7 @@ export default function Step2EstimationPanel({
         <div>
           <h3 className="text-sm font-bold text-slate-900">Bước 2: Lập dự toán</h3>
           <p className="text-xs text-slate-500">
-            Cần gán người lập dự toán và tải file dự toán (.xlsx/.pdf/.docx) để mở khóa Bước 3.
+            Gán người lập dự toán và tải file dự toán (.xlsx/.pdf/.docx).
           </p>
         </div>
         <span className="px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 text-xs font-medium">

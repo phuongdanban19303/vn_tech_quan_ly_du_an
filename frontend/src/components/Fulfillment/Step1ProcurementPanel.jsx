@@ -79,15 +79,13 @@ function getDestinationMeta(batch, locMap) {
     return {
       icon: MapPin,
       badgeCls: 'bg-sky-50 text-sky-800 border-sky-200',
-      label: `Địa điểm lắp đặt: ${loc?.name || batch.hubLocationNote || batch.destinationLocationNodeId}`,
-      subNote: 'Chuyển sang B2 giao nhận'
+      label: `Địa điểm lắp đặt: ${loc?.name || batch.hubLocationNote || batch.destinationLocationNodeId}`
     };
   }
   return {
     icon: MapPin,
     badgeCls: 'bg-slate-50 text-slate-700 border-slate-200',
-    label: batch.hubLocationNote ? `Địa điểm lắp đặt: ${batch.hubLocationNote}` : 'Chưa chọn điểm lắp đặt',
-    subNote: 'Chuyển sang B2 giao nhận'
+    label: batch.hubLocationNote ? `Địa điểm lắp đặt: ${batch.hubLocationNote}` : 'Chưa chọn điểm lắp đặt'
   };
 }
 
@@ -500,7 +498,6 @@ export default function Step1ProcurementPanel({
                         <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border font-semibold ${destMeta.badgeCls}`}>
                           <DestIcon className="w-3.5 h-3.5 shrink-0" />
                           <span>{destMeta.label}</span>
-                          <span className="text-[10px] opacity-80 font-normal">({destMeta.subNote})</span>
                         </span>
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">
                           Thuế: {batch.taxType === 'TRUC_TIEP' ? 'Thu trực tiếp' : (batch.taxType === 'KHONG_CO' ? 'Không có' : 'VAT')}

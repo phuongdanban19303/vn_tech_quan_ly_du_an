@@ -59,7 +59,7 @@ export default function Step1QuotationPanel({
         <div>
           <h3 className="text-sm font-bold text-slate-900">Bước 1: Báo giá</h3>
           <p className="text-xs text-slate-500">
-            Tải file báo giá (.doc, .docx, .pdf, .xlsx), gửi khách hàng và chốt kết quả. Chỉ khi <strong>Thành công</strong> mới mở khóa Bước 2.
+            Tải file báo giá (.doc, .docx, .pdf, .xlsx), gửi khách hàng và chốt kết quả.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
