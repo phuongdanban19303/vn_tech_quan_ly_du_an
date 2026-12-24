@@ -271,8 +271,11 @@ export function createDeliveryBatch(
   const shippingCost = data.shippingCost !== undefined
     ? requireNumber(data.shippingCost, 'Chi phí vận chuyển', 0, true)
     : 0;
+  const forwardShippingCost = data.forwardShippingCost !== undefined
+    ? requireNumber(data.forwardShippingCost, 'Chi phí vận chuyển Bước 2.1', 0, true)
+    : 0;
   const extraCosts = validateCostItems(data.extraCosts, 'chi phí phát sinh giao nhận');
-  const totalDeliveryCost = computeTotalDeliveryCost(shippingCost, extraCosts);
+  const totalDeliveryCost = computeTotalDeliveryCost(shippingCost + forwardShippingCost, extraCosts);
 
   const handoverReceiptFiles = Array.isArray(data.handoverReceiptFiles) ? [...data.handoverReceiptFiles] : [];
   const status = data.status !== undefined && data.status !== null && data.status !== ''
@@ -295,8 +298,19 @@ export function createDeliveryBatch(
     offsiteWarehouseNote,
     assigneeId: assignee.id,
     locationNodeId: locationNode.id,
+    senderContactName: optionalString(data.senderContactName, 'Người giao hàng'),
+    senderContactPhone: optionalString(data.senderContactPhone, 'SĐT người giao hàng'),
     receiverContactName: optionalString(data.receiverContactName, 'Đầu mối nhận hàng') || (primaryContact ? primaryContact.contactName : ''),
     receiverContactPhone: optionalString(data.receiverContactPhone, 'SĐT đầu mối nhận hàng') || (primaryContact ? primaryContact.phone : ''),
+    forwardCarrierId: data.forwardCarrierId || null,
+    forwardCarrierName: optionalString(data.forwardCarrierName, 'Đơn vị vận chuyển Bước 2.1'),
+    forwardCarrierPhone: optionalString(data.forwardCarrierPhone, 'SĐT vận chuyển Bước 2.1'),
+    forwardAssigneeId: data.forwardAssigneeId || null,
+    forwardLocationNodeId: data.forwardLocationNodeId || null,
+    forwardShippingCost,
+    forwardPlannedAt: optionalIsoTimestamp(data.forwardPlannedAt, 'Ngày chuyển tiếp Bước 2.1'),
+    forwardStatus: data.forwardStatus || 'pending',
+    forwardNote: optionalString(data.forwardNote, 'Ghi chú Bước 2.1'),
     plannedDeliveryAt: optionalIsoTimestamp(data.plannedDeliveryAt, 'Ngày dự kiến giao'),
     deliveredAt: optionalIsoTimestamp(data.deliveredAt, 'Ngày giao thực tế'),
     deliveryTermsNote: optionalString(data.deliveryTermsNote, 'Lưu ý giao nhận'),
@@ -389,10 +403,13 @@ export function updateDeliveryBatch(delivery, patch, { users = [], locations = [
   const shippingCost = updates.shippingCost !== undefined
     ? requireNumber(updates.shippingCost, 'Chi phí vận chuyển', 0, true)
     : current.shippingCost;
+  const forwardShippingCost = updates.forwardShippingCost !== undefined
+    ? requireNumber(updates.forwardShippingCost, 'Chi phí vận chuyển Bước 2.1', 0, true)
+    : (Number(current.forwardShippingCost) || 0);
   const extraCosts = updates.extraCosts !== undefined
     ? validateCostItems(updates.extraCosts, 'chi phí phát sinh giao nhận')
     : (current.extraCosts || []);
-  const totalDeliveryCost = computeTotalDeliveryCost(shippingCost, extraCosts);
+  const totalDeliveryCost = computeTotalDeliveryCost(shippingCost + forwardShippingCost, extraCosts);
 
   const status = updates.status !== undefined
     ? assertEnumValue(updates.status, VALID_DELIVERY_STATUSES, 'Trạng thái giao nhận')
@@ -407,12 +424,35 @@ export function updateDeliveryBatch(delivery, patch, { users = [], locations = [
     offsiteWarehouseNote,
     assigneeId,
     locationNodeId,
+    senderContactName: updates.senderContactName !== undefined
+      ? optionalString(updates.senderContactName, 'Người giao hàng')
+      : (current.senderContactName || ''),
+    senderContactPhone: updates.senderContactPhone !== undefined
+      ? optionalString(updates.senderContactPhone, 'SĐT người giao hàng')
+      : (current.senderContactPhone || ''),
     receiverContactName: updates.receiverContactName !== undefined
       ? optionalString(updates.receiverContactName, 'Đầu mối nhận hàng')
       : current.receiverContactName,
     receiverContactPhone: updates.receiverContactPhone !== undefined
       ? optionalString(updates.receiverContactPhone, 'SĐT đầu mối nhận hàng')
       : current.receiverContactPhone,
+    forwardCarrierId: updates.forwardCarrierId !== undefined ? (updates.forwardCarrierId || null) : (current.forwardCarrierId || null),
+    forwardCarrierName: updates.forwardCarrierName !== undefined
+      ? optionalString(updates.forwardCarrierName, 'Đơn vị vận chuyển Bước 2.1')
+      : (current.forwardCarrierName || ''),
+    forwardCarrierPhone: updates.forwardCarrierPhone !== undefined
+      ? optionalString(updates.forwardCarrierPhone, 'SĐT vận chuyển Bước 2.1')
+      : (current.forwardCarrierPhone || ''),
+    forwardAssigneeId: updates.forwardAssigneeId !== undefined ? (updates.forwardAssigneeId || null) : (current.forwardAssigneeId || null),
+    forwardLocationNodeId: updates.forwardLocationNodeId !== undefined ? (updates.forwardLocationNodeId || null) : (current.forwardLocationNodeId || null),
+    forwardShippingCost,
+    forwardPlannedAt: updates.forwardPlannedAt !== undefined
+      ? optionalIsoTimestamp(updates.forwardPlannedAt, 'Ngày chuyển tiếp Bước 2.1')
+      : (current.forwardPlannedAt || null),
+    forwardStatus: updates.forwardStatus !== undefined ? (updates.forwardStatus || 'pending') : (current.forwardStatus || 'pending'),
+    forwardNote: updates.forwardNote !== undefined
+      ? optionalString(updates.forwardNote, 'Ghi chú Bước 2.1')
+      : (current.forwardNote || ''),
     plannedDeliveryAt: updates.plannedDeliveryAt !== undefined
       ? optionalIsoTimestamp(updates.plannedDeliveryAt, 'Ngày dự kiến giao')
       : current.plannedDeliveryAt,

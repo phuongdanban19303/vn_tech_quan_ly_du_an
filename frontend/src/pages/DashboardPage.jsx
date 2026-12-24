@@ -188,7 +188,7 @@ export default function DashboardPage({
               onClick={() => onNavigateTab('fulfillment')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
             >
-              Mở Quy trình Cấp hàng (B1–B5) <ArrowRight className="w-3.5 h-3.5" />
+              Mở Quy trình Cấp hàng (B1–B4) <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-lg">

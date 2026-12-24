@@ -229,6 +229,7 @@ export default function ProjectPickerModal({
                 const isPinned = pinnedSet.has(proj.id);
                 const done = isCompletedProject(proj);
                 const realProjectId = proj.projectId || null;
+                const realBidId = proj.bidPackageId || null;
 
                 return (
                   <div
@@ -286,22 +287,22 @@ export default function ProjectPickerModal({
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {isLeader && realProjectId && onDeleteProject && (
+                        {isLeader && (realProjectId || realBidId) && onDeleteProject && (
                           <button
                             type="button"
                             onClick={async (e) => {
                               e.stopPropagation();
                               const ok = await confirmDelete({
-                                title: 'Xác nhận xóa dự án',
-                                message: `Xóa dự án "${proj.name}" (${proj.code}) cùng toàn bộ dữ liệu liên quan?`,
-                                confirmLabel: 'Xóa dự án'
+                                title: realProjectId ? 'Xác nhận xóa dự án' : 'Xác nhận xóa gói thầu',
+                                message: `Xóa "${proj.name}" (${proj.code}) cùng toàn bộ dữ liệu liên quan?`,
+                                confirmLabel: realProjectId ? 'Xóa dự án' : 'Xóa gói thầu'
                               });
                               if (ok) {
-                                onDeleteProject(realProjectId);
+                                onDeleteProject(proj);
                               }
                             }}
                             aria-label={`Xóa dự án ${proj.code}`}
-                            title="Xóa dự án"
+                            title={realProjectId ? 'Xóa dự án' : 'Xóa gói thầu'}
                             className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

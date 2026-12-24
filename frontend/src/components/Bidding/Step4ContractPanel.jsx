@@ -12,6 +12,7 @@ import AttachmentChip from '../Common/AttachmentChip.jsx';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import DateTimeInput from '../Common/DateTimeInput.jsx';
 
 export default function Step4ContractPanel({
   pkg,
@@ -121,11 +122,10 @@ export default function Step4ContractPanel({
         </div>
         <div>
           <label className="block font-medium text-slate-700 mb-1">Thời gian ký thực tế</label>
-          <input
-            type="datetime-local"
+          <DateTimeInput
+            ariaLabel="Thời gian ký thực tế"
             value={form.signedAtLocal}
-            onChange={(e) => setForm({ ...form, signedAtLocal: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            onChange={(val) => setForm({ ...form, signedAtLocal: val })}
           />
         </div>
         <div className="md:col-span-2">
@@ -207,26 +207,15 @@ export default function Step4ContractPanel({
           )}
         </div>
 
-        {step4.signStatus === 'da_ky' && (
-          pkg.linkedProjectId ? (
-            <button
-              type="button"
-              onClick={() => onOpenLinkedProject(pkg.linkedProjectId)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold cursor-pointer"
-            >
-              <ArrowRightCircle className="w-4 h-4" />
-              Mở Dự án triển khai ({pkg.linkedProjectId})
-            </button>
-          ) : isLeader ? (
-            <button
-              type="button"
-              onClick={onConvertToProject}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
-            >
-              <ArrowRightCircle className="w-4 h-4" />
-              Chuyển sang Dự án triển khai
-            </button>
-          ) : null
+        {step4.signStatus === 'da_ky' && !pkg.linkedProjectId && isLeader && (
+          <button
+            type="button"
+            onClick={onConvertToProject}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
+          >
+            <ArrowRightCircle className="w-4 h-4" />
+            Chuyển sang Dự án triển khai
+          </button>
         )}
       </div>
     </div>

@@ -70,6 +70,39 @@ public class DeliveryBatchEntity {
     @Column(name = "receiver_contact_phone", length = 64)
     private String receiverContactPhone = "";
 
+    @Column(name = "sender_contact_name")
+    private String senderContactName = "";
+
+    @Column(name = "sender_contact_phone", length = 64)
+    private String senderContactPhone = "";
+
+    @Column(name = "forward_carrier_id", length = 64)
+    private String forwardCarrierId;
+
+    @Column(name = "forward_carrier_name")
+    private String forwardCarrierName = "";
+
+    @Column(name = "forward_carrier_phone", length = 64)
+    private String forwardCarrierPhone = "";
+
+    @Column(name = "forward_assignee_id", length = 64)
+    private String forwardAssigneeId;
+
+    @Column(name = "forward_location_node_id", length = 64)
+    private String forwardLocationNodeId;
+
+    @Column(name = "forward_shipping_cost")
+    private Double forwardShippingCost = 0.0;
+
+    @Column(name = "forward_planned_at", length = 64)
+    private String forwardPlannedAt;
+
+    @Column(name = "forward_status", length = 32)
+    private String forwardStatus = "pending";
+
+    @Column(name = "forward_note", columnDefinition = "TEXT")
+    private String forwardNote = "";
+
     @Column(name = "planned_delivery_at", length = 64)
     private String plannedDeliveryAt;
 
@@ -133,6 +166,28 @@ public class DeliveryBatchEntity {
     public void setReceiverContactName(String receiverContactName) { this.receiverContactName = receiverContactName; }
     public String getReceiverContactPhone() { return receiverContactPhone; }
     public void setReceiverContactPhone(String receiverContactPhone) { this.receiverContactPhone = receiverContactPhone; }
+    public String getSenderContactName() { return senderContactName; }
+    public void setSenderContactName(String senderContactName) { this.senderContactName = senderContactName != null ? senderContactName : ""; }
+    public String getSenderContactPhone() { return senderContactPhone; }
+    public void setSenderContactPhone(String senderContactPhone) { this.senderContactPhone = senderContactPhone != null ? senderContactPhone : ""; }
+    public String getForwardCarrierId() { return forwardCarrierId; }
+    public void setForwardCarrierId(String forwardCarrierId) { this.forwardCarrierId = forwardCarrierId; }
+    public String getForwardCarrierName() { return forwardCarrierName; }
+    public void setForwardCarrierName(String forwardCarrierName) { this.forwardCarrierName = forwardCarrierName != null ? forwardCarrierName : ""; }
+    public String getForwardCarrierPhone() { return forwardCarrierPhone; }
+    public void setForwardCarrierPhone(String forwardCarrierPhone) { this.forwardCarrierPhone = forwardCarrierPhone != null ? forwardCarrierPhone : ""; }
+    public String getForwardAssigneeId() { return forwardAssigneeId; }
+    public void setForwardAssigneeId(String forwardAssigneeId) { this.forwardAssigneeId = forwardAssigneeId; }
+    public String getForwardLocationNodeId() { return forwardLocationNodeId; }
+    public void setForwardLocationNodeId(String forwardLocationNodeId) { this.forwardLocationNodeId = forwardLocationNodeId; }
+    public Double getForwardShippingCost() { return forwardShippingCost; }
+    public void setForwardShippingCost(Double forwardShippingCost) { this.forwardShippingCost = forwardShippingCost != null ? forwardShippingCost : 0.0; }
+    public String getForwardPlannedAt() { return forwardPlannedAt; }
+    public void setForwardPlannedAt(String forwardPlannedAt) { this.forwardPlannedAt = forwardPlannedAt; }
+    public String getForwardStatus() { return forwardStatus; }
+    public void setForwardStatus(String forwardStatus) { this.forwardStatus = forwardStatus != null ? forwardStatus : "pending"; }
+    public String getForwardNote() { return forwardNote; }
+    public void setForwardNote(String forwardNote) { this.forwardNote = forwardNote != null ? forwardNote : ""; }
     public String getPlannedDeliveryAt() { return plannedDeliveryAt; }
     public void setPlannedDeliveryAt(String plannedDeliveryAt) { this.plannedDeliveryAt = plannedDeliveryAt; }
     public String getDeliveredAt() { return deliveredAt; }

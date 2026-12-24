@@ -186,6 +186,13 @@ function validateOptionalProcurementItems(items, projectId, allocations = [], pr
     const requiresInstallation = item.requiresInstallation !== undefined && item.requiresInstallation !== null
       ? Boolean(item.requiresInstallation)
       : (allocation ? allocation.requiresInstallation !== false : (product ? product.defaultRequiresInstallation !== false : true));
+    const itemTaxType = item.taxType !== undefined && item.taxType !== null && item.taxType !== ''
+      ? assertEnumValue(String(item.taxType).toUpperCase(), VALID_TAX_TYPES, 'Loại thuế NCC sản phẩm')
+      : PROCUREMENT_TAX_TYPES.VAT;
+    const itemExpectedDocTypes = Array.isArray(item.expectedDocTypes)
+      ? Array.from(new Set(item.expectedDocTypes.map((d) => String(d || '').trim().toUpperCase()).filter((d) => VALID_PROCUREMENT_DOC_TYPES.includes(d))))
+      : [];
+    const itemHasWarranty = Boolean(item.hasWarranty);
 
     return {
       allocationId: allocation ? allocation.id : (rawAllocId || null),
@@ -198,6 +205,9 @@ function validateOptionalProcurementItems(items, projectId, allocations = [], pr
       lineTotal,
       originType,
       requiresInstallation,
+      taxType: itemTaxType,
+      expectedDocTypes: itemExpectedDocTypes,
+      hasWarranty: itemHasWarranty,
       note: optionalString(item.note, 'Ghi chú sản phẩm')
     };
   });

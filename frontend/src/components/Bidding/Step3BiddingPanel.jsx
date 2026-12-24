@@ -1,17 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Clock, AlertTriangle, CheckCircle2, XCircle, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, XCircle } from 'lucide-react';
 import { evaluateStep3Bidding } from '../../domain/bidding-step3-sla.js';
 import {
-  SLA_RATING_LABELS,
   formatDurationDaysHours,
-  formatVnDateTime,
   fromDatetimeLocalVn,
   toDatetimeLocalVn
 } from '../../utils/biddingFormatters.js';
-import { nowDatetimeLocalVn } from '../../utils/dateTimeDefaults.js';
+import { endOfDayDatetimeLocalVn, nowDatetimeLocalVn } from '../../utils/dateTimeDefaults.js';
 import Step3DocumentChecklist from './Step3DocumentChecklist.jsx';
 import Step3TimeSummary from './Step3TimeSummary.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import DateTimeInput from '../Common/DateTimeInput.jsx';
 
 export default function Step3BiddingPanel({
   pkg,
@@ -36,7 +35,7 @@ export default function Step3BiddingPanel({
   const [configForm, setConfigForm] = useState({
     assigneeId: step3.assigneeId || defaultUser?.id || '',
     biddingStartAtLocal: toDatetimeLocalVn(step3.biddingStartAt) || nowDatetimeLocalVn(),
-    submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline) || nowDatetimeLocalVn(),
+    submissionDeadlineLocal: toDatetimeLocalVn(step3.submissionDeadline) || endOfDayDatetimeLocalVn(),
     resultNote: step3.resultNote || ''
   });
 
@@ -50,8 +49,6 @@ export default function Step3BiddingPanel({
   }, [pkg.id, step3.assigneeId, step3.biddingStartAt, step3.submissionDeadline, step3.resultNote, users.length]);
 
   const evaluation = useMemo(() => evaluateStep3Bidding(step3, nowIso), [step3, nowIso]);
-  const slaMeta = SLA_RATING_LABELS[evaluation.slaRating] || SLA_RATING_LABELS.CHUA_HOAN_THANH;
-  const projectedMeta = SLA_RATING_LABELS[evaluation.projectedRating] || SLA_RATING_LABELS.CHUA_HOAN_THANH;
 
   const handleSaveConfig = (e) => {
     e.preventDefault();
@@ -67,80 +64,8 @@ export default function Step3BiddingPanel({
     }
   };
 
-  const bannerStyles = {
-    good: 'bg-emerald-50 border-emerald-200 text-emerald-900',
-    encourage: 'bg-blue-50 border-blue-200 text-blue-900',
-    warning_48h: 'bg-amber-50 border-amber-300 text-amber-900',
-    warning_24h: 'bg-orange-50 border-orange-300 text-orange-900',
-    critical_5h: 'bg-rose-50 border-rose-300 text-rose-900',
-    overdue: 'bg-rose-100 border-rose-400 text-rose-950',
-    info: 'bg-slate-50 border-slate-200 text-slate-800',
-    none: 'bg-slate-50 border-slate-200 text-slate-700'
-  };
-
   return (
     <div className="space-y-5">
-      {/* Banner SLA & Khuyến khích / Cảnh báo */}
-      <div className={`rounded-xl border p-4 space-y-3 ${bannerStyles[evaluation.alertLevel] || bannerStyles.info}`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            {evaluation.alertLevel === 'good' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            ) : evaluation.alertLevel === 'critical_5h' || evaluation.alertLevel === 'overdue' ? (
-              <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-            )}
-            <div>
-              <div className="text-sm font-bold">{evaluation.encouragementMessage}</div>
-              {isInitialized && (
-                <div className="text-xs opacity-90 mt-0.5 flex flex-wrap gap-3">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    Hạn nộp thầu: <strong>{formatVnDateTime(step3.submissionDeadline)}</strong>
-                  </span>
-                  <span>
-                    Còn tới hạn: <strong>{formatDurationDaysHours(evaluation.remainingHoursToDeadline)}</strong>
-                  </span>
-                  <span>
-                    Quỹ tới mốc sớm 2 ngày (T-48h):{' '}
-                    <strong>
-                      {evaluation.remainingHoursToTwoDayBuffer >= 0
-                        ? `còn ${formatDurationDaysHours(evaluation.remainingHoursToTwoDayBuffer)}`
-                        : `đã qua ${formatDurationDaysHours(evaluation.remainingHoursToTwoDayBuffer)}`}
-                    </strong>
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col items-end gap-1 text-xs">
-            <span className={`px-2.5 py-1 rounded-full border font-semibold ${slaMeta.badgeClass}`}>
-              Xếp loại SLA: {slaMeta.label}
-            </span>
-            {!evaluation.allRequiredUploaded && isInitialized && (
-              <span className="text-[11px] opacity-80">
-                Dự kiến nếu nộp ngay: <strong>{projectedMeta.label}</strong>
-              </span>
-            )}
-          </div>
-        </div>
-
-        {evaluation.alerts.length > 0 && (
-          <div className="space-y-1 pt-2 border-t border-black/10 text-xs">
-            {evaluation.alerts.map((alert, idx) => (
-              <div key={`${alert.code}-${idx}`} className="flex items-start gap-1.5">
-                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/70 border border-black/10 font-semibold">
-                  {alert.code}
-                </span>
-                <span>{alert.message}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
       {/* Form cấu hình khung thời gian Bước 3 (đã bỏ trường Phòng ban) */}
       <form onSubmit={handleSaveConfig} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
@@ -171,22 +96,21 @@ export default function Step3BiddingPanel({
           </div>
           <div>
             <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu dự thầu <span className="text-rose-500">*</span></label>
-            <input
-              type="datetime-local"
+            <DateTimeInput
               required
+              ariaLabel="Ngày bắt đầu dự thầu"
               value={configForm.biddingStartAtLocal}
-              onChange={(e) => setConfigForm({ ...configForm, biddingStartAtLocal: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+              onChange={(val) => setConfigForm({ ...configForm, biddingStartAtLocal: val })}
             />
           </div>
           <div>
             <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ kết thúc dự thầu <span className="text-rose-500">*</span></label>
-            <input
-              type="datetime-local"
+            <DateTimeInput
               required
+              ariaLabel="Ngày kết thúc dự thầu"
+              defaultTime="endOfDay"
               value={configForm.submissionDeadlineLocal}
-              onChange={(e) => setConfigForm({ ...configForm, submissionDeadlineLocal: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+              onChange={(val) => setConfigForm({ ...configForm, submissionDeadlineLocal: val })}
             />
           </div>
         </div>

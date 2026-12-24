@@ -35,6 +35,7 @@ public class SchemaCompatibilityRunner implements ApplicationRunner {
         }
         migrateProjectTasksLifecycleColumns();
         migrateUsersTelegramColumns();
+        migrateDeliveryBatchesColumns();
     }
 
     private boolean isPostgreSql() {
@@ -104,6 +105,12 @@ public class SchemaCompatibilityRunner implements ApplicationRunner {
         runStep("add users.must_change_password", () -> jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE"));
         runStep("add project_tasks.secondary_assignee_id", () -> jdbcTemplate.execute("ALTER TABLE project_tasks ADD COLUMN IF NOT EXISTS secondary_assignee_id VARCHAR(64)"));
         runStep("add daily_tasks.secondary_assignee_id", () -> jdbcTemplate.execute("ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS secondary_assignee_id VARCHAR(64)"));
+    }
+
+    private void migrateDeliveryBatchesColumns() {
+        runStep("drop delivery_batches.location_node_id not null", () -> jdbcTemplate.execute("ALTER TABLE delivery_batches ALTER COLUMN location_node_id DROP NOT NULL"));
+        runStep("drop delivery_batches.forward_shipping_cost not null", () -> jdbcTemplate.execute("ALTER TABLE delivery_batches ALTER COLUMN forward_shipping_cost DROP NOT NULL"));
+        runStep("drop procurement_batches.destination_location_node_id not null", () -> jdbcTemplate.execute("ALTER TABLE procurement_batches ALTER COLUMN destination_location_node_id DROP NOT NULL"));
     }
 
     private void runStep(String label, Runnable sqlStep) {

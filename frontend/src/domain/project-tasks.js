@@ -32,9 +32,9 @@ export const PROJECT_TASK_STEP_LABELS = Object.freeze({
   DT_B4: 'ĐT · B4 Ký HĐ & Bàn giao',
   B1: 'B1 · Đơn nhập mua',
   B2: 'B2 · Giao nhận',
-  B3: 'B3 · Phân loại LĐ',
-  B4: 'B4 · Thi công (Có LĐ)',
-  B5: 'B5 · Bàn giao Nghiệm thu',
+  B3: 'B3 · Thi công (Có LĐ)',
+  B4: 'B4 · Bàn giao Nghiệm thu',
+  B5: 'B4 · Bàn giao Nghiệm thu (cũ)',
   CHUNG: 'Việc chung Dự án'
 });
 
@@ -84,62 +84,27 @@ export const DEFAULT_EXECUTION_TASK_TEMPLATE = Object.freeze([
     phase: PROJECT_TASK_PHASES.EXECUTION,
     stepCode: PROJECT_TASK_STEPS.B1,
     sortOrder: 1,
-    title: 'Rà soát danh mục & định mức hàng hóa hợp đồng',
-    description: 'Kiểm tra mã hàng, số lượng theo hợp đồng và chuẩn bị định mức đối soát.'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B1,
-    sortOrder: 2,
     title: 'Lập Đơn nhập mua & đặt hàng Nhà cung cấp',
-    description: 'Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao và địa điểm nhận hàng (TH1/TH2/TH3).'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B1,
-    sortOrder: 3,
-    title: 'Thu thập Hóa đơn đầu vào & CO-CQ / GTCNXX',
-    description: 'Kiểm tra và tải lên đầy đủ chứng từ đầu vào khi hàng về.'
+    description: 'Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao, chứng từ đầu vào & địa điểm nhận hàng.'
   },
   {
     phase: PROJECT_TASK_PHASES.EXECUTION,
     stepCode: PROJECT_TASK_STEPS.B2,
-    sortOrder: 4,
-    title: 'Điều phối lịch giao nhận đến điểm trường / kho',
-    description: 'Liên hệ đầu mối nhận hàng tại trường hoặc kho tạm để chốt lịch bàn giao.'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B2,
-    sortOrder: 5,
-    title: 'Cập nhật chi phí vận chuyển & Biên bản giao nhận',
-    description: 'Ghi nhận chi phí phát sinh (nếu có) và tải biên bản giao nhận có xác nhận.'
+    sortOrder: 2,
+    title: 'Điều phối giao nhận hàng hóa & Biên bản bàn giao',
+    description: 'Nhận hàng tại Kho Công ty / Điểm tập kết / Điểm lắp đặt, chuyển tiếp & lưu biên bản bàn giao.'
   },
   {
     phase: PROJECT_TASK_PHASES.EXECUTION,
     stepCode: PROJECT_TASK_STEPS.B3,
-    sortOrder: 6,
-    title: 'Kiểm tra phân loại hàng Có lắp đặt / Không lắp đặt',
-    description: 'Đối chiếu các đơn/lô hàng đã giao xong để chuyển luồng thi công hoặc sang nghiệm thu.'
+    sortOrder: 3,
+    title: 'Tổ chức thi công lắp đặt & theo dõi tiến độ',
+    description: 'Giao đội thợ lắp đặt các mặt hàng Có LĐ, theo dõi tiến độ & chi phí thi công.'
   },
   {
     phase: PROJECT_TASK_PHASES.EXECUTION,
     stepCode: PROJECT_TASK_STEPS.B4,
-    sortOrder: 7,
-    title: 'Phân công đội thợ / nhân công thi công lắp đặt',
-    description: 'Giao thợ lắp đặt tại các điểm trường, theo dõi tiến độ & ngày thợ cam kết.'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B4,
-    sortOrder: 8,
-    title: 'Nghiệm thu lắp đặt & chốt chi phí thi công',
-    description: 'Xác nhận hoàn thành tại điểm, cập nhật chi phí nhân công / phụ cấp & cam kết thanh toán.'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B5,
-    sortOrder: 9,
+    sortOrder: 4,
     title: 'Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng',
     description: 'Thu thập đủ hồ sơ ký kết từ các điểm trường và trình Leader duyệt đóng dự án.'
   }

@@ -187,6 +187,9 @@ export const backendAdapter = {
   bulkCreateLocations(projectId, rows) {
     return apiRequest('/api/locations/bulk', { method: 'POST', body: { projectId, rows } });
   },
+  updateLocation(id, patch) {
+    return apiRequest(`/api/locations/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
+  },
 
   // Allocations / BOM
   importProjectBom(projectId, rows, options = {}) {
@@ -391,6 +394,9 @@ export const backendAdapter = {
   // Bidding (4 Steps)
   createBidPackage(input) {
     return apiRequest('/api/bid-packages', { method: 'POST', body: input });
+  },
+  deleteBidPackage(id) {
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
   updateBidStep1(bidId, patch) {
     return apiRequest(`/api/bid-packages/${encodeURIComponent(bidId)}/step1`, { method: 'PATCH', body: patch });

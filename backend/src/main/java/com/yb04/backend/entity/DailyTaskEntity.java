@@ -28,7 +28,7 @@ public class DailyTaskEntity {
     @Column(nullable = false)
     private String title;
 
-    @Column(columnDefinition = "TEXT DEFAULT ''")
+    @Column(columnDefinition = "TEXT")
     private String description = "";
 
     @Column(name = "assignee_id", length = 64)
@@ -37,10 +37,10 @@ public class DailyTaskEntity {
     @Column(name = "secondary_assignee_id", length = 64)
     private String secondaryAssigneeId;
 
-    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'medium' NOT NULL")
+    @Column(nullable = false, length = 32)
     private String priority = "medium";
 
-    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'backlog' NOT NULL")
+    @Column(nullable = false, length = 32)
     private String status = "backlog";
 
     @Column(name = "created_date", nullable = false, length = 32)
@@ -55,7 +55,7 @@ public class DailyTaskEntity {
     @Column(name = "completed_at", length = 64)
     private String completedAt;
 
-    @Column(name = "result_note", columnDefinition = "TEXT DEFAULT ''")
+    @Column(name = "result_note", columnDefinition = "TEXT")
     private String resultNote = "";
 
     @JdbcTypeCode(SqlTypes.JSON)

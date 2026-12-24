@@ -65,23 +65,13 @@ public class ProjectTasksService {
     );
 
     private static final List<TemplateDef> DEFAULT_EXECUTION_TEMPLATE = List.of(
-            new TemplateDef(PHASE_EXECUTION, "B1", 1, "Rà soát danh mục & định mức hàng hóa hợp đồng",
-                    "Kiểm tra mã hàng, số lượng theo hợp đồng và chuẩn bị định mức đối soát."),
-            new TemplateDef(PHASE_EXECUTION, "B1", 2, "Lập Đơn nhập mua & đặt hàng Nhà cung cấp",
-                    "Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao và địa điểm nhận hàng (TH1/TH2/TH3)."),
-            new TemplateDef(PHASE_EXECUTION, "B1", 3, "Thu thập Hóa đơn đầu vào & CO-CQ / GTCNXX",
-                    "Kiểm tra và tải lên đầy đủ chứng từ đầu vào khi hàng về."),
-            new TemplateDef(PHASE_EXECUTION, "B2", 4, "Điều phối lịch giao nhận đến điểm trường / kho",
-                    "Liên hệ đầu mối nhận hàng tại trường hoặc kho tạm để chốt lịch bàn giao."),
-            new TemplateDef(PHASE_EXECUTION, "B2", 5, "Cập nhật chi phí vận chuyển & Biên bản giao nhận",
-                    "Ghi nhận chi phí phát sinh (nếu có) và tải biên bản giao nhận có xác nhận."),
-            new TemplateDef(PHASE_EXECUTION, "B3", 6, "Kiểm tra phân loại hàng Có lắp đặt / Không lắp đặt",
-                    "Đối chiếu các đơn/lô hàng đã giao xong để chuyển luồng thi công hoặc sang nghiệm thu."),
-            new TemplateDef(PHASE_EXECUTION, "B4", 7, "Phân công đội thợ / nhân công thi công lắp đặt",
-                    "Giao thợ lắp đặt tại các điểm trường, theo dõi tiến độ & ngày thợ cam kết."),
-            new TemplateDef(PHASE_EXECUTION, "B4", 8, "Nghiệm thu lắp đặt & chốt chi phí thi công",
-                    "Xác nhận hoàn thành tại điểm, cập nhật chi phí nhân công / phụ cấp & cam kết thanh toán."),
-            new TemplateDef(PHASE_EXECUTION, "B5", 9, "Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng",
+            new TemplateDef(PHASE_EXECUTION, "B1", 1, "Lập Đơn nhập mua & đặt hàng Nhà cung cấp",
+                    "Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao, chứng từ đầu vào & địa điểm nhận hàng."),
+            new TemplateDef(PHASE_EXECUTION, "B2", 2, "Điều phối giao nhận hàng hóa & Biên bản bàn giao",
+                    "Nhận hàng tại Kho Công ty / Điểm tập kết / Điểm lắp đặt, chuyển tiếp & lưu biên bản bàn giao."),
+            new TemplateDef(PHASE_EXECUTION, "B3", 3, "Tổ chức thi công lắp đặt & theo dõi tiến độ",
+                    "Giao đội thợ lắp đặt các mặt hàng Có LĐ, theo dõi tiến độ & chi phí thi công."),
+            new TemplateDef(PHASE_EXECUTION, "B4", 4, "Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng",
                     "Thu thập đủ hồ sơ ký kết từ các điểm trường và trình Leader duyệt đóng dự án.")
     );
 

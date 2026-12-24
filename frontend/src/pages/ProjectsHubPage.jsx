@@ -228,20 +228,20 @@ export default function ProjectsHubPage({
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      {isLeader && entity.projectId && onDeleteProject && (
+                      {isLeader && (entity.projectId || entity.bidPackageId) && onDeleteProject && (
                         <button
                           type="button"
-                          title="Xóa dự án"
+                          title={entity.projectId ? 'Xóa dự án' : 'Xóa gói thầu'}
                           aria-label={`Xóa dự án ${entity.name}`}
                           onClick={async (e) => {
                             e.stopPropagation();
                             const ok = await confirmDelete({
-                              title: 'Xác nhận xóa dự án',
-                              message: `Xóa dự án "${entity.name}" (${entity.code}) cùng toàn bộ dữ liệu liên quan?`,
-                              confirmText: 'Xóa dự án'
+                              title: entity.projectId ? 'Xác nhận xóa dự án' : 'Xác nhận xóa gói thầu',
+                              message: `Xóa "${entity.name}" (${entity.code}) cùng toàn bộ dữ liệu liên quan?`,
+                              confirmLabel: entity.projectId ? 'Xóa dự án' : 'Xóa gói thầu'
                             });
                             if (ok) {
-                              onDeleteProject(entity.projectId);
+                              onDeleteProject(entity);
                             }
                           }}
                           className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"

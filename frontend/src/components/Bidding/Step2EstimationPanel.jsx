@@ -6,6 +6,7 @@ import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
 import TaskAssigneeTabs from '../Common/TaskAssigneeTabs.jsx';
+import DateTimeInput from '../Common/DateTimeInput.jsx';
 
 export default function Step2EstimationPanel({
   pkg,
@@ -96,20 +97,19 @@ export default function Step2EstimationPanel({
         </div>
         <div>
           <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu</label>
-          <input
-            type="datetime-local"
+          <DateTimeInput
+            ariaLabel="Ngày bắt đầu Bước 2"
             value={form.startDate}
-            onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            onChange={(val) => setForm({ ...form, startDate: val })}
           />
         </div>
         <div>
           <label className="block font-medium text-slate-700 mb-1">Hạn hoàn thành (Ngày &amp; giờ)</label>
-          <input
-            type="datetime-local"
+          <DateTimeInput
+            ariaLabel="Hạn hoàn thành Bước 2"
+            defaultTime="endOfDay"
             value={form.dueDate}
-            onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            onChange={(val) => setForm({ ...form, dueDate: val })}
           />
         </div>
         <div>

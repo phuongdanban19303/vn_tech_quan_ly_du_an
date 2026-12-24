@@ -5,9 +5,15 @@
 
 const VN_OFFSET_MS = 7 * 3_600_000;
 
+export const END_OF_DAY_HM = '23:59';
+
 export function nowDatetimeLocalVn(referenceMs = Date.now()) {
   const vn = new Date(referenceMs + VN_OFFSET_MS);
   return vn.toISOString().slice(0, 16);
+}
+
+export function endOfDayDatetimeLocalVn(referenceMs = Date.now()) {
+  return `${nowDatetimeLocalVn(referenceMs).slice(0, 10)}T${END_OF_DAY_HM}`;
 }
 
 export function currentTimeHmVn(referenceMs = Date.now()) {

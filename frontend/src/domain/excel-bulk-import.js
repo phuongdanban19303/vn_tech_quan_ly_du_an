@@ -92,6 +92,37 @@ function parseProcurementRole(raw) {
   return PROCUREMENT_ROLES.NGUOI_MUA_HANG;
 }
 
+function parseTaxTypeVi(raw) {
+  const n = normalizeViText(raw);
+  if (!n || n.includes('khong') || n === 'khong_co') return 'KHONG_CO';
+  if (n === '2' || n === 'tt' || n.includes('truc tiep') || n === 'truc_tiep') return 'TRUC_TIEP';
+  if (n === '1' || n === 'vat' || n.includes('vat') || n.includes('co thue')) return 'VAT';
+  return 'VAT';
+}
+
+function parseExcelCheckFlag(raw) {
+  const n = normalizeViText(raw);
+  if (!n) return false;
+  return n === 'x' || n === '1' || n === 'co' || n === 'yes' || n === 'true';
+}
+
+function extractItemMetaFromMappedRow(row, mapping) {
+  const taxType = parseTaxTypeVi(cellVal(row, mapping, 'taxType'));
+  const expectedDocTypes = [];
+  if (parseExcelCheckFlag(cellVal(row, mapping, 'docHdVao'))) expectedDocTypes.push('HD_VAO');
+  if (
+    parseExcelCheckFlag(cellVal(row, mapping, 'docCoCq')) ||
+    parseExcelCheckFlag(cellVal(row, mapping, 'docCo')) ||
+    parseExcelCheckFlag(cellVal(row, mapping, 'docCq'))
+  ) {
+    expectedDocTypes.push('CO_CQ');
+  }
+  if (parseExcelCheckFlag(cellVal(row, mapping, 'docGtcnxx'))) expectedDocTypes.push('GTCNXX');
+  if (parseExcelCheckFlag(cellVal(row, mapping, 'docKhac'))) expectedDocTypes.push('KHAC');
+  const hasWarranty = parseExcelCheckFlag(cellVal(row, mapping, 'hasWarranty'));
+  return { taxType, expectedDocTypes, hasWarranty };
+}
+
 function parseLocationLevel(raw) {
   const n = normalizeViText(raw);
   if (n === 'area' || n.includes('xa') || n.includes('khu vuc')) return LOCATION_LEVELS.AREA;
@@ -104,6 +135,7 @@ function parsePartnerType(raw) {
   const n = normalizeViText(raw);
   if (n === 'contractor' || n.includes('nha thau') || n.includes('lien danh')) return PARTNER_TYPES.CONTRACTOR;
   if (n === 'installer' || n.includes('tho') || n.includes('thi cong') || n.includes('lap dat')) return PARTNER_TYPES.INSTALLER;
+  if (n === 'carrier' || n.includes('van chuyen') || n.includes('nha xe')) return PARTNER_TYPES.CARRIER;
   if (n === 'supplier' || n.includes('ncc') || n.includes('cung cap')) return PARTNER_TYPES.SUPPLIER;
   return null;
 }
@@ -159,6 +191,14 @@ const COLUMN_MATCHERS = {
       if (h.includes('vai tro') || h === 'role') return 'assigneeRole';
       if (h.includes('ngay dat') || h === 'orderedat') return 'orderedAt';
       if (h.includes('hua giao') || h.includes('promised')) return 'supplierPromisedAt';
+      if (h.includes('thue') || h === 'tax') return 'taxType';
+      if (h.includes('hoa don dau vao') || h.includes('hd vao') || h.includes('hd dau vao')) return 'docHdVao';
+      if (h === 'co-cq' || h === 'co - cq' || h === 'cocq' || h === 'co/cq') return 'docCoCq';
+      if (h === 'co') return 'docCo';
+      if (h === 'cq') return 'docCq';
+      if (h.includes('xuat xuong') || h.includes('cnxx') || h === 'gtcnxx') return 'docGtcnxx';
+      if (h.includes('giay to khac') || h === 'khac') return 'docKhac';
+      if (h.includes('bao hanh') || h === 'warranty') return 'hasWarranty';
       if (h.includes('lo trinh') || h === 'route') return 'routeNote';
       if (h.includes('ghi chu') || h === 'note') return 'note';
       return null;
@@ -323,9 +363,9 @@ export function buildEntityCsvTemplate(entityType) {
 
   const templates = {
     [IMPORT_ENTITY_TYPES.PROCUREMENT]: [
-      'Mã lô,Tên lô hàng,Nguồn gốc,Phân loại LĐ,Quy mô,Nhà cung cấp,Người phụ trách,Vai trò,Ngày đặt mua,Ngày NCC hứa giao,Lộ trình,Ghi chú',
-      'NM-MAU-01,Lô Smart TV Samsung 65 inch,Nhập khẩu,Có LĐ,30 chiếc TV,Samsung,Trần Thị Hương,Kế toán mua hàng,2026-12-01,2026-12-10,Kho Bắc Ninh về Ba Vì,Đủ CO-CQ',
-      'NM-MAU-02,Lô Chăn màn bán trú,SX tại VN,Không LĐ,200 bộ chăn màn,Samsung,Nguyễn Văn Minh,Người mua hàng,2026-12-02,2026-12-12,Xưởng Chương Mỹ về trường,Giao thẳng điểm trường'
+      'Mã lô,Tên lô hàng,Nguồn gốc,Phân loại LĐ,Quy mô,Nhà cung cấp,Người phụ trách,Vai trò,Ngày đặt mua,Ngày NCC hứa giao,Thuế NCC,Hóa đơn đầu vào,CO,CQ,Giấy CN xuất xưởng,Giấy tờ khác,Có bảo hành,Lộ trình,Ghi chú',
+      'NM-MAU-01,Lô Smart TV Samsung 65 inch,Nhập khẩu,Có LĐ,30 chiếc TV,Samsung,Trần Thị Hương,Kế toán mua hàng,2026-12-01,2026-12-10,VAT,x,x,x,,,x,Kho Bắc Ninh về Ba Vì,Đủ CO-CQ',
+      'NM-MAU-02,Lô Chăn màn bán trú,SX tại VN,Không LĐ,200 bộ chăn màn,Samsung,Nguyễn Văn Minh,Người mua hàng,2026-12-02,2026-12-12,Không có thuế,,x,,,x,,Xưởng Chương Mỹ về trường,Giao thẳng điểm trường'
     ],
     [IMPORT_ENTITY_TYPES.DELIVERY]: [
       'Mã đợt,Mã lô B1,Tên lô hàng,Phân loại LĐ,Điểm nhận,Người phụ trách,Ngày dự kiến giao,% Tại điểm,% Gửi kho tạm,Ghi chú kho tạm,CP Vận chuyển,Khoản phát sinh,Số tiền phát sinh',
@@ -404,7 +444,14 @@ export function buildSmartEntityTemplateRows(entityType, context = {}) {
         'Điểm tập kết',
         'Người phụ trách',
         'Ngày đặt mua',
-        'Ngày NCC hứa giao'
+        'Ngày NCC hứa giao',
+        'Thuế NCC',
+        'Hóa đơn đầu vào',
+        'CO',
+        'CQ',
+        'Giấy CN xuất xưởng',
+        'Giấy tờ khác',
+        'Có bảo hành'
       ];
       const dataRows = unprocured.map((item) => [
         defaultBatchCode,
@@ -418,6 +465,13 @@ export function buildSmartEntityTemplateRows(entityType, context = {}) {
         defaultHub,
         defaultAssignee,
         todayIso,
+        '',
+        'VAT',
+        '',
+        '',
+        '',
+        '',
+        '',
         ''
       ]);
       return [header, ...dataRows];
@@ -555,8 +609,14 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
 
       const matchedAlloc = isItemizedRow ? resolveAllocationFromRow(allocRef, itemName) : null;
       const parsedItemQty = Math.max(1, parseNumberOrZero(cellVal(row, mapping, 'itemQty')) || matchedAlloc?.totalQty || 1);
+      const itemMeta = extractItemMetaFromMappedRow(row, mapping);
       const itemObj = matchedAlloc
-        ? { allocationId: matchedAlloc.id, qty: parsedItemQty, originType: matchedAlloc.originType }
+        ? {
+            allocationId: matchedAlloc.id,
+            qty: parsedItemQty,
+            originType: matchedAlloc.originType,
+            ...itemMeta
+          }
         : null;
 
       if (isItemizedRow && procurementGroupMap.has(code)) {
@@ -774,7 +834,7 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
       const name = cellVal(row, mapping, 'name');
       const type = parsePartnerType(cellVal(row, mapping, 'type'));
       if (!code || !name || !type) {
-        errorRows.push({ rowNumber, reason: 'Thiếu Mã, Tên hoặc Loại đối tác không hợp lệ (CONTRACTOR/SUPPLIER/INSTALLER).' });
+        errorRows.push({ rowNumber, reason: 'Thiếu Mã, Tên hoặc Loại đối tác không hợp lệ (CONTRACTOR/SUPPLIER/INSTALLER/CARRIER).' });
         continue;
       }
       const contactName = cellVal(row, mapping, 'contactName');
@@ -897,14 +957,38 @@ export function parseEntityImportText(entityType, rawText, context = {}) {
  * @returns {Array<Array<string | number>>}
  */
 export function buildProcurementItemsTemplateRows(products = []) {
-  const header = ['Mã SP (SKU)', 'Tên sản phẩm', 'ĐVT', 'Số lượng đặt mua', 'Đơn giá nhập (đ)'];
+  const header = [
+    'Mã SP (SKU)',
+    'Tên sản phẩm',
+    'ĐVT',
+    'Số lượng đặt mua',
+    'Đơn giá nhập (đ)',
+    'Thuế NCC (VAT / TT)',
+    'Hóa đơn đầu vào',
+    'CO-CQ',
+    'Giấy CN xuất xưởng',
+    'Giấy tờ khác',
+    'Có bảo hành'
+  ];
   const activeProds = (Array.isArray(products) ? products : []).filter((p) => p && p.active !== false);
   if (activeProds.length === 0) {
-    return [header, ['TV-65-SS', 'Smart Tivi Samsung 65 inch', 'Chiếc', 10, 14500000]];
+    return [header, ['TV-65-SS', 'Smart Tivi Samsung 65 inch', 'Chiếc', 10, 14500000, 'VAT', 'x', 'x', '', '', 'x']];
   }
   return [
     header,
-    ...activeProds.map((p) => [p.sku || p.id, p.name || '', p.unit || 'Chiếc', '', Number(p.unitPriceVat || 0)])
+    ...activeProds.map((p) => [
+      p.sku || p.id,
+      p.name || '',
+      p.unit || 'Chiếc',
+      '',
+      Number(p.unitPriceVat || 0),
+      '',
+      '',
+      '',
+      '',
+      '',
+      ''
+    ])
   ];
 }
 
@@ -938,6 +1022,22 @@ export function parseProcurementItemsRows(rows, products = [], allocations = [])
         m.qty = idx;
       } else if ((h.includes('don gia') || h.includes('gia nhap') || h === 'gia') && m.unitPrice === undefined) {
         m.unitPrice = idx;
+      } else if ((h.includes('thue') || h === 'tax') && m.taxType === undefined) {
+        m.taxType = idx;
+      } else if ((h.includes('hoa don dau vao') || h.includes('hd vao') || h.includes('hd dau vao')) && m.docHdVao === undefined) {
+        m.docHdVao = idx;
+      } else if ((h === 'co-cq' || h === 'co - cq' || h === 'cocq' || h === 'co/cq') && m.docCoCq === undefined) {
+        m.docCoCq = idx;
+      } else if (h === 'co' && m.docCo === undefined) {
+        m.docCo = idx;
+      } else if (h === 'cq' && m.docCq === undefined) {
+        m.docCq = idx;
+      } else if ((h.includes('xuat xuong') || h.includes('cnxx') || h === 'gtcnxx') && m.docGtcnxx === undefined) {
+        m.docGtcnxx = idx;
+      } else if ((h.includes('giay to khac') || h === 'khac') && m.docKhac === undefined) {
+        m.docKhac = idx;
+      } else if ((h.includes('bao hanh') || h === 'warranty') && m.hasWarranty === undefined) {
+        m.hasWarranty = idx;
       }
     });
     if ((m.sku !== undefined || m.name !== undefined) && m.qty !== undefined) {
@@ -994,6 +1094,7 @@ export function parseProcurementItemsRows(rows, products = [], allocations = [])
     }
 
     const alloc = allocByProd.get(prod.id) || null;
+    const itemMeta = extractItemMetaFromMappedRow(row, mapping);
     validItems.push({
       productId: prod.id,
       allocationId: alloc?.id || null,
@@ -1004,7 +1105,8 @@ export function parseProcurementItemsRows(rows, products = [], allocations = [])
       unitPrice,
       lineTotal: Math.round(qty * unitPrice * 100) / 100,
       originType: prod.originType || 'DOMESTIC_VN',
-      requiresInstallation: prod.defaultRequiresInstallation !== false
+      requiresInstallation: prod.defaultRequiresInstallation !== false,
+      ...itemMeta
     });
   }
 

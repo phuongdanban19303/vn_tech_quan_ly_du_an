@@ -1,8 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 import {
   AlertTriangle,
   Building2,
+  ChevronDown,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   MapPin,
@@ -34,11 +35,19 @@ const TAX_OPTIONS = [
 
 const DOC_FLAG_OPTIONS = [
   { id: 'HD_VAO', label: 'HĐ đầu vào' },
-  { id: 'CO', label: 'CO' },
-  { id: 'CQ', label: 'CQ' },
+  { id: 'CO_CQ', label: 'CO-CQ' },
   { id: 'GTCNXX', label: 'CN xuất xưởng' },
   { id: 'KHAC', label: 'Giấy tờ khác' }
 ];
+
+function normalizeDocFlags(docs = []) {
+  const result = new Set();
+  for (const d of Array.isArray(docs) ? docs : []) {
+    if (d === 'CO' || d === 'CQ' || d === 'CO_CQ') result.add('CO_CQ');
+    else if (d) result.add(d);
+  }
+  return Array.from(result);
+}
 
 function computeNextPoCode(projectCode, procurements = []) {
   const existing = new Set((procurements || []).map((p) => String(p.code || '').toUpperCase()));
@@ -92,7 +101,7 @@ export default function Step1OrderFormModal({
           qty: Number(it.qty) || 1,
           unitPrice: Number(it.unitPrice ?? 0),
           taxType: it.taxType || legacyTax,
-          expectedDocTypes: Array.isArray(it.expectedDocTypes) ? [...it.expectedDocTypes] : [...legacyDocs],
+          expectedDocTypes: normalizeDocFlags(Array.isArray(it.expectedDocTypes) ? it.expectedDocTypes : legacyDocs),
           hasWarranty: it.hasWarranty !== undefined ? Boolean(it.hasWarranty) : legacyWarranty
         };
       }
@@ -119,6 +128,7 @@ export default function Step1OrderFormModal({
   }));
 
   const [selectedMap, setSelectedMap] = useState(initSelectedMap);
+  const [productsOpen, setProductsOpen] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const [itemFilter, setItemFilter] = useState('all'); // all | selected | shortage | imported | domestic
   const [importFeedback, setImportFeedback] = useState('');
@@ -249,8 +259,8 @@ export default function Step1OrderFormModal({
             next[it.productId] = {
               qty: it.qty,
               unitPrice: it.unitPrice,
-              taxType: it.taxType || 'VAT',
-              expectedDocTypes: Array.isArray(it.expectedDocTypes) ? [...it.expectedDocTypes] : [],
+              taxType: it.taxType || 'KHONG_CO',
+              expectedDocTypes: normalizeDocFlags(it.expectedDocTypes),
               hasWarranty: Boolean(it.hasWarranty)
             };
           }
@@ -407,7 +417,7 @@ export default function Step1OrderFormModal({
               >
                 {activeUsers.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.fullName} ({SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF})
+                    {u.fullName}
                   </option>
                 ))}
               </select>
@@ -479,11 +489,10 @@ export default function Step1OrderFormModal({
                               : prev.hubLocationNote)
                       }))
                     }
-                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer ${
-                      active
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
-                    }`}
+                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer ${active
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                      }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span>{opt.label}</span>
@@ -551,12 +560,24 @@ export default function Step1OrderFormModal({
             </div>
           </div>
 
-          {/* 159-Item Product Picker + Direct Excel Import */}
+          {/* 159-Item Product Picker + Direct Excel Import (collapsed until clicked) */}
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <div className="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="font-bold text-slate-900">
-                Chọn Mặt hàng từ Danh mục ({activeProducts.length} SP) — Đã chọn {selectedEntries.length} mặt hàng
-              </div>
+              <button
+                type="button"
+                aria-expanded={productsOpen}
+                onClick={() => setProductsOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 font-bold text-slate-900 hover:text-blue-700 cursor-pointer text-left"
+              >
+                {productsOpen ? (
+                  <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                )}
+                <span>
+                  Chọn Mặt hàng từ Danh mục ({activeProducts.length} SP) — Đã chọn {selectedEntries.length} mặt hàng
+                </span>
+              </button>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -584,185 +605,205 @@ export default function Step1OrderFormModal({
               </div>
             </div>
 
-            <div className="p-2.5 border-b border-slate-100 flex flex-wrap items-center gap-2 bg-white">
-              <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={itemSearch}
-                  onChange={(e) => setItemSearch(e.target.value)}
-                  placeholder="Tìm nhanh theo Mã SP hoặc Tên mặt hàng..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {[
-                  { id: 'all', label: `Tất cả (${activeProducts.length})` },
-                  { id: 'selected', label: `Đã chọn (${selectedEntries.length})` },
-                  ...(allocations.length > 0 ? [{ id: 'shortage', label: 'Thiếu theo HĐ' }] : []),
-                  { id: 'imported', label: 'Nhập khẩu' },
-                  { id: 'domestic', label: 'SX VN' }
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setItemFilter(tab.id)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${itemFilter === tab.id
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
+            {!productsOpen && selectedEntries.length > 0 && (
+              <div className="px-3.5 py-2 bg-white flex flex-wrap gap-1.5 text-[11px]">
+                {selectedEntries.slice(0, 8).map((it) => (
+                  <span
+                    key={it.productId}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-800 font-medium"
                   >
-                    {tab.label}
-                  </button>
+                    {it.sku || it.productName} × {it.qty}
+                  </span>
                 ))}
+                {selectedEntries.length > 8 && (
+                  <span className="px-2 py-0.5 text-slate-500">
+                    +{selectedEntries.length - 8} mặt hàng khác...
+                  </span>
+                )}
               </div>
-            </div>
+            )}
 
-            <div className="max-h-64 overflow-y-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="py-2 px-2.5 w-8">Chọn</th>
-                    <th className="py-2 px-2.5">Mã SP</th>
-                    <th className="py-2 px-2.5">Tên sản phẩm</th>
-                    <th className="py-2 px-2.5 w-24 text-right">Số lượng</th>
-                    <th className="py-2 px-2.5 w-32 text-right">Đơn giá (đ)</th>
-                    <th className="py-2 px-2.5 w-32 text-right">Thành tiền</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredProducts.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-6 text-center text-slate-400">
-                        {activeProducts.length === 0
-                          ? 'Chưa có sản phẩm trong Danh mục Sản phẩm chung. Hãy vào mục "Danh mục Sản phẩm" để import danh sách 159 SP trước.'
-                          : 'Không tìm thấy mặt hàng nào khớp bộ lọc.'}
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredProducts.map((prod) => {
-                      const picked = selectedMap[prod.id];
-                      const shortage = shortageByProductId.get(prod.id);
-                      const lineTotal = picked ? (Number(picked.qty) || 0) * (Number(picked.unitPrice) || 0) : 0;
-                      return (
-                        <React.Fragment key={prod.id}>
-                          <tr className={picked ? 'bg-blue-50/50' : 'hover:bg-slate-50'}>
-                            <td className="py-1.5 px-2.5">
-                              <input
-                                type="checkbox"
-                                aria-label={`Chọn ${prod.sku}`}
-                                checked={Boolean(picked)}
-                                onChange={() => toggleProduct(prod)}
-                                className="cursor-pointer"
-                              />
-                            </td>
-                            <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-700">{prod.sku}</td>
-                            <td className="py-1.5 px-2.5">
-                              <div className="font-medium text-slate-900">{prod.name}</div>
-                              <div className="text-[10px] text-slate-500 flex flex-wrap gap-1.5">
-                                <span>{prod.unit || 'Chiếc'}</span>
-                                <span>· {prod.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX VN'}</span>
-                                {shortage > 0 && (
-                                  <span className="text-amber-700 font-semibold">· HĐ còn thiếu {shortage}</span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right">
-                              {picked ? (
-                                <input
-                                  type="number"
-                                  min="1"
-                                  aria-label={`Số lượng ${prod.sku}`}
-                                  value={picked.qty}
-                                  onChange={(e) => updateProductField(prod, 'qty', e.target.value)}
-                                  className="w-20 text-right rounded border border-blue-300 bg-white px-2 py-1 text-xs font-semibold"
-                                />
-                              ) : (
-                                <span className="text-slate-300">—</span>
-                              )}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right">
-                              {picked ? (
-                                <input
-                                  type="number"
-                                  min="0"
-                                  aria-label={`Đơn giá ${prod.sku}`}
-                                  value={picked.unitPrice}
-                                  onChange={(e) => updateProductField(prod, 'unitPrice', e.target.value)}
-                                  className="w-28 text-right rounded border border-blue-300 bg-white px-2 py-1 text-xs tabular-nums"
-                                />
-                              ) : (
-                                <span className="text-slate-400 tabular-nums">{formatVnd(prod.unitPriceVat || 0)}</span>
-                              )}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-semibold tabular-nums text-blue-700">
-                              {picked ? formatVnd(lineTotal) : '—'}
-                            </td>
-                          </tr>
-                          {picked && (
-                            <tr className="bg-blue-50/40">
-                              <td />
-                              <td colSpan={5} className="px-2.5 pb-2 pt-0.5">
-                                <div className="flex flex-wrap items-center gap-2 text-[11px] bg-white/90 border border-blue-100 rounded-lg px-2.5 py-1.5">
-                                  <select
-                                    aria-label={`Thuế ${prod.sku}`}
-                                    value={picked.taxType || 'VAT'}
-                                    onChange={(e) => updateProductField(prod, 'taxType', e.target.value)}
-                                    className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                                  >
-                                    {TAX_OPTIONS.map((opt) => (
-                                      <option key={opt.id} value={opt.id}>{opt.label}</option>
-                                    ))}
-                                  </select>
-                                  <span className="text-slate-300">|</span>
-                                  {DOC_FLAG_OPTIONS.map((docOpt) => {
-                                    const checked = (picked.expectedDocTypes || []).includes(docOpt.id);
-                                    return (
+            {productsOpen && (
+              <>
+                <div className="p-2.5 border-b border-slate-100 flex flex-wrap items-center gap-2 bg-white">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={itemSearch}
+                      onChange={(e) => setItemSearch(e.target.value)}
+                      placeholder="Tìm nhanh theo Mã SP hoặc Tên mặt hàng..."
+                      className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { id: 'all', label: `Tất cả (${activeProducts.length})` },
+                      { id: 'selected', label: `Đã chọn (${selectedEntries.length})` },
+                      ...(allocations.length > 0 ? [{ id: 'shortage', label: 'Thiếu theo HĐ' }] : []),
+                      { id: 'imported', label: 'Nhập khẩu' },
+                      { id: 'domestic', label: 'SX VN' }
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setItemFilter(tab.id)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${itemFilter === tab.id
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="max-h-64 overflow-y-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
+                      <tr>
+                        <th className="py-2 px-2.5 w-8">Chọn</th>
+                        <th className="py-2 px-2.5">Mã SP</th>
+                        <th className="py-2 px-2.5">Tên sản phẩm</th>
+                        <th className="py-2 px-2.5 w-24 text-right">Số lượng</th>
+                        <th className="py-2 px-2.5 w-32 text-right">Đơn giá (đ)</th>
+                        <th className="py-2 px-2.5 w-32 text-right">Thành tiền</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredProducts.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-slate-400">
+                            {activeProducts.length === 0
+                              ? 'Chưa có sản phẩm trong Danh mục Sản phẩm chung. Hãy vào mục "Danh mục Sản phẩm" để import danh sách 159 SP trước.'
+                              : 'Không tìm thấy mặt hàng nào khớp bộ lọc.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredProducts.map((prod) => {
+                          const picked = selectedMap[prod.id];
+                          const shortage = shortageByProductId.get(prod.id);
+                          const lineTotal = picked ? (Number(picked.qty) || 0) * (Number(picked.unitPrice) || 0) : 0;
+                          return (
+                            <React.Fragment key={prod.id}>
+                              <tr className={picked ? 'bg-blue-50/50' : 'hover:bg-slate-50'}>
+                                <td className="py-1.5 px-2.5">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Chọn ${prod.sku}`}
+                                    checked={Boolean(picked)}
+                                    onChange={() => toggleProduct(prod)}
+                                    className="cursor-pointer"
+                                  />
+                                </td>
+                                <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-700">{prod.sku}</td>
+                                <td className="py-1.5 px-2.5">
+                                  <div className="font-medium text-slate-900">{prod.name}</div>
+                                  <div className="text-[10px] text-slate-500 flex flex-wrap gap-1.5">
+                                    <span>{prod.unit || 'Chiếc'}</span>
+                                    <span>· {prod.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX VN'}</span>
+                                    {shortage > 0 && (
+                                      <span className="text-amber-700 font-semibold">· HĐ còn thiếu {shortage}</span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-1.5 px-2.5 text-right">
+                                  {picked ? (
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      aria-label={`Số lượng ${prod.sku}`}
+                                      value={picked.qty}
+                                      onChange={(e) => updateProductField(prod, 'qty', e.target.value)}
+                                      className="w-20 text-right rounded border border-blue-300 bg-white px-2 py-1 text-xs font-semibold"
+                                    />
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
+                                </td>
+                                <td className="py-1.5 px-2.5 text-right">
+                                  {picked ? (
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      aria-label={`Đơn giá ${prod.sku}`}
+                                      value={picked.unitPrice}
+                                      onChange={(e) => updateProductField(prod, 'unitPrice', e.target.value)}
+                                      className="w-28 text-right rounded border border-blue-300 bg-white px-2 py-1 text-xs tabular-nums"
+                                    />
+                                  ) : (
+                                    <span className="text-slate-400 tabular-nums">{formatVnd(prod.unitPriceVat || 0)}</span>
+                                  )}
+                                </td>
+                                <td className="py-1.5 px-2.5 text-right font-semibold tabular-nums text-blue-700">
+                                  {picked ? formatVnd(lineTotal) : '—'}
+                                </td>
+                              </tr>
+                              {picked && (
+                                <tr className="bg-blue-50/40">
+                                  <td />
+                                  <td colSpan={5} className="px-2.5 pb-2 pt-0.5">
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px] bg-white/90 border border-blue-100 rounded-lg px-2.5 py-1.5">
+                                      <select
+                                        aria-label={`Thuế ${prod.sku}`}
+                                        value={picked.taxType || 'VAT'}
+                                        onChange={(e) => updateProductField(prod, 'taxType', e.target.value)}
+                                        className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                                      >
+                                        {TAX_OPTIONS.map((opt) => (
+                                          <option key={opt.id} value={opt.id}>{opt.label}</option>
+                                        ))}
+                                      </select>
+                                      <span className="text-slate-300">|</span>
+                                      {DOC_FLAG_OPTIONS.map((docOpt) => {
+                                        const checked = (picked.expectedDocTypes || []).includes(docOpt.id);
+                                        return (
+                                          <label
+                                            key={docOpt.id}
+                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border cursor-pointer transition-colors ${checked
+                                              ? 'bg-indigo-50 border-indigo-300 text-indigo-800 font-semibold'
+                                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                              }`}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              aria-label={`${docOpt.label} ${prod.sku}`}
+                                              checked={checked}
+                                              onChange={(e) => toggleProductDocType(prod, docOpt.id, e.target.checked)}
+                                            />
+                                            <span>{docOpt.label}</span>
+                                          </label>
+                                        );
+                                      })}
+                                      <span className="text-slate-300">|</span>
                                       <label
-                                        key={docOpt.id}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border cursor-pointer transition-colors ${
-                                          checked
-                                            ? 'bg-indigo-50 border-indigo-300 text-indigo-800 font-semibold'
-                                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                                        }`}
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border cursor-pointer transition-colors ${picked.hasWarranty
+                                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
+                                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                          }`}
                                       >
                                         <input
                                           type="checkbox"
-                                          aria-label={`${docOpt.label} ${prod.sku}`}
-                                          checked={checked}
-                                          onChange={(e) => toggleProductDocType(prod, docOpt.id, e.target.checked)}
+                                          aria-label={`Bảo hành ${prod.sku}`}
+                                          checked={Boolean(picked.hasWarranty)}
+                                          onChange={(e) => updateProductField(prod, 'hasWarranty', e.target.checked)}
                                         />
-                                        <span>{docOpt.label}</span>
+                                        <span>Có bảo hành</span>
                                       </label>
-                                    );
-                                  })}
-                                  <span className="text-slate-300">|</span>
-                                  <label
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border cursor-pointer transition-colors ${
-                                      picked.hasWarranty
-                                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
-                                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      aria-label={`Bảo hành ${prod.sku}`}
-                                      checked={Boolean(picked.hasWarranty)}
-                                      onChange={(e) => updateProductField(prod, 'hasWarranty', e.target.checked)}
-                                    />
-                                    <span>Có bảo hành</span>
-                                  </label>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
 
             <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-600">

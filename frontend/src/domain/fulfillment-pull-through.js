@@ -136,7 +136,7 @@ export function getReadyToDistributeBatches(procurements = [], deliveries = []) 
   const safeDels = Array.isArray(deliveries) ? deliveries : [];
 
   return safeProcs
-    .filter((b) => b && b.status === PROCUREMENT_STATUSES.RECEIVED)
+    .filter((b) => Boolean(b && b.id))
     .map((batch) => {
       const linkedDeliveries = safeDels.filter((d) => d && d.procurementBatchId === batch.id);
       const batchItems = Array.isArray(batch.items) ? batch.items : [];

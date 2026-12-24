@@ -31,19 +31,19 @@ public class ProjectTaskEntity {
     @Column(name = "bid_package_id", length = 64)
     private String bidPackageId;
 
-    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'EXECUTION' NOT NULL")
+    @Column(nullable = false, length = 32)
     private String phase = "EXECUTION";
 
-    @Column(name = "step_code", nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'CHUNG' NOT NULL")
+    @Column(name = "step_code", nullable = false, length = 32)
     private String stepCode = "CHUNG";
 
-    @Column(name = "sort_order", nullable = false, columnDefinition = "INTEGER DEFAULT 0 NOT NULL")
+    @Column(name = "sort_order", nullable = false)
     private Integer sortOrder = 0;
 
     @Column(nullable = false)
     private String title;
 
-    @Column(columnDefinition = "TEXT DEFAULT ''")
+    @Column(columnDefinition = "TEXT")
     private String description = "";
 
     @Column(name = "assignee_id", length = 64)
@@ -61,10 +61,10 @@ public class ProjectTaskEntity {
     @Column(name = "completed_at", length = 64)
     private String completedAt;
 
-    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'pending' NOT NULL")
+    @Column(nullable = false, length = 32)
     private String status = "pending";
 
-    @Column(name = "result_note", columnDefinition = "TEXT DEFAULT ''")
+    @Column(name = "result_note", columnDefinition = "TEXT")
     private String resultNote = "";
 
     @JdbcTypeCode(SqlTypes.JSON)

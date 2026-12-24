@@ -453,13 +453,21 @@ export default function App() {
     return s1 + s2 + s3 + s4;
   };
 
+  const getNextProjectCode = () => {
+    const existingCodes = [
+      ...(state.projects || []).map((p) => p?.code),
+      ...(state.bidPackages || []).map((b) => b?.code)
+    ].filter(Boolean);
+    return generateMonthlyCode('DA', existingCodes);
+  };
+
   const applyBidPackageToProjectForm = (bidId) => {
     const pkg = signedAvailableBids.find((b) => b.id === bidId);
     if (!pkg) {
       setNewProjectForm((prev) => ({
         ...prev,
         sourceBidPackageId: '',
-        code: '',
+        code: getNextProjectCode(),
         name: '',
         totalBudget: 0,
         description: ''
@@ -485,51 +493,36 @@ export default function App() {
   };
 
   const handleOpenNewProjectModal = async () => {
-    let availableBids = signedAvailableBids;
+    let latestProjects = state.projects || [];
+    let latestBids = state.bidPackages || [];
     if (backendMode === 'live') {
       try {
-        const latestBids = await backendAdapter.fetchBidPackages();
-        const nextState = store.mergeSlice({ bidPackages: latestBids });
+        const [fetchedBids, fetchedProjects] = await Promise.all([
+          backendAdapter.fetchBidPackages(),
+          backendAdapter.fetchProjects()
+        ]);
+        const nextState = store.mergeSlice({ bidPackages: fetchedBids, projects: fetchedProjects });
+        latestProjects = nextState.projects || latestProjects;
+        latestBids = nextState.bidPackages || latestBids;
         refresh();
-        availableBids = (nextState.bidPackages || []).filter(
-          (pkg) =>
-            (pkg.overallStatus === 'won_contract_signed' || pkg.step4?.signStatus === 'da_ky') &&
-            !pkg.linkedProjectId
-        );
       } catch {
         // Keep current list on transient error
       }
     }
-    const firstBid = availableBids[0] || null;
-    if (firstBid) {
-      const contractInfo = [
-        firstBid.step4?.contractNumber ? `Số HĐ: ${firstBid.step4.contractNumber}` : '',
-        firstBid.step4?.counterpartyName ? `Chủ đầu tư: ${firstBid.step4.counterpartyName}` : '',
-        firstBid.step4?.note || ''
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      setNewProjectForm({
-        sourceBidPackageId: firstBid.id,
-        code: firstBid.code,
-        name: firstBid.displayName || firstBid.baseName || '',
-        leaderId: currentUser?.id || state.users[0]?.id || '',
-        totalBudget: Number(firstBid.step4?.contractValue || 0),
-        externalCostBudget: 0,
-        description: contractInfo
-      });
-    } else {
-      const autoCode = generateMonthlyCode('DA', (state.projects || []).map((p) => p?.code));
-      setNewProjectForm({
-        sourceBidPackageId: '',
-        code: autoCode,
-        name: '',
-        leaderId: currentUser?.id || state.users[0]?.id || '',
-        totalBudget: 0,
-        externalCostBudget: 0,
-        description: ''
-      });
-    }
+    const existingCodes = [
+      ...latestProjects.map((p) => p?.code),
+      ...latestBids.map((b) => b?.code)
+    ].filter(Boolean);
+    const autoCode = generateMonthlyCode('DA', existingCodes);
+    setNewProjectForm({
+      sourceBidPackageId: '',
+      code: autoCode,
+      name: '',
+      leaderId: currentUser?.id || state.users[0]?.id || '',
+      totalBudget: 0,
+      externalCostBudget: 0,
+      description: ''
+    });
     setShowNewProject(true);
   };
 
@@ -842,6 +835,52 @@ export default function App() {
   const handleCreateProject = async (e) => {
     e.preventDefault();
     try {
+      if (!newProjectForm.sourceBidPackageId) {
+        const bidPayload = {
+          code: newProjectForm.code,
+          baseName: newProjectForm.name,
+          step1AssigneeId: newProjectForm.leaderId || currentUser?.id,
+          createdBy: currentUser?.id
+        };
+        const createdBid = backendMode === 'live'
+          ? await backendAdapter.createBidPackage(bidPayload)
+          : store.addBidPackage(bidPayload);
+        if (backendMode === 'live') {
+          await syncFromBackend();
+          setWorkspaceTasksData((prev) => {
+            if (!prev) return prev;
+            const prevBids = Array.isArray(prev?.scopes?.bidPackages) ? prev.scopes.bidPackages : [];
+            const nextBids = prevBids.some((b) => b?.id === createdBid.id)
+              ? prevBids
+              : [...prevBids, createdBid];
+            return {
+              ...prev,
+              scopes: {
+                ...(prev.scopes || {}),
+                bidPackages: nextBids
+              }
+            };
+          });
+        }
+        setActiveEntityKey(`bid:${createdBid.id}`);
+        writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `bid:${createdBid.id}`);
+        setBiddingJump({ bidId: createdBid.id, step: 1, stamp: Date.now() });
+        setActiveTab('bidding');
+        setShowNewProject(false);
+        setNewProjectForm({
+          sourceBidPackageId: '',
+          code: '',
+          name: '',
+          leaderId: state.users[0]?.id || '',
+          totalBudget: 0,
+          externalCostBudget: 0,
+          description: ''
+        });
+        refresh();
+        notify(`Đã tạo dự án "${createdBid.displayName || newProjectForm.name}" ở GĐ1 (Đấu thầu 4 bước).`);
+        return;
+      }
+
       const payload = {
         ...newProjectForm,
         sourceBidPackageId: newProjectForm.sourceBidPackageId || null,
@@ -971,6 +1010,52 @@ export default function App() {
     } catch (err) {
       notify(err.message || 'Không thể xóa dự án.', 'error');
     }
+  };
+
+  const handleDeleteBidPackage = async (bidPackageId) => {
+    try {
+      if (backendMode === 'live') {
+        await backendAdapter.deleteBidPackage(bidPackageId);
+        await syncFromBackend();
+        setWorkspaceTasksData((prev) => {
+          if (!prev?.scopes?.bidPackages) return prev;
+          return {
+            ...prev,
+            scopes: {
+              ...prev.scopes,
+              bidPackages: prev.scopes.bidPackages.filter((b) => b?.id !== bidPackageId)
+            }
+          };
+        });
+      } else if (typeof store.removeBidPackage === 'function') {
+        store.removeBidPackage(bidPackageId);
+      }
+      if (activeEntityKey === `bid:${bidPackageId}`) {
+        setActiveEntityKey('');
+        writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, '');
+        setActiveTab('projects_hub');
+      }
+      refresh();
+      notify('Đã xóa gói thầu thành công.');
+    } catch (err) {
+      notify(err.message || 'Không thể xóa gói thầu.', 'error');
+    }
+  };
+
+  const handleDeleteEntity = async (target) => {
+    if (target && typeof target === 'object') {
+      if (target.projectId) {
+        return handleDeleteProject(target.projectId);
+      }
+      if (target.bidPackageId) {
+        return handleDeleteBidPackage(target.bidPackageId);
+      }
+      return undefined;
+    }
+    if (typeof target === 'string' && target) {
+      return handleDeleteProject(target);
+    }
+    return undefined;
   };
 
   const handleLogin = async (identifier, password, remember = true) => {
@@ -1132,7 +1217,7 @@ export default function App() {
         onExitEntity={exitEntityContext}
         onOpenNewProject={handleOpenNewProjectModal}
         onEditProject={handleOpenEditProject}
-        onDeleteProject={handleDeleteProject}
+        onDeleteProject={handleDeleteEntity}
         activeTab={effectiveTab}
         onSelectTab={(nextTab) => {
           if (nextTab === 'tasks' && !resolvedActiveEntity) {
@@ -1202,13 +1287,8 @@ export default function App() {
               isLeader={leaderMode}
               onOpenEntity={(entity) => openEntityContext(entity)}
               onCreateNew={handleOpenNewProjectModal}
-              onCreateBidPackage={() => {
-                setActiveEntityKey('');
-                writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, '');
-                setActiveTab('bidding');
-              }}
               onEditProject={handleOpenEditProject}
-              onDeleteProject={handleDeleteProject}
+              onDeleteProject={handleDeleteEntity}
             />
           )}
 
@@ -1308,7 +1388,7 @@ export default function App() {
             <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-amber-50/70 border border-amber-200 p-6 text-center space-y-3 shadow-sm">
               <h2 className="text-base font-bold text-amber-950">GĐ2: Triển khai đang tạm khóa mềm</h2>
               <p className="text-xs text-amber-900 leading-relaxed">
-                Gói thầu <strong>{resolvedActiveEntity.name}</strong> chưa ký hợp đồng ở GĐ1 (Bước 4). Hãy hoàn tất ký hợp đồng và chuyển giao sang Dự án triển khai để mở khóa 5 bước cấp hàng.
+                Gói thầu <strong>{resolvedActiveEntity.name}</strong> chưa ký hợp đồng ở GĐ1 (Bước 4). Hãy hoàn tất ký hợp đồng và chuyển giao sang Dự án triển khai để mở khóa 4 bước cấp hàng.
               </p>
               {resolvedActiveEntity.bidPackageId && (
                 <button
@@ -1892,6 +1972,19 @@ export default function App() {
                 notify(`Đã thêm địa điểm "${res.name}".`);
                 return res;
               }}
+              onEditLocation={(nodeId, patch) => {
+                if (backendMode === 'live') {
+                  return runAction(
+                    () => backendAdapter.updateLocation(nodeId, patch),
+                    'Đã cập nhật thông tin địa điểm.',
+                    { sync: 'upsert:locations' }
+                  );
+                }
+                const res = store.editLocation(nodeId, patch);
+                refresh();
+                notify(`Đã cập nhật địa điểm "${res.name}".`);
+                return res;
+              }}
               onBulkImportLocations={(rows) => {
                 if (backendMode === 'live') {
                   return runAction(
@@ -2247,11 +2340,11 @@ export default function App() {
           <form onSubmit={handleCreateProject} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
             <h3 className="text-base font-bold text-slate-900">Tạo dự án triển khai mới</h3>
 
-            {/* Source Signed Bid Package Selector */}
+            {/* Source Signed Bid Package Selector (optional template) */}
             {signedAvailableBids.length > 0 && (
               <div className="rounded-xl bg-blue-50/70 border border-blue-200 p-3 space-y-2">
                 <label className="text-xs font-bold text-blue-900">
-                  Chọn từ Gói thầu đã ký Hợp đồng ({signedAvailableBids.length})
+                  Chọn mẫu từ Gói thầu đã ký Hợp đồng ({signedAvailableBids.length})
                 </label>
                 <select
                   aria-label="Chọn gói thầu đã ký hợp đồng"
@@ -2259,7 +2352,7 @@ export default function App() {
                   onChange={(e) => applyBidPackageToProjectForm(e.target.value)}
                   className="w-full rounded-lg border border-blue-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-800"
                 >
-                  <option value="">-- Hoặc bỏ trống để tự nhập dự án mới --</option>
+                  <option value="">-- Không chọn (tạo dự án mới từ GĐ1) --</option>
                   {signedAvailableBids.map((pkg) => (
                     <option key={pkg.id} value={pkg.id}>
                       [{pkg.code}] {pkg.displayName} ({countBidFiles(pkg)} file hồ sơ &amp; HĐ)

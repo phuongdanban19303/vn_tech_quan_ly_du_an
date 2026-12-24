@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PartnersService {
-    public static final Set<String> VALID_TYPES = Set.of("CONTRACTOR", "SUPPLIER", "INSTALLER");
+    public static final Set<String> VALID_TYPES = Set.of("CONTRACTOR", "SUPPLIER", "INSTALLER", "CARRIER");
 
     private final PartnerRepository partnerRepository;
 

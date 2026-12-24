@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   CONSTRUCTION_STATUSES,
   buildConstructionDemandSummary,
+  summarizeStep2DeliveryQuantities,
+  summarizeStep4AcceptanceGoods,
   validateConstructionItemAssignments,
   applyPartialFailureToItems
 } from './fulfillment-construction.js';
@@ -41,6 +43,7 @@ describe('SPEC-023: Step 4 per-product construction splitting & progress trackin
         code: 'GN-01',
         procurementBatchId: 'proc-1',
         requiresInstallation: true,
+        status: 'delivered',
         locationNodeId: 'loc-a',
         items: [
           { allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa 12000BTU', totalDeliveredQty: 50 },
@@ -94,6 +97,7 @@ describe('SPEC-023: Step 4 per-product construction splitting & progress trackin
         code: 'GN-01',
         locationNodeId: 'loc-a',
         requiresInstallation: true,
+        status: 'delivered',
         items: [{ allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa 12000BTU', totalDeliveredQty: 20 }]
       }
     ];
@@ -123,6 +127,55 @@ describe('SPEC-023: Step 4 per-product construction splitting & progress trackin
     expect(ac.assignedQty).toBe(8);
     expect(ac.unassignedQty).toBe(12);
     expect(ac.remainingQty).toBe(12);
+  });
+
+  it('only counts delivered quantities actually handed over at site and computes Step 2 4-card stats', () => {
+    const procurements = [
+      { id: 'proc-1', code: 'NM-01', requiresInstallation: true, items: [{ productId: 'p-ac', qty: 100 }] },
+      { id: 'proc-2', code: 'NM-02', requiresInstallation: true, items: [{ productId: 'p-tv', qty: 20 }] }
+    ];
+    const deliveries = [
+      // TH1: 100 ordered, 70 at site, 30 still in temp warehouse
+      {
+        id: 'del-th1',
+        code: 'GN-01',
+        procurementBatchId: 'proc-1',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        locationNodeId: 'loc-a',
+        requiresInstallation: true,
+        status: 'delivered',
+        items: [{ allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa', totalDeliveredQty: 100, siteReceivedQty: 70, offsiteStoredQty: 30, tempTransferStatus: 'IN_TEMP_WAREHOUSE' }]
+      },
+      // TH2: received at company warehouse, forward NOT delivered yet -> 0 at site
+      {
+        id: 'del-th2-wait',
+        code: 'GN-02',
+        procurementBatchId: 'proc-2',
+        deliveryDestinationType: 'COMPANY_WAREHOUSE',
+        requiresInstallation: true,
+        status: 'delivered',
+        forwardStatus: 'pending',
+        items: [{ allocationId: 'alloc-tv', productId: 'p-tv', productName: 'Tivi 65 inch', totalDeliveredQty: 15 }]
+      }
+    ];
+
+    const statsBefore = summarizeStep2DeliveryQuantities(procurements, deliveries);
+    expect(statsBefore.totalPurchasedQty).toBe(120);
+    expect(statsBefore.totalReceivedQty).toBe(115);
+    expect(statsBefore.totalAtSiteQty).toBe(70);
+    expect(statsBefore.totalNotAtSiteQty).toBe(50);
+
+    const summaryBefore = buildConstructionDemandSummary({ deliveries, procurements, constructions: [], allocations, products, partners });
+    expect(summaryBefore.totals.totalRequiredQty).toBe(70);
+
+    // After TH2 forward transfer is marked Đã bàn giao
+    const deliveriesAfter = deliveries.map((d) => (d.id === 'del-th2-wait' ? { ...d, forwardStatus: 'delivered', forwardLocationNodeId: 'loc-a' } : d));
+    const statsAfter = summarizeStep2DeliveryQuantities(procurements, deliveriesAfter);
+    expect(statsAfter.totalAtSiteQty).toBe(85);
+    expect(statsAfter.totalNotAtSiteQty).toBe(35);
+
+    const summaryAfter = buildConstructionDemandSummary({ deliveries: deliveriesAfter, procurements, constructions: [], allocations, products, partners });
+    expect(summaryAfter.totals.totalRequiredQty).toBe(85);
   });
 
   it('validates assignment quantities and rejects over-assignment or invalid completedQty', () => {
@@ -171,6 +224,7 @@ describe('SPEC-023: Step 4 per-product construction splitting & progress trackin
         batchName: 'Đơn hàng 1',
         locationNodeId: 'loc-a',
         requiresInstallation: true,
+        status: 'delivered',
         items: [{ allocationId: 'alloc-tv', productId: 'p-tv', productName: 'Tivi 65 inch', totalDeliveredQty: 2 }]
       },
       {
@@ -179,6 +233,7 @@ describe('SPEC-023: Step 4 per-product construction splitting & progress trackin
         batchName: 'Đơn hàng 2',
         locationNodeId: 'loc-a',
         requiresInstallation: true,
+        status: 'delivered',
         items: [{ allocationId: 'alloc-tv', productId: 'p-tv', productName: 'Tivi 65 inch', totalDeliveredQty: 3 }]
       }
     ];
@@ -211,5 +266,48 @@ describe('SPEC-023: Step 4 per-product construction splitting & progress trackin
     expect(summary.groups[1].items[0].requiredQty).toBe(3);
     expect(summary.groups[1].items[0].assignedQty).toBe(0);
     expect(summary.groups[1].items[0].unassignedQty).toBe(3);
+  });
+
+  it('summarizes Step 4 Acceptance handed-over goods as installed (installable) + delivered at site (non-installable)', () => {
+    const procurements = [
+      {
+        id: 'proc-1',
+        code: 'NM-01',
+        requiresInstallation: true,
+        items: [
+          { allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa 12000BTU', qty: 50, requiresInstallation: true },
+          { allocationId: 'alloc-blanket', productId: 'p-blanket', productName: 'Chăn màn bán trú', qty: 30, requiresInstallation: false }
+        ]
+      }
+    ];
+    const deliveries = [
+      {
+        id: 'del-1',
+        code: 'GN-01',
+        procurementBatchId: 'proc-1',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        locationNodeId: 'loc-a',
+        status: 'delivered',
+        items: [
+          { allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa 12000BTU', totalDeliveredQty: 50 },
+          { allocationId: 'alloc-blanket', productId: 'p-blanket', productName: 'Chăn màn bán trú', totalDeliveredQty: 25, siteReceivedQty: 25 }
+        ]
+      }
+    ];
+    const constructions = [
+      {
+        id: 'tc-1',
+        code: 'TC-01',
+        constructionStatus: CONSTRUCTION_STATUSES.DANG_NHAN_LAM,
+        items: [{ allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa 12000BTU', qty: 50, completedQty: 40 }]
+      }
+    ];
+
+    const res = summarizeStep4AcceptanceGoods({ procurements, deliveries, constructions, allocations, products });
+    expect(res.items).toHaveLength(2);
+    expect(res.totals.totalOrderedQty).toBe(80);
+    expect(res.totals.totalInstalledQty).toBe(40);
+    expect(res.totals.totalNonInstallHandedOverQty).toBe(25);
+    expect(res.totals.totalHandedOverQty).toBe(65);
   });
 });

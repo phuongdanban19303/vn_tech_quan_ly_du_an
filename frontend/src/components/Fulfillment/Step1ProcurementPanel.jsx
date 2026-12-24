@@ -8,6 +8,7 @@ import {
   Clock,
   Download,
   FileSpreadsheet,
+  NotebookPen,
   FileText,
   Layers,
   MapPin,
@@ -41,7 +42,7 @@ import {
 import { formatVnd } from '../../utils/formatters.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
-import { SYSTEM_ROLE_LABELS, isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
+import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
@@ -108,7 +109,8 @@ export default function Step1ProcurementPanel({
   const [assigneeFilter, setAssigneeFilter] = useState('all');
   const [productSearch, setProductSearch] = useState('');
   const [productStatusFilter, setProductStatusFilter] = useState('all'); // all | shortage | met
-  const [collapsedIds, setCollapsedIds] = useState(() => new Set());
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const [expandedDocsIds, setExpandedDocsIds] = useState(() => new Set());
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [editingBatch, setEditingBatch] = useState(null);
   const [showImportOrders, setShowImportOrders] = useState(false);
@@ -177,12 +179,75 @@ export default function Step1ProcurementPanel({
   }, [productSummary, productStatusFilter, productSearch]);
 
   const toggleExpandItems = (batchId) => {
-    setCollapsedIds((prev) => {
+    setExpandedIds((prev) => {
       const next = new Set(prev);
       if (next.has(batchId)) next.delete(batchId);
       else next.add(batchId);
       return next;
     });
+  };
+
+  const toggleExpandDocs = (batchId) => {
+    setExpandedDocsIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(batchId)) next.delete(batchId);
+      else next.add(batchId);
+      return next;
+    });
+  };
+
+  const summarizeBatchItemsMeta = (batchItems = [], batch = {}) => {
+    const counts = {
+      VAT: 0,
+      TRUC_TIEP: 0,
+      KHONG_CO: 0,
+      HD_VAO: 0,
+      CO_CQ: 0,
+      GTCNXX: 0,
+      KHAC: 0,
+      WARRANTY: 0,
+      INSTALL: 0,
+      NON_INSTALL: 0
+    };
+    for (const it of batchItems) {
+      const tax = it.taxType || batch.taxType || 'VAT';
+      if (tax === 'TRUC_TIEP') counts.TRUC_TIEP += 1;
+      else if (tax === 'KHONG_CO') counts.KHONG_CO += 1;
+      else counts.VAT += 1;
+
+      const rawDocs = Array.isArray(it.expectedDocTypes)
+        ? it.expectedDocTypes
+        : (Array.isArray(batch.expectedDocTypes) ? batch.expectedDocTypes : []);
+      const docSet = new Set(rawDocs.map((d) => (d === 'CO' || d === 'CQ' ? 'CO_CQ' : d)));
+      if (docSet.has('HD_VAO')) counts.HD_VAO += 1;
+      if (docSet.has('CO_CQ')) counts.CO_CQ += 1;
+      if (docSet.has('GTCNXX')) counts.GTCNXX += 1;
+      if (docSet.has('KHAC')) counts.KHAC += 1;
+
+      const w = it.hasWarranty !== undefined ? Boolean(it.hasWarranty) : Boolean(batch.hasWarranty);
+      if (w) counts.WARRANTY += 1;
+
+      const alloc = it.allocationId ? allocMap.get(it.allocationId) : null;
+      const prod = productMap.get(it.productId || alloc?.productId);
+      const needsInstall = it.requiresInstallation !== undefined
+        ? it.requiresInstallation !== false
+        : (prod ? prod.defaultRequiresInstallation !== false : batch.requiresInstallation !== false);
+      if (needsInstall) counts.INSTALL += 1;
+      else counts.NON_INSTALL += 1;
+    }
+
+    const parts = [];
+    if (counts.VAT > 0) parts.push({ label: `${counts.VAT} VAT`, cls: 'bg-slate-100 text-slate-700 border-slate-200' });
+    if (counts.TRUC_TIEP > 0) parts.push({ label: `${counts.TRUC_TIEP} Thu trực tiếp`, cls: 'bg-amber-50 text-amber-800 border-amber-200' });
+    if (counts.KHONG_CO > 0) parts.push({ label: `${counts.KHONG_CO} Không thuế`, cls: 'bg-slate-50 text-slate-500 border-slate-200' });
+    if (counts.HD_VAO > 0) parts.push({ label: `${counts.HD_VAO} HĐ vào`, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' });
+    if (counts.CO_CQ > 0) parts.push({ label: `${counts.CO_CQ} CO-CQ`, cls: 'bg-purple-50 text-purple-700 border-purple-200' });
+    if (counts.GTCNXX > 0) parts.push({ label: `${counts.GTCNXX} CN xuất xưởng`, cls: 'bg-teal-50 text-teal-700 border-teal-200' });
+    if (counts.KHAC > 0) parts.push({ label: `${counts.KHAC} Khác`, cls: 'bg-slate-100 text-slate-600 border-slate-200' });
+    if (counts.WARRANTY > 0) parts.push({ label: `${counts.WARRANTY} Có BH`, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' });
+    if (counts.INSTALL > 0) parts.push({ label: `${counts.INSTALL} Có LĐ`, cls: 'bg-blue-50 text-blue-700 border-blue-200' });
+    if (counts.NON_INSTALL > 0) parts.push({ label: `${counts.NON_INSTALL} Không LĐ`, cls: 'bg-slate-100 text-slate-600 border-slate-200' });
+    return parts;
   };
 
   const handleOpenCreate = () => {
@@ -335,9 +400,9 @@ export default function Step1ProcurementPanel({
           <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalProjectOrderAmount)}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="text-[11px] font-semibold uppercase text-slate-500">Nhân sự đang phụ trách</div>
+          <div className="text-[11px] font-semibold uppercase text-slate-500">Tổng số hàng đã nhập mua</div>
           <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-            {assigneeSummary.length} người · {procurements.length} đơn
+            {procurements.reduce((sum, p) => sum + (Array.isArray(p?.items) ? p.items.reduce((s, it) => s + Math.max(0, Number(it?.qty || 0)), 0) : 0), 0).toLocaleString('vi-VN')} SP · {procurements.length} đơn
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
@@ -448,7 +513,10 @@ export default function Step1ProcurementPanel({
               const batchAmount = batch.totalAmount !== undefined && batch.totalAmount !== null
                 ? Number(batch.totalAmount) || 0
                 : batchItems.reduce((s, it) => s + (Number(it.lineTotal) || (Number(it.qty) || 0) * (Number(it.unitPrice) || 0)), 0);
-              const isItemsExpanded = !collapsedIds.has(batch.id);
+              const isItemsExpanded = expandedIds.has(batch.id);
+              const isDocsExpanded = expandedDocsIds.has(batch.id);
+              const itemMetaSummary = summarizeBatchItemsMeta(batchItems, batch);
+              const uploadedDocCount = requiredDocTypes.filter((dt) => (docsByType.get(dt) || []).length > 0).length;
 
               return (
                 <div key={batch.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
@@ -462,18 +530,9 @@ export default function Step1ProcurementPanel({
                         <span className="text-sm font-bold text-slate-900">
                           {batch.batchName || `Đơn nhập mua ${batch.code}`}
                         </span>
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${st.cls}`}>
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${st.cls}`}>
+                          <span aria-hidden="true" className="text-[9px]">●</span>
                           {st.label}
-                        </span>
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${scopeMeta.cls}`}>
-                          {scopeMeta.label}
-                        </span>
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
-                          batch.requiresInstallation !== false
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-slate-100 text-slate-700 border-slate-200'
-                        }`}>
-                          {batch.requiresInstallation !== false ? 'Có lắp đặt' : 'Không lắp đặt'}
                         </span>
                         {!isLeader && (
                           <span
@@ -499,24 +558,9 @@ export default function Step1ProcurementPanel({
                           <DestIcon className="w-3.5 h-3.5 shrink-0" />
                           <span>{destMeta.label}</span>
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">
-                          Thuế: {batch.taxType === 'TRUC_TIEP' ? 'Thu trực tiếp' : (batch.taxType === 'KHONG_CO' ? 'Không có' : 'VAT')}
-                        </span>
-                        {Array.isArray(batch.expectedDocTypes) && batch.expectedDocTypes.length > 0 && (
-                          <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-medium">
-                            Hồ sơ NCC: {batch.expectedDocTypes.join(', ')}
-                          </span>
-                        )}
-                        <span className={`px-2 py-0.5 rounded border text-[11px] font-medium ${
-                          batch.hasWarranty
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-slate-50 text-slate-500 border-slate-200'
-                        }`}>
-                          {batch.hasWarranty ? 'Có bảo hành' : 'Không bảo hành'}
-                        </span>
                       </div>
 
-                      {/* Supplier & Assignee */}
+                      {/* Supplier, Assignee & Dates (Moved to Left) */}
                       <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
                         <span>
                           <strong>NCC:</strong> {supplier?.name || batch.supplierId}{' '}
@@ -535,32 +579,42 @@ export default function Step1ProcurementPanel({
                             >
                               {users.filter((u) => u.active !== false).map((u) => (
                                 <option key={u.id} value={u.id}>
-                                  {u.fullName} ({SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF})
+                                  {u.fullName}
                                 </option>
                               ))}
                             </select>
                           ) : (
                             <span>{assignee?.fullName || batch.assigneeId}</span>
                           )}
-                          {assignee?.systemRole && (
-                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-medium">
-                              {SYSTEM_ROLE_LABELS[assignee.systemRole] || SYSTEM_ROLE_LABELS.STAFF}
-                            </span>
-                          )}
                         </span>
                       </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                        <span>Đặt mua: <strong className="text-slate-700">{batch.orderedAt}</strong></span>
+                        <span>NCC hẹn giao: <strong className={isLate ? 'text-rose-700' : 'text-slate-700'}>{batch.supplierPromisedAt || '—'}</strong></span>
+                        {batch.receivedAt && <span>Đã bàn giao: <strong className="text-emerald-700">{batch.receivedAt}</strong></span>}
+                      </div>
+
+                      {(batch.routeNote || batch.note) && (
+                        <div className="flex items-start gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700">
+                          <NotebookPen className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5">
+                            {batch.routeNote && (
+                              <div><strong>Ghi chú địa điểm:</strong> {batch.routeNote}</div>
+                            )}
+                            {batch.note && (
+                              <div><strong>Ghi chú đơn:</strong> {batch.note}</div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
-                    {/* Right: Amount + Dates + Actions */}
+                    {/* Right: Amount + Actions */}
                     <div className="flex flex-col items-end gap-2 shrink-0">
                       <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-1.5 text-right">
                         <div className="text-[10px] font-semibold uppercase text-blue-700">Tổng thành tiền đơn</div>
                         <div className="text-sm font-bold text-blue-900 tabular-nums">{formatVnd(batchAmount)}</div>
-                      </div>
-                      <div className="text-[11px] text-slate-500 text-right space-y-0.5">
-                        <div>Đặt mua: <strong className="text-slate-700">{batch.orderedAt}</strong></div>
-                        <div>NCC hẹn giao: <strong className={isLate ? 'text-rose-700' : 'text-slate-700'}>{batch.supplierPromisedAt || '—'}</strong></div>
-                        {batch.receivedAt && <div>Đã bàn giao: <strong className="text-emerald-700">{batch.receivedAt}</strong></div>}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {isLeader && (
@@ -581,32 +635,31 @@ export default function Step1ProcurementPanel({
                             <Truck className="w-3.5 h-3.5" /> Đang về
                           </button>
                         )}
-                        {editable && batch.status !== PROCUREMENT_STATUSES.RECEIVED && (
-                          <button
-                            type="button"
-                            onClick={() => handleStatusChange(batch, PROCUREMENT_STATUSES.RECEIVED)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Chốt Đã bàn giao
-                          </button>
-                        )}
                       </div>
                     </div>
                   </div>
 
-                  {/* Line Items Table (Mã SP | Tên SP | ĐVT | SL | Đơn giá | Thành tiền) */}
+                  {/* Line Items Table + Explicit Tax/Docs Summary Breakdown */}
                   {batchItems.length > 0 && (
                     <div className="border border-slate-200 rounded-lg overflow-hidden">
                       <button
                         type="button"
                         onClick={() => toggleExpandItems(batch.id)}
-                        className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer"
+                        className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-700 cursor-pointer text-left"
                       >
                         <span className="inline-flex items-center gap-1">
                           {isItemsExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                           Chi tiết mặt hàng trong đơn ({batchItems.length} mặt hàng)
                         </span>
-                        <span className="text-blue-700 tabular-nums">{formatVnd(batchAmount)}</span>
+                        {itemMetaSummary.length > 0 && (
+                          <span className="flex flex-wrap items-center gap-1 text-[10px]">
+                            {itemMetaSummary.map((part) => (
+                              <span key={part.label} className={`px-1.5 py-0.5 rounded border font-semibold ${part.cls}`}>
+                                {part.label}
+                              </span>
+                            ))}
+                          </span>
+                        )}
                       </button>
                       {isItemsExpanded && (
                         <div className="overflow-x-auto">
@@ -615,6 +668,7 @@ export default function Step1ProcurementPanel({
                               <tr>
                                 <th className="py-1.5 px-2.5 font-semibold">Mã SP</th>
                                 <th className="py-1.5 px-2.5 font-semibold">Tên sản phẩm</th>
+                                <th className="py-1.5 px-2.5 font-semibold">Thuế · Hồ sơ · BH</th>
                                 <th className="py-1.5 px-2.5 font-semibold">ĐVT</th>
                                 <th className="py-1.5 px-2.5 font-semibold text-right">SL</th>
                                 <th className="py-1.5 px-2.5 font-semibold text-right">Đơn giá</th>
@@ -627,10 +681,37 @@ export default function Step1ProcurementPanel({
                                 const prod = productMap.get(it.productId || alloc?.productId);
                                 const unitPrice = Number(it.unitPrice ?? prod?.unitPriceVat ?? alloc?.unitPriceVat ?? 0);
                                 const lineTotal = Number(it.lineTotal ?? (Number(it.qty) || 0) * unitPrice);
+                                const itemTax = it.taxType || batch.taxType || 'VAT';
+                                const itemDocs = Array.isArray(it.expectedDocTypes)
+                                  ? it.expectedDocTypes
+                                  : (Array.isArray(batch.expectedDocTypes) ? batch.expectedDocTypes : []);
+                                const itemWarranty = it.hasWarranty !== undefined ? Boolean(it.hasWarranty) : Boolean(batch.hasWarranty);
+                                const taxLabel = itemTax === 'TRUC_TIEP' ? 'Thu trực tiếp' : (itemTax === 'KHONG_CO' ? 'Không có thuế' : 'VAT');
                                 return (
                                   <tr key={`${it.productId || it.allocationId || idx}`} className="hover:bg-slate-50/50">
                                     <td className="py-1.5 px-2.5 font-mono text-slate-600">{it.sku || prod?.sku || '—'}</td>
                                     <td className="py-1.5 px-2.5 font-medium text-slate-900">{it.productName || prod?.name || it.allocationId}</td>
+                                    <td className="py-1.5 px-2.5">
+                                      <div className="flex flex-wrap gap-1 text-[10px]">
+                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
+                                          {taxLabel}
+                                        </span>
+                                        {Array.from(
+                                          new Set(
+                                            itemDocs.map((d) => (d === 'CO' || d === 'CQ' || d === 'CO_CQ' ? 'CO-CQ' : d))
+                                          )
+                                        ).map((docCode) => (
+                                          <span key={docCode} className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium">
+                                            {docCode === 'HD_VAO' ? 'HĐ vào' : (docCode === 'GTCNXX' ? 'CN xuất xưởng' : (docCode === 'KHAC' ? 'Khác' : docCode))}
+                                          </span>
+                                        ))}
+                                        {itemWarranty && (
+                                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+                                            Có BH
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
                                     <td className="py-1.5 px-2.5 text-slate-500">{it.unit || prod?.unit || 'Chiếc'}</td>
                                     <td className="py-1.5 px-2.5 text-right font-semibold tabular-nums">{it.qty}</td>
                                     <td className="py-1.5 px-2.5 text-right tabular-nums text-slate-700">{formatVnd(unitPrice)}</td>
@@ -645,58 +726,71 @@ export default function Step1ProcurementPanel({
                     </div>
                   )}
 
-                  {/* Mandatory Certificates (Real Upload Only) */}
-                  <div className="border-t border-slate-100 pt-2.5 space-y-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                      Chứng từ bắt buộc của Đơn ({requiredDocTypes.map((t) => DOC_LABELS[t]).join(' + ')})
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                      {requiredDocTypes.map((docType) => {
-                        const uploaded = docsByType.get(docType) || [];
-                        const hasDoc = uploaded.length > 0;
-                        const latestDoc = uploaded[uploaded.length - 1];
-                        const latestLocked = hasDoc && isDocumentApprovedLocked(latestDoc);
-                        const canUploadThis = isLeader || (editable && !latestLocked);
-                        return (
-                          <div
-                            key={docType}
-                            className={`rounded-lg border p-2.5 text-xs flex items-center justify-between gap-2 ${
-                              hasDoc ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50/50 border-amber-200'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-800">{DOC_LABELS[docType]}</div>
-                              {hasDoc ? (
-                                <div className="mt-1 flex flex-wrap gap-1">
-                                  {uploaded.map((f) => (
-                                    <AttachmentChip
-                                      key={f.id}
-                                      file={f}
-                                      scope="procurement"
-                                      entityId={batch.id}
-                                      ownerAssigneeId={batch.assigneeId}
-                                    />
-                                  ))}
+                  {/* Mandatory Certificates Dropdown (Collapsed by default) */}
+                  <div className="border border-slate-200 rounded-lg overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpandDocs(batch.id)}
+                      className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        {isDocsExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        <FileText className="w-3.5 h-3.5 text-blue-600" />
+                        Chứng từ bắt buộc của Đơn ({requiredDocTypes.map((t) => DOC_LABELS[t]).join(' + ')})
+                      </span>
+                      <span className={`text-[11px] font-bold tabular-nums ${uploadedDocCount === requiredDocTypes.length ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {uploadedDocCount}/{requiredDocTypes.length} đã tải
+                      </span>
+                    </button>
+                    {isDocsExpanded && (
+                      <div className="p-2.5 bg-white border-t border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-2">
+                        {requiredDocTypes.map((docType) => {
+                          const uploaded = docsByType.get(docType) || [];
+                          const hasDoc = uploaded.length > 0;
+                          const latestDoc = uploaded[uploaded.length - 1];
+                          const latestLocked = hasDoc && isDocumentApprovedLocked(latestDoc);
+                          const canUploadThis = isLeader || (editable && !latestLocked);
+                          return (
+                            <div
+                              key={docType}
+                              className={`rounded-lg border p-2.5 text-xs flex items-center justify-between gap-2 ${
+                                hasDoc ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50/50 border-amber-200'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-800">{DOC_LABELS[docType]}</div>
+                                {hasDoc ? (
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {uploaded.map((f) => (
+                                      <AttachmentChip
+                                        key={f.id}
+                                        file={f}
+                                        scope="procurement"
+                                        entityId={batch.id}
+                                        ownerAssigneeId={batch.assigneeId}
+                                      />
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="text-[11px] text-amber-700 mt-0.5">Chưa tải chứng từ</div>
+                                )}
+                              </div>
+                              {canUploadThis && (
+                                <div className="shrink-0">
+                                  <SmartFileUploader
+                                    buttonLabel="Tải file"
+                                    folderButtonLabel="Thư mục"
+                                    hint=""
+                                    existingFiles={uploaded}
+                                    onUploadFile={(file, meta) => handleUploadDocFile(batch.id, docType, file, meta)}
+                                  />
                                 </div>
-                              ) : (
-                                <div className="text-[11px] text-amber-700 mt-0.5">Chưa tải chứng từ</div>
                               )}
                             </div>
-                            {canUploadThis && (
-                              <div className="shrink-0">
-                                <SmartFileUploader
-                                  buttonLabel="Tải file"
-                                  folderButtonLabel="Thư mục"
-                                  hint=""
-                                  existingFiles={uploaded}
-                                  onUploadFile={(file, meta) => handleUploadDocFile(batch.id, docType, file, meta)}
-                                />
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               );

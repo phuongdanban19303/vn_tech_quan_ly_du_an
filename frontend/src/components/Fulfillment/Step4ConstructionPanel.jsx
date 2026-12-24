@@ -11,7 +11,8 @@ import {
   ChevronRight,
   Save,
   Layers,
-  ClipboardList
+  ClipboardList,
+  NotebookPen
 } from 'lucide-react';
 import {
   CONSTRUCTION_STATUSES,
@@ -86,8 +87,10 @@ export default function Step4ConstructionPanel({
     [deliveries, procurements, constructions, allocations, products, partners]
   );
 
-  const [viewTab, setViewTab] = useState(demandSummary.groups.length > 0 ? 'products' : 'tickets');
-  const [expandedGroupKeys, setExpandedGroupKeys] = useState(() => new Set(demandSummary.groups.map((g) => g.orderKey)));
+  const [viewTab, setViewTab] = useState((demandSummary.mergedProducts || []).length > 0 ? 'products' : 'tickets');
+  const [filterLocationId, setFilterLocationId] = useState('all');
+  const [filterAssignState, setFilterAssignState] = useState('all');
+  const [productSearch, setProductSearch] = useState('');
   const [expandedKeys, setExpandedKeys] = useState(() => new Set());
   const [progressDrafts, setProgressDrafts] = useState({});
   const [showCreate, setShowCreate] = useState(false);
@@ -135,15 +138,14 @@ export default function Step4ConstructionPanel({
 
   const handleOpenCreate = (preselectRow = null) => {
     setErrorMsg('');
-    const firstDel = installableDeliveries[0] || null;
-    const firstProc = !firstDel ? (installableProcs[0] || null) : null;
-    const defaultRef = preselectRow
-      ? (preselectRow.deliveryBatchId ? `del:${preselectRow.deliveryBatchId}` : (preselectRow.procurementBatchId ? `proc:${preselectRow.procurementBatchId}` : ''))
-      : (firstDel ? `del:${firstDel.id}` : (firstProc ? `proc:${firstProc.id}` : ''));
+    const mergedList = demandSummary.mergedProducts || [];
+    const defaultRef = preselectRow?.deliveryBatchId
+      ? `del:${preselectRow.deliveryBatchId}`
+      : (preselectRow?.procurementBatchId ? `proc:${preselectRow.procurementBatchId}` : '');
     const defaultTitle = preselectRow
-      ? `Lắp đặt ${preselectRow.productName} (${preselectRow.orderCode})`
-      : (firstDel?.batchName || firstProc?.batchName || '');
-    const defaultLoc = preselectRow?.locationNodeIds?.[0] || firstDel?.locationNodeId || leafLocations[0]?.id || '';
+      ? `Lắp đặt ${preselectRow.productName}`
+      : '';
+    const defaultLoc = preselectRow?.locationNodeIds?.[0] || leafLocations[0]?.id || '';
 
     const initialSelection = {};
     if (preselectRow && preselectRow.unassignedQty > 0) {
@@ -151,8 +153,17 @@ export default function Step4ConstructionPanel({
         checked: true,
         qty: preselectRow.unassignedQty
       };
+    } else if (!preselectRow) {
+      const firstAvailable = mergedList.find((r) => r.unassignedQty > 0);
+      if (firstAvailable) {
+        initialSelection[firstAvailable.key] = {
+          checked: true,
+          qty: firstAvailable.unassignedQty
+        };
+      }
     }
 
+    setProductSearch('');
     setSelectedItemMap(initialSelection);
     setForm((prev) => ({
       ...prev,
@@ -200,11 +211,11 @@ export default function Step4ConstructionPanel({
     e.preventDefault();
     setErrorMsg('');
     try {
-      const pickedRows = demandSummary.rows
+      const mergedList = demandSummary.mergedProducts || [];
+      const pickedRows = mergedList
         .filter((row) => selectedItemMap[row.key]?.checked)
         .map((row) => ({
           key: row.key,
-          orderKey: row.orderKey,
           allocationId: row.allocationId,
           productId: row.productId,
           productName: row.productName,
@@ -215,7 +226,7 @@ export default function Step4ConstructionPanel({
       let validatedItems = [];
       if (pickedRows.length > 0) {
         validatedItems = validateConstructionItemAssignments(pickedRows, demandSummary.demandMap);
-      } else if (demandSummary.rows.some((r) => r.unassignedQty > 0)) {
+      } else if (mergedList.some((r) => r.unassignedQty > 0)) {
         setErrorMsg('Vui lòng tích chọn ít nhất 1 dòng sản phẩm và nhập SL giao cho đội thợ này.');
         return;
       }
@@ -236,11 +247,15 @@ export default function Step4ConstructionPanel({
         procurementBatchId = form.selectedBatchRef.slice(5);
       }
 
+      const autoTitle = validatedItems.length > 1
+        ? `Lắp đặt ${validatedItems[0].productName} & ${validatedItems.length - 1} SP khác`
+        : (validatedItems.length === 1 ? `Lắp đặt ${validatedItems[0].productName}` : `Thi công ${form.code}`);
+
       await onCreateConstruction({
         code: form.code,
         deliveryBatchId,
         procurementBatchId,
-        workTitle: form.workTitle,
+        workTitle: form.workTitle.trim() || autoTitle,
         assigneeId: form.assigneeId,
         locationNodeId: form.locationNodeId,
         installerId: form.installerId || null,
@@ -352,7 +367,7 @@ export default function Step4ConstructionPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold text-slate-900">Bước 4: Thi công / Lắp đặt (Chia theo Sản phẩm &amp; Nhiều đội thợ)</h3>
+          <h3 className="text-sm font-bold text-slate-900">Bước 3: Thi công / Lắp đặt (Chia theo Sản phẩm &amp; Nhiều đội thợ)</h3>
           <p className="text-xs text-slate-500">
             Tách từng dòng sản phẩm <strong>Có lắp đặt</strong> để giao cho nhiều đội thợ / NCTM cùng làm, theo dõi tiến độ từng SP và tự trả lại SL dở dang khi có đội <strong>Không làm được</strong>.
           </p>
@@ -404,27 +419,53 @@ export default function Step4ConstructionPanel({
       )}
 
       {/* 2 View Tabs */}
-      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold">
-        <button
-          type="button"
-          onClick={() => setViewTab('products')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md cursor-pointer transition ${
-            viewTab === 'products' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          Theo Đơn hàng &amp; Sản phẩm ({demandSummary.groups.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewTab('tickets')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md cursor-pointer transition ${
-            viewTab === 'tickets' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <ClipboardList className="w-3.5 h-3.5" />
-          Theo Phiếu / Đội thợ ({constructions.length})
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setViewTab('products')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md cursor-pointer transition ${viewTab === 'products' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Tổng hợp Sản phẩm cần lắp ({(demandSummary.mergedProducts || []).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewTab('tickets')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md cursor-pointer transition ${viewTab === 'tickets' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            Phiếu lắp đặt ({constructions.length})
+          </button>
+        </div>
+
+        {viewTab === 'products' && (demandSummary.mergedProducts || []).length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="Lọc theo điểm lắp đặt"
+              value={filterLocationId}
+              onChange={(e) => setFilterLocationId(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="all">Tất cả điểm lắp đặt</option>
+              {leafLocations.map((loc) => (
+                <option key={loc.id} value={loc.id}>{loc.name}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Lọc trạng thái giao thợ"
+              value={filterAssignState}
+              onChange={(e) => setFilterAssignState(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="all">Tất cả mặt hàng</option>
+              <option value="unassigned">Còn chưa giao</option>
+              <option value="assigned">Đã giao đủ</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {errorMsg && (
@@ -434,182 +475,162 @@ export default function Step4ConstructionPanel({
         </div>
       )}
 
-      {/* TAB 1: Grouped by Order -> Products -> Teams */}
-      {viewTab === 'products' && (
-        demandSummary.groups.length === 0 ? (
-          <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
-            Chưa có đơn hàng nào có sản phẩm <strong>Có lắp đặt</strong> từ Bước 1 / Bước 2.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {demandSummary.groups.map((grp) => {
-              const isGrpOpen = expandedGroupKeys.has(grp.orderKey);
-              const grpLoc = grp.locationNodeId ? (locMap.get(grp.locationNodeId)?.name || grp.locationNodeId) : '—';
-              return (
-                <div key={grp.orderKey} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => toggleGroupExpand(grp.orderKey)}
-                    className="w-full px-4 py-3 bg-slate-50 hover:bg-slate-100/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      {isGrpOpen ? <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />}
-                      <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded shrink-0">
-                        Đơn hàng {grp.orderCode}
-                      </span>
-                      <span className="text-sm font-bold text-slate-900 truncate">{grp.orderName}</span>
-                      <span className="text-[11px] text-slate-500 shrink-0">· {grpLoc}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums shrink-0">
-                      <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 font-semibold">
-                        Cần lắp: {grp.totalRequiredQty} SP
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 font-semibold">
-                        Đã giao: {grp.totalAssignedQty}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
-                        Đã xong: {grp.totalCompletedQty} ({grp.progressPct}%)
-                      </span>
-                      {grp.totalUnassignedQty > 0 ? (
-                        <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
-                          Chưa giao: {grp.totalUnassignedQty}
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
-                          Đã giao đủ
-                        </span>
-                      )}
-                    </div>
-                  </button>
+      {/* TAB 1: Merged Products across all orders */}
+      {viewTab === 'products' && (() => {
+        const mergedList = demandSummary.mergedProducts || [];
+        const filteredMerged = mergedList.filter((row) => {
+          if (filterLocationId !== 'all' && !(row.locationNodeIds || []).includes(filterLocationId)) {
+            return false;
+          }
+          if (filterAssignState === 'unassigned' && row.unassignedQty <= 0) return false;
+          if (filterAssignState === 'assigned' && row.unassignedQty > 0) return false;
+          return true;
+        });
 
-                  {isGrpOpen && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-white border-b border-slate-100 text-slate-500">
-                          <tr>
-                            <th className="py-2 px-3 font-semibold">Sản phẩm cần lắp</th>
-                            <th className="py-2 px-3 font-semibold text-right">Cần lắp</th>
-                            <th className="py-2 px-3 font-semibold text-right">Đã giao</th>
-                            <th className="py-2 px-3 font-semibold text-right">Đã xong</th>
-                            <th className="py-2 px-3 font-semibold text-right">Chưa giao</th>
-                            <th className="py-2 px-3 font-semibold text-right">Thao tác</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {grp.items.map((row) => {
-                            const isExpanded = expandedKeys.has(row.key);
-                            return (
-                              <React.Fragment key={row.key}>
-                                <tr className="hover:bg-slate-50/70">
-                                  <td className="py-2 px-3">
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        aria-label={`Xem đội thợ ${row.productName}`}
-                                        onClick={() => toggleExpand(row.key)}
-                                        className="inline-flex items-center justify-center w-6 h-6 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
-                                      >
-                                        {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                                      </button>
-                                      <div>
-                                        <div className="font-semibold text-slate-900">{row.productName}</div>
-                                        <div className="text-[11px] text-slate-500">
-                                          {row.assignments.length} đội đang/đã nhận
+        if (mergedList.length === 0) {
+          return (
+            <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
+              Chưa có sản phẩm <strong>Có lắp đặt</strong> nào đã bàn giao đến điểm lắp đặt từ Bước 2.
+            </div>
+          );
+        }
+
+        return (
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="py-2.5 px-3 font-semibold">Sản phẩm cần lắp (Gộp từ các đơn)</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Cần lắp</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Đã giao</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Đã xong</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Chưa giao</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredMerged.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-slate-500">
+                        Không có mặt hàng nào khớp bộ lọc.
+                      </td>
+                    </tr>
+                  ) : filteredMerged.map((row) => {
+                    const isExpanded = expandedKeys.has(row.key);
+                    return (
+                      <React.Fragment key={row.key}>
+                        <tr className="hover:bg-slate-50/70">
+                          <td className="py-2 px-3">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                aria-label={`Xem đội thợ ${row.productName}`}
+                                onClick={() => toggleExpand(row.key)}
+                                className="inline-flex items-center justify-center w-6 h-6 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
+                              >
+                                {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                              </button>
+                              <div>
+                                <div className="font-semibold text-slate-900">{row.productName}</div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
+                                  <span>{row.assignments.length} đội đang/đã nhận</span>
+                                  {(row.orderCodes || []).map((oc) => (
+                                    <span key={oc} className="px-1.5 py-0 rounded bg-slate-100 font-mono text-[10px] text-slate-600">
+                                      {oc}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-2 px-3 text-right font-bold tabular-nums text-slate-900">
+                            {row.requiredQty} {row.unit}
+                          </td>
+                          <td className="py-2 px-3 text-right font-semibold tabular-nums text-blue-700">
+                            {row.assignedQty}
+                          </td>
+                          <td className="py-2 px-3 text-right tabular-nums">
+                            <span className="font-semibold text-emerald-700">{row.completedQty}</span>
+                            <span className="text-slate-400 ml-1">({row.progressPct}%)</span>
+                          </td>
+                          <td className="py-2 px-3 text-right tabular-nums">
+                            {row.unassignedQty > 0 ? (
+                              <span className="inline-flex px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                                {row.unassignedQty}
+                              </span>
+                            ) : (
+                              <span className="inline-flex px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                                Đủ
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            {row.unassignedQty > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCreate(row)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                                Giao đội thợ
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">
+                                Đã giao đủ
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="bg-slate-50/70">
+                            <td colSpan={6} className="px-6 py-2.5">
+                              {row.assignments.length === 0 ? (
+                                <div className="text-[11px] text-slate-500">Chưa có đội thợ nào được giao dòng sản phẩm này.</div>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  {row.assignments.map((a) => {
+                                    const st = CONSTRUCTION_STATUS_META[a.constructionStatus] || CONSTRUCTION_STATUS_META.dang_nhan_lam;
+                                    const returnedQty = a.constructionStatus === CONSTRUCTION_STATUSES.KHONG_LAM_DUOC
+                                      ? Math.max(0, a.qty - a.completedQty)
+                                      : 0;
+                                    return (
+                                      <div key={`${a.taskId}-${row.key}`} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-[11px]">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <span className="font-mono font-bold text-slate-500">{a.code}</span>
+                                          <span className="font-semibold text-slate-900">{a.installerName}</span>
+                                          <span className={`px-2 py-0.5 rounded-full border font-semibold ${st.cls}`}>{st.label}</span>
+                                          {a.issueReason && (
+                                            <span className="text-rose-700">Lý do: {a.issueReason}</span>
+                                          )}
+                                        </div>
+                                        <div className="tabular-nums flex items-center gap-2">
+                                          <span>
+                                            Tiến độ: <strong className="text-emerald-700">{a.completedQty}/{a.qty}</strong> {row.unit}
+                                          </span>
+                                          {returnedQty > 0 && (
+                                            <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                                              Đã trả lại {returnedQty} SP
+                                            </span>
+                                          )}
                                         </div>
                                       </div>
-                                    </div>
-                                  </td>
-                                  <td className="py-2 px-3 text-right font-bold tabular-nums text-slate-900">
-                                    {row.requiredQty} {row.unit}
-                                  </td>
-                                  <td className="py-2 px-3 text-right font-semibold tabular-nums text-blue-700">
-                                    {row.assignedQty}
-                                  </td>
-                                  <td className="py-2 px-3 text-right tabular-nums">
-                                    <span className="font-semibold text-emerald-700">{row.completedQty}</span>
-                                    <span className="text-slate-400 ml-1">({row.progressPct}%)</span>
-                                  </td>
-                                  <td className="py-2 px-3 text-right tabular-nums">
-                                    {row.unassignedQty > 0 ? (
-                                      <span className="inline-flex px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                                        {row.unassignedQty}
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
-                                        Đủ
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="py-2 px-3 text-right">
-                                    {row.unassignedQty > 0 ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenCreate(row)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                                      >
-                                        <Plus className="w-3 h-3" />
-                                        Giao đội thợ
-                                      </button>
-                                    ) : (
-                                      <span className="text-[11px] text-slate-400">
-                                        Đã giao đủ
-                                      </span>
-                                    )}
-                                  </td>
-                                </tr>
-                                {isExpanded && (
-                                  <tr className="bg-slate-50/70">
-                                    <td colSpan={6} className="px-6 py-2.5">
-                                      {row.assignments.length === 0 ? (
-                                        <div className="text-[11px] text-slate-500">Chưa có đội thợ nào được giao dòng sản phẩm này.</div>
-                                      ) : (
-                                        <div className="space-y-1.5">
-                                          {row.assignments.map((a) => {
-                                            const st = CONSTRUCTION_STATUS_META[a.constructionStatus] || CONSTRUCTION_STATUS_META.dang_nhan_lam;
-                                            const returnedQty = a.constructionStatus === CONSTRUCTION_STATUSES.KHONG_LAM_DUOC
-                                              ? Math.max(0, a.qty - a.completedQty)
-                                              : 0;
-                                            return (
-                                              <div key={`${a.taskId}-${row.key}`} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-[11px]">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                  <span className="font-mono font-bold text-slate-500">{a.code}</span>
-                                                  <span className="font-semibold text-slate-900">{a.installerName}</span>
-                                                  <span className={`px-2 py-0.5 rounded-full border font-semibold ${st.cls}`}>{st.label}</span>
-                                                  {a.issueReason && (
-                                                    <span className="text-rose-700">Lý do: {a.issueReason}</span>
-                                                  )}
-                                                </div>
-                                                <div className="tabular-nums flex items-center gap-2">
-                                                  <span>
-                                                    Tiến độ: <strong className="text-emerald-700">{a.completedQty}/{a.qty}</strong> {row.unit}
-                                                  </span>
-                                                  {returnedQty > 0 && (
-                                                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                                                      Đã trả lại {returnedQty} SP
-                                                    </span>
-                                                  )}
-                                                </div>
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-                                    </td>
-                                  </tr>
-                                )}
-                              </React.Fragment>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        )
-      )}
+        );
+      })()}
 
       {/* TAB 2: Tickets / Teams */}
       {viewTab === 'tickets' && (
@@ -821,30 +842,38 @@ export default function Step4ConstructionPanel({
                     </div>
                   )}
 
-                  {/* 3 Status Actions */}
-                  <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-slate-500">{task.note || 'Chuyển trạng thái thi công:'}</span>
-                    {editable ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {task.constructionStatus !== CONSTRUCTION_STATUSES.DANG_NHAN_LAM && (
-                          <button
-                            type="button"
-                            onClick={() => onUpdateConstruction(task.id, { constructionStatus: CONSTRUCTION_STATUSES.DANG_NHAN_LAM })}
-                            className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
-                          >
-                            Đang nhận làm
-                          </button>
-                        )}
-                        {task.constructionStatus !== CONSTRUCTION_STATUSES.KHONG_LAM_DUOC && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenFailModal(task)}
-                            className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
-                          >
-                            Không làm được
-                          </button>
-                        )}
-                        {task.constructionStatus !== CONSTRUCTION_STATUSES.DA_XONG && (
+                  {/* Task note */}
+                  {task.note && (
+                    <div className="flex items-start gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700">
+                      <NotebookPen className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                      <div><strong>Ghi chú thi công:</strong> {task.note}</div>
+                    </div>
+                  )}
+
+                  {/* Status Actions (hidden once ticket is DA_XONG) */}
+                  {task.constructionStatus !== CONSTRUCTION_STATUSES.DA_XONG && (
+                    <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-slate-500">Chuyển trạng thái thi công:</span>
+                      {editable ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {task.constructionStatus !== CONSTRUCTION_STATUSES.DANG_NHAN_LAM && (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateConstruction(task.id, { constructionStatus: CONSTRUCTION_STATUSES.DANG_NHAN_LAM })}
+                              className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
+                            >
+                              Đang nhận làm
+                            </button>
+                          )}
+                          {task.constructionStatus !== CONSTRUCTION_STATUSES.KHONG_LAM_DUOC && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenFailModal(task)}
+                              className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                            >
+                              Không làm được
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleMarkDone(task)}
@@ -853,12 +882,12 @@ export default function Step4ConstructionPanel({
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             Đã xong &amp; Xác nhận bàn giao
                           </button>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-[11px] text-slate-400">Chỉ xem (phiếu giao cho người khác)</span>
-                    )}
-                  </div>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Chỉ xem (phiếu giao cho người khác)</span>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -870,7 +899,7 @@ export default function Step4ConstructionPanel({
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form onSubmit={handleCreate} className="w-full max-w-xl bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900">Tạo phiếu Thi công / Giao đội thợ (Bước 4)</h3>
+            <h3 className="text-base font-bold text-slate-900">Tạo phiếu Thi công / Giao đội thợ (Bước 3)</h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Mã phiếu <span className="text-rose-500">*</span></label>
@@ -884,19 +913,56 @@ export default function Step4ConstructionPanel({
               </div>
             </div>
 
-            {demandSummary.rows.some((r) => r.unassignedQty > 0) && (
-              <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2">
-                <div className="text-xs font-bold text-slate-900">
-                  Chọn dòng sản phẩm &amp; chia SL giao cho đội thợ này *
-                </div>
-                <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {demandSummary.rows
-                    .filter((r) => r.unassignedQty > 0)
-                    .map((row) => {
+            {(demandSummary.mergedProducts || []).some((r) => r.unassignedQty > 0) && (() => {
+              const availableRows = (demandSummary.mergedProducts || []).filter((r) => r.unassignedQty > 0);
+              const q = productSearch.trim().toLowerCase();
+              const visibleRows = q
+                ? availableRows.filter((r) => (r.productName || '').toLowerCase().includes(q) || (r.orderCodes || []).join(',').toLowerCase().includes(q))
+                : availableRows;
+              return (
+                <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      Chọn các sản phẩm &amp; chia SL giao cho đội thợ này <span className="text-rose-500">*</span>
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allMap = {};
+                          for (const r of availableRows) {
+                            allMap[r.key] = { checked: true, qty: selectedItemMap[r.key]?.qty || r.unassignedQty };
+                          }
+                          setSelectedItemMap(allMap);
+                        }}
+                        className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Chọn tất cả ({availableRows.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedItemMap({})}
+                        className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                      >
+                        Bỏ chọn
+                      </button>
+                    </div>
+                  </div>
+                  {availableRows.length > 5 && (
+                    <input
+                      type="text"
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      placeholder="Tìm nhanh sản phẩm..."
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  )}
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto">
+                    {visibleRows.map((row) => {
                       const entry = selectedItemMap[row.key] || { checked: false, qty: row.unassignedQty };
                       return (
                         <div key={row.key} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
-                          <label className="flex items-center gap-2 cursor-pointer">
+                          <label className="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
                             <input
                               type="checkbox"
                               checked={Boolean(entry.checked)}
@@ -908,17 +974,20 @@ export default function Step4ConstructionPanel({
                                 }));
                               }}
                             />
-                            <span className="font-semibold text-slate-900">{row.productName}</span>
-                            <span className="text-[11px] text-blue-700 font-mono">[{row.orderCode}]</span>
-                            <span className="text-[11px] text-amber-700">(Còn {row.unassignedQty}/{row.requiredQty})</span>
+                            <span className="font-semibold text-slate-900 truncate">{row.productName}</span>
+                            {(row.orderCodes || []).length > 0 && (
+                              <span className="text-[10px] text-blue-700 font-mono shrink-0">[{row.orderCodes.join(', ')}]</span>
+                            )}
+                            <span className="text-[11px] text-amber-700 shrink-0">(Còn {row.unassignedQty}/{row.requiredQty})</span>
                           </label>
                           {entry.checked && (
-                            <label className="flex items-center gap-1.5">
+                            <label className="flex items-center gap-1.5 shrink-0">
                               <span className="text-[11px] text-slate-600">SL giao:</span>
                               <input
                                 type="number"
                                 min="1"
                                 max={row.unassignedQty}
+                                aria-label={`SL giao ${row.productName}`}
                                 value={entry.qty}
                                 onChange={(e) => {
                                   const nextQty = Math.max(1, Math.min(row.unassignedQty, Number(e.target.value || 1)));
@@ -934,39 +1003,18 @@ export default function Step4ConstructionPanel({
                         </div>
                       );
                     })}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Liên kết Đơn hàng Có lắp đặt (tùy chọn)</label>
-              <select
-                value={form.selectedBatchRef}
-                onChange={(e) => handleSelectBatchRef(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
-              >
-                <option value="">— Không gắn đơn hàng cố định —</option>
-                {installableDeliveries.map((d) => (
-                  <option key={`del-${d.id}`} value={`del:${d.id}`}>
-                    [B2: {d.code}] {d.batchName || d.code}
-                  </option>
-                ))}
-                {installableProcs.map((p) => (
-                  <option key={`proc-${p.id}`} value={`proc:${p.id}`}>
-                    [B1: {p.code}] {p.batchName || p.code}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phiếu / hạng mục thi công <span className="text-rose-500">*</span></label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phiếu / hạng mục thi công</label>
               <input
                 type="text"
-                required
                 value={form.workTitle}
                 onChange={(e) => setForm({ ...form, workTitle: e.target.value })}
-                placeholder="VD: Lắp điều hòa khu A - Đội Lạnh 1..."
+                placeholder="Để trống sẽ tự đặt theo sản phẩm đã chọn..."
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
               />
             </div>

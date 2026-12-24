@@ -13,6 +13,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
+import DateTimeInput from '../Common/DateTimeInput.jsx';
 
 export default function Step3DocumentChecklist({
   step3,
@@ -195,16 +196,16 @@ export default function Step3DocumentChecklist({
                     </td>
 
                     <td className="px-3 py-3 space-y-1">
-                      <input
-                        type="datetime-local"
-                        aria-label={`Hạn nội bộ ${doc.name}`}
+                      <DateTimeInput
+                        compact
+                        ariaLabel={`Hạn nội bộ ${doc.name}`}
+                        defaultTime="endOfDay"
                         disabled={isApproved || !isLeader}
                         value={toDatetimeLocalVn(doc.targetDueAt)}
-                        onChange={(e) => {
-                          if (!e.target.value) return;
-                          onUpdateDocConfig(doc.id, { targetDueAt: fromDatetimeLocalVn(e.target.value) });
+                        onChange={(val) => {
+                          if (!val) return;
+                          onUpdateDocConfig(doc.id, { targetDueAt: fromDatetimeLocalVn(val) });
                         }}
-                        className="rounded border border-slate-200 px-2 py-1 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                       />
                       {dueCountdownText && (
                         <div className={`text-[11px] ${hasFile && deadlineKey === 'on_track' ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>

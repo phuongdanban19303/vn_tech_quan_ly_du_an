@@ -73,6 +73,7 @@ export default function Sidebar({
       return unifiedEntities.map((e) => ({
         id: e.key,
         projectId: e.projectId || null,
+        bidPackageId: e.bidPackageId || null,
         linkedProject: e.linkedProject || null,
         code: e.code,
         name: e.name,
@@ -138,7 +139,7 @@ export default function Sidebar({
     }
     items.push({
       id: 'fulfillment',
-      label: 'GĐ2: Triển khai (5 bước)',
+      label: 'GĐ2: Triển khai (4 bước)',
       icon: Truck,
       locked: !activeEntity.isExecutionUnlocked
     });

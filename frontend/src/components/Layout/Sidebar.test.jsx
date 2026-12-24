@@ -103,11 +103,12 @@ describe('SPEC-026 F2: 2-tier Sidebar (Company vs Project context)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Đổi nhanh dự án/i }));
 
-    // Real project has edit/delete buttons; unlinked bid does not
+    // Real project has edit/delete buttons; unlinked bid has delete button (no project edit)
     const editBtn = screen.getByRole('button', { name: /Chỉnh sửa dự án DA-001/i });
     expect(editBtn).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Xóa dự án DA-001/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Chỉnh sửa dự án BID-001/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Xóa dự án BID-001/i })).toBeInTheDocument();
 
     fireEvent.click(editBtn);
     expect(onEditProject).toHaveBeenCalledWith({ id: 'p1', code: 'DA-001', name: 'Dự án Sơn Tây' });

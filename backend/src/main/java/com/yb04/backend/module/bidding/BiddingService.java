@@ -769,6 +769,24 @@ public class BiddingService {
         return Map.of("bidPackage", pkg, "project", project);
     }
 
+    @Transactional
+    public Map<String, Object> delete(String authHeader, String bidId) {
+        authService.assertLeaderIfPresent(authHeader);
+        BidPackageEntity current = getOrThrow(bidId);
+        if (current.getLinkedProjectId() != null && !current.getLinkedProjectId().isBlank()) {
+            throw DomainException.badRequest(
+                    ErrorCode.INVALID_INPUT,
+                    "Gói thầu đã chuyển sang Dự án triển khai. Vui lòng xóa Dự án tương ứng."
+            );
+        }
+        List<ProjectTaskEntity> tasks = projectTaskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(current.getId());
+        if (!tasks.isEmpty()) {
+            projectTaskRepository.deleteAll(tasks);
+        }
+        bidRepository.delete(current);
+        return Map.of("deletedBidPackageId", current.getId());
+    }
+
     private void assertStep1Approved(BidPackageEntity pkg) {
         if (!"thanh_cong".equals(pkg.getStep1().get("result"))) {
             throw DomainException.conflict(ErrorCode.STEP_PREREQUISITE_NOT_MET, "Bước 1 (Báo giá) phải đạt Thành công trước khi sang Bước 2.");

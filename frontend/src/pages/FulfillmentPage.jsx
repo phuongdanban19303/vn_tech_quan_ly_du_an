@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ShoppingCart, Truck, GitFork, Wrench, FileCheck2 } from 'lucide-react';
+import { ShoppingCart, Truck, Wrench, FileCheck2 } from 'lucide-react';
 import { formatVnd } from '../utils/formatters.js';
 import { evaluateBatchClassificationGate } from '../domain/fulfillment-delivery.js';
 import Step1ProcurementPanel from '../components/Fulfillment/Step1ProcurementPanel.jsx';
 import Step2DeliveryPanel from '../components/Fulfillment/Step2DeliveryPanel.jsx';
-import Step3ClassificationPanel from '../components/Fulfillment/Step3ClassificationPanel.jsx';
 import Step4ConstructionPanel from '../components/Fulfillment/Step4ConstructionPanel.jsx';
 import Step5AcceptancePanel from '../components/Fulfillment/Step5AcceptancePanel.jsx';
 
@@ -42,7 +41,8 @@ export default function FulfillmentPage({
 
   useEffect(() => {
     if (project?.__jumpStep >= 1 && project?.__jumpStep <= 5) {
-      setActiveStep(project.__jumpStep);
+      const mappedStep = project.__jumpStep === 5 ? 4 : project.__jumpStep;
+      setActiveStep(mappedStep);
     }
   }, [project?.__jumpStep, project?.__jumpStamp]);
 
@@ -70,19 +70,13 @@ export default function FulfillmentPage({
     },
     {
       num: 3,
-      title: 'B3. Phân loại LĐ',
-      sub: `${batchGate.installBatches.length} Có LĐ · ${batchGate.nonInstallBatches.length} Không LĐ`,
-      icon: GitFork
-    },
-    {
-      num: 4,
-      title: 'B4. Thi công (Có LĐ)',
+      title: 'B3. Thi công (Có LĐ)',
       sub: `${doneConstructions}/${constructions.length} phiếu xong`,
       icon: Wrench
     },
     {
-      num: 5,
-      title: 'B5. Bàn giao Nghiệm thu',
+      num: 4,
+      title: 'B4. Bàn giao Nghiệm thu',
       sub: `${approvedAccDocs}/${totalReqAccDocs} HS đã duyệt`,
       icon: FileCheck2
     }
@@ -114,8 +108,8 @@ export default function FulfillmentPage({
         </div>
       </div>
 
-      {/* 5-Step Interactive Stepper */}
-      <div className="bg-white border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-5 gap-2">
+      {/* 4-Step Interactive Stepper */}
+      <div className="bg-white border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-4 gap-2">
         {stepsMeta.map((s) => {
           const Icon = s.icon;
           const isActive = activeStep === s.num;
@@ -167,6 +161,7 @@ export default function FulfillmentPage({
           deliveries={deliveries}
           allocations={allocations}
           products={products}
+          partners={partners}
           locations={locations}
           users={users}
           onCreateDelivery={onCreateDelivery}
@@ -177,19 +172,6 @@ export default function FulfillmentPage({
       )}
 
       {activeStep === 3 && (
-        <Step3ClassificationPanel
-          batchGate={batchGate}
-          procurements={procurements}
-          deliveries={deliveries}
-          allocations={allocations}
-          products={products}
-          onUpdateProcurement={onUpdateProcurement}
-          onUpdateDelivery={onUpdateDelivery}
-          onGoToStep4={() => setActiveStep(4)}
-        />
-      )}
-
-      {activeStep === 4 && (
         <Step4ConstructionPanel
           project={project}
           constructions={constructions}
@@ -207,13 +189,15 @@ export default function FulfillmentPage({
         />
       )}
 
-      {activeStep === 5 && (
+      {activeStep === 4 && (
         <Step5AcceptancePanel
           dossier={acceptance}
           users={users}
           procurements={procurements}
           deliveries={deliveries}
           constructions={constructions}
+          allocations={allocations}
+          products={products}
           batchGate={batchGate}
           onUpdateMeta={onUpdateAcceptanceMeta}
           onAddDoc={onAddAcceptanceDoc}

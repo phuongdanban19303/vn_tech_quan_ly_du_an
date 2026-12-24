@@ -12,6 +12,7 @@ import {
   LayoutList,
   ListTodo,
   Lock,
+  NotebookPen,
   Paperclip,
   Pencil,
   Plus,
@@ -26,7 +27,9 @@ import { useToast } from '../contexts/ToastContext.jsx';
 import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { SYSTEM_ROLE_LABELS, isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
+import DateTimeInput from '../components/Common/DateTimeInput.jsx';
 import {
+  endOfDayDatetimeLocalVn,
   fromDatetimeLocalToIsoVn,
   nowDatetimeLocalVn,
   toDatetimeLocalVnWithDefault
@@ -58,7 +61,6 @@ const STEP_ORDER = [
   PROJECT_TASK_STEPS.B2,
   PROJECT_TASK_STEPS.B3,
   PROJECT_TASK_STEPS.B4,
-  PROJECT_TASK_STEPS.B5,
   PROJECT_TASK_STEPS.CHUNG
 ];
 
@@ -167,7 +169,7 @@ export default function ProjectTasksPage({
     description: '',
     assigneeId: '',
     secondaryAssigneeId: '',
-    dueDate: nowDatetimeLocalVn()
+    dueDate: endOfDayDatetimeLocalVn()
   });
 
   const [editForm, setEditForm] = useState({
@@ -348,7 +350,7 @@ export default function ProjectTasksPage({
         description: '',
         assigneeId: '',
         secondaryAssigneeId: '',
-        dueDate: nowDatetimeLocalVn()
+        dueDate: endOfDayDatetimeLocalVn()
       });
     });
   };
@@ -790,8 +792,9 @@ export default function ProjectTasksPage({
                           )}
 
                           {task.resultNote && (
-                            <div className="text-[11px] text-emerald-800 bg-emerald-50/60 border border-emerald-200 rounded-lg px-2 py-1">
-                              <strong>Kết quả:</strong> {task.resultNote}
+                            <div className="flex items-start gap-1.5 text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
+                              <NotebookPen className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
+                              <div><strong>Ghi chú / Kết quả:</strong> {task.resultNote}</div>
                             </div>
                           )}
 
@@ -1016,7 +1019,7 @@ export default function ProjectTasksPage({
                       </span>
                       <div>
                         <h3 className={`text-xs font-bold ${isSoftLockedG2 ? 'text-amber-950' : 'text-sky-950'}`}>
-                          GĐ2: Triển khai (B1–B5)
+                          GĐ2: Triển khai (B1–B4)
                         </h3>
                         <p className={`text-[11px] ${isSoftLockedG2 ? 'text-amber-800' : 'text-sky-700/80'}`}>
                           {execGroups.reduce((s, g) => s + g.items.length, 0)} đầu việc
@@ -1158,11 +1161,12 @@ export default function ProjectTasksPage({
             </div>
             <div className="text-xs">
               <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến (Ngày &amp; giờ)</label>
-              <input
-                type="datetime-local"
+              <DateTimeInput
+                ariaLabel="Hạn dự kiến"
+                defaultTime="endOfDay"
                 value={createForm.dueDate}
-                onChange={(e) => setCreateForm({ ...createForm, dueDate: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                onChange={(val) => setCreateForm({ ...createForm, dueDate: val })}
+                className="border-slate-300"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1248,11 +1252,12 @@ export default function ProjectTasksPage({
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến (Ngày &amp; giờ)</label>
-                    <input
-                      type="datetime-local"
+                    <DateTimeInput
+                      ariaLabel="Hạn dự kiến"
+                      defaultTime="endOfDay"
                       value={editForm.dueDate}
-                      onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                      onChange={(val) => setEditForm({ ...editForm, dueDate: val })}
+                      className="border-slate-300"
                     />
                   </div>
                 </div>

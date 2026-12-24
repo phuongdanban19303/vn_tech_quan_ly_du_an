@@ -46,7 +46,8 @@
 
 ---
 
-## 4. Checkpoints Người–AI (2 Điểm Dừng Gọn)
+## 4. Checkpoints Người–AI (3 Điểm Dừng Bắt Buộc)
 
-1. **Checkpoint 1 — Duyệt Spec:** Sau khi tạo hoặc sửa `SPEC-###` (`status: draft`), dừng lại chờ người dùng xác nhận chuyển sang `status: approved`.
-2. **Checkpoint 2 — Duyệt Plan:** Sau khi lập hoặc cập nhật `PLAN-###` phân rã các chức năng, dừng lại chờ người dùng xác nhận trước khi viết test và code.
+1. **Checkpoint 0 — Diễn giải trước khi code (Luật mặc định cho mọi thay đổi):** Trước khi sửa code cho bất kỳ yêu cầu tính năng/chỉnh sửa nghiệp vụ nào, AI **phải diễn giải rõ** cách hiểu, giao diện/luồng dữ liệu dự kiến và các file sẽ sửa để người dùng duyệt trước; **tuyệt đối không tự ý code luôn** khi chưa được xác nhận.
+2. **Checkpoint 1 — Duyệt Spec:** Sau khi tạo hoặc sửa `SPEC-###` (`status: draft`), dừng lại chờ người dùng xác nhận chuyển sang `status: approved`.
+3. **Checkpoint 2 — Duyệt Plan:** Sau khi lập hoặc cập nhật `PLAN-###` phân rã các chức năng, dừng lại chờ người dùng xác nhận trước khi viết test và code.
