@@ -38,6 +38,8 @@ export default function SmartFileUploader({
   concurrency = DEFAULT_UPLOAD_CONCURRENCY,
   compact = true,
   allowHardCopy = true,
+  hardCopyButtonLabel = '+ Bản cứng (Giấy)',
+  hardCopyLabel = 'Bản cứng (Giấy)',
   onUploadFile,
   onError
 }) {
@@ -205,7 +207,7 @@ export default function SmartFileUploader({
     setSingleBusy(true);
     setInlineNotice('');
     try {
-      const hardCopyFile = new File(['Bản cứng (Giấy)'], 'Bản cứng (Giấy).txt', {
+      const hardCopyFile = new File([hardCopyLabel], `${hardCopyLabel}.txt`, {
         type: 'application/x-hard-copy'
       });
       Object.defineProperty(hardCopyFile, '__isHardCopy', { value: true });
@@ -340,7 +342,7 @@ export default function SmartFileUploader({
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
             >
               <FileText className="w-3 h-3" />
-              + Bản cứng (Giấy)
+              {hardCopyButtonLabel}
             </button>
           )}
         </div>

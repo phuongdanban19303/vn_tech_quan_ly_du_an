@@ -757,6 +757,8 @@ export default function Step1ProcurementPanel({
                                   <SmartFileUploader
                                     buttonLabel="Tải file"
                                     folderButtonLabel="Thư mục"
+                                    hardCopyButtonLabel="Đã nhận"
+                                    hardCopyLabel="Đã nhận"
                                     hint=""
                                     existingFiles={uploaded}
                                     onUploadFile={(file, meta) => handleUploadDocFile(batch.id, docType, file, meta)}
