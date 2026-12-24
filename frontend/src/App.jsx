@@ -964,6 +964,7 @@ export default function App() {
         setActiveEntityKey('');
         writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, '');
         setActiveProjectId('');
+        setActiveTab('projects_hub');
       }
       refresh();
       notify('Đã xóa dự án thành công.');
@@ -1130,6 +1131,8 @@ export default function App() {
         onSelectEntity={(entity) => openEntityContext(entity)}
         onExitEntity={exitEntityContext}
         onOpenNewProject={handleOpenNewProjectModal}
+        onEditProject={handleOpenEditProject}
+        onDeleteProject={handleDeleteProject}
         activeTab={effectiveTab}
         onSelectTab={(nextTab) => {
           if (nextTab === 'tasks' && !resolvedActiveEntity) {

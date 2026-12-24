@@ -55,6 +55,8 @@ export default function Sidebar({
   onSelectEntity,
   onExitEntity,
   onOpenNewProject,
+  onEditProject,
+  onDeleteProject,
   activeTab,
   onSelectTab,
   mobileOpen,
@@ -70,12 +72,18 @@ export default function Sidebar({
     if (Array.isArray(unifiedEntities) && unifiedEntities.length > 0) {
       return unifiedEntities.map((e) => ({
         id: e.key,
+        projectId: e.projectId || null,
+        linkedProject: e.linkedProject || null,
         code: e.code,
         name: e.name,
         status: e.stage === 'completed' ? 'completed' : 'in_progress'
       }));
     }
-    return projects;
+    return projects.map((p) => ({
+      ...p,
+      projectId: p.id,
+      linkedProject: p
+    }));
   }, [unifiedEntities, projects]);
 
   const handlePickerSelect = (selectedId) => {
@@ -272,12 +280,15 @@ export default function Sidebar({
         open={pickerOpen}
         projects={pickerProjects}
         activeProjectId={activeEntity?.key || activeProjectId}
+        isLeader={isLeader}
         onSelectProject={handlePickerSelect}
         onCreateNew={() => {
           setPickerOpen(false);
           onOpenNewProject?.();
           onCloseMobile?.();
         }}
+        onEditProject={onEditProject}
+        onDeleteProject={onDeleteProject}
         onClose={() => setPickerOpen(false)}
       />
     </>
