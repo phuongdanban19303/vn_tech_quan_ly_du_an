@@ -2,6 +2,7 @@ package com.yb04.backend.common;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
@@ -82,10 +83,14 @@ public final class ValidationUtils {
             try {
                 return Instant.parse(trimmed);
             } catch (Exception ex2) {
-                throw DomainException.badRequest(
-                        ErrorCode.INVALID_INPUT,
-                        fieldLabel + " không đúng định dạng ngày/giờ ISO hợp lệ."
-                );
+                try {
+                    return LocalDateTime.parse(trimmed).toInstant(VN_ZONE_OFFSET);
+                } catch (Exception ex3) {
+                    throw DomainException.badRequest(
+                            ErrorCode.INVALID_INPUT,
+                            fieldLabel + " không đúng định dạng ngày/giờ ISO hợp lệ."
+                    );
+                }
             }
         }
     }
