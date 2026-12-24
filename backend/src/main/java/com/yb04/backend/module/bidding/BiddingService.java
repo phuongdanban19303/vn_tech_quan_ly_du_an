@@ -870,9 +870,13 @@ public class BiddingService {
         if (input == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu tài liệu đính kèm không hợp lệ.");
         }
+        boolean isHardCopy = "HARD_COPY".equalsIgnoreCase(asString(input.get("fileType")))
+                || "hardcopy://physical".equalsIgnoreCase(asString(input.get("storageRef")));
         String fileName = ValidationUtils.requireNonEmpty(asString(input.get("fileName")), "Tên file");
-        Long sizeBytes = asLong(input.get("sizeBytes"));
-        String ext = ValidationUtils.validateAttachmentExtensionAndSize(fileName, sizeBytes, allowedExt, stepLabel);
+        Long sizeBytes = isHardCopy ? 0L : asLong(input.get("sizeBytes"));
+        String ext = isHardCopy
+                ? ""
+                : ValidationUtils.validateAttachmentExtensionAndSize(fileName, sizeBytes, allowedExt, stepLabel);
 
         String uploadedBy = null;
         if (input.get("uploadedBy") != null && !asString(input.get("uploadedBy")).isBlank()) {
@@ -893,9 +897,13 @@ public class BiddingService {
         Map<String, Object> file = new LinkedHashMap<>();
         String providedId = input.get("id") != null && !asString(input.get("id")).isBlank()
                 ? asString(input.get("id")).trim()
-                : "file-" + UUID.randomUUID().toString().substring(0, 8);
+                : (isHardCopy ? "hardcopy-" : "file-") + UUID.randomUUID().toString().substring(0, 8);
         file.put("id", providedId);
         file.put("fileName", fileName);
+        if (isHardCopy) {
+            file.put("fileType", "HARD_COPY");
+            file.put("storageRef", "hardcopy://physical");
+        }
         String relativePath = com.yb04.backend.module.files.FileStorageService.sanitizeRelativePath(asString(input.get("relativePath")));
         if (!relativePath.isEmpty()) {
             file.put("relativePath", relativePath);
