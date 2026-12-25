@@ -42,7 +42,7 @@ app:
     from: ${MAIL_FROM:}
   auth:
     secret: ${JWT_SECRET:yb04-jwt-hmac-sha256-secret-key-2026-production-grade}
-    jwt-expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
+    jwt-expiration-seconds: ${JWT_EXPIRATION_SECONDS:2592000}
   upload:
     dir: ${UPLOAD_DIR:uploads}
   seed:
@@ -59,6 +59,8 @@ app:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     bot-username: ${TELEGRAM_BOT_USERNAME:}
     group-chat-id: ${TELEGRAM_GROUP_CHAT_ID:}
+    server-alert-chat-id: ${TELEGRAM_SERVER_ALERT_CHAT_ID:}
+    server-alert-username: ${TELEGRAM_SERVER_ALERT_USERNAME:phungpd1999}
     daily-digest-cron: ${TELEGRAM_DAILY_DIGEST_CRON:0 0 8 * * MON-SAT}
     poll-timeout-seconds: ${TELEGRAM_POLL_TIMEOUT_SECONDS:25}
     ai:

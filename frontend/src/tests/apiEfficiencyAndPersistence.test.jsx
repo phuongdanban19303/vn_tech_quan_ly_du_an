@@ -329,6 +329,7 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     );
 
     // Upload on existing card
+    fireEvent.click(screen.getByRole('button', { name: /Biên bản bàn giao/i }));
     const cardInput = document.querySelector('input[type="file"][multiple]');
     const cardFile = new File(['hello'], 'bien-ban-ban-giao-diem1.pdf', { type: 'application/pdf' });
     fireEvent.change(cardInput, { target: { files: [cardFile] } });

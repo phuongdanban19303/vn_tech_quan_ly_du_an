@@ -18,7 +18,7 @@ describe('T14: App Shell & Danh mục Nền', () => {
 
     // Mở Danh mục Sản phẩm (SP gốc) & kiểm tra nút Import Excel + danh sách sản phẩm
     fireEvent.click(screen.getByRole('button', { name: /Danh mục Sản phẩm/i }));
-    expect(screen.getByText(/Kho Danh mục Sản phẩm chung/i)).toBeInTheDocument();
+    expect(screen.getByText(/Danh mục Sản phẩm theo Dự án/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Import Excel \(Danh mục SP\)/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Nhà thầu \/ NCC \/ Thợ/i }));

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, Upload, CheckCircle2, AlertTriangle, Warehouse, MapPin, Building2, FileText, ChevronDown, ChevronRight, FileSpreadsheet, Eye, Trash2, ArrowRightCircle, NotebookPen, Truck, Phone, UserCheck, Pencil } from 'lucide-react';
 import { DELIVERY_STATUSES, TEMP_TRANSFER_STATUSES } from '../../domain/fulfillment-delivery.js';
 import { DELIVERY_DESTINATION_TYPES } from '../../domain/fulfillment-procurement.js';
@@ -51,10 +52,11 @@ export default function Step2DeliveryPanel({
   onBulkImportDeliveries,
   onUpdateDelivery,
   onAddDeliveryFile,
-  onDeleteDelivery
+  onDeleteDelivery,
+  headerActionsNode = null
 }) {
   const { openFileViewer } = useFileViewer();
-  const { currentUser, isLeader, canEditTask } = useAuth();
+  const { currentUser, isLeader, canEditTask, onRemoveAttachment } = useAuth();
   const confirm = useConfirm();
   const projectLocations = locations.filter((l) => l.projectId === project.id && l.active !== false);
   const leafLocations = getLeafLocations(project.id, locations);
@@ -116,6 +118,15 @@ export default function Step2DeliveryPanel({
   const [distReceipts, setDistReceipts] = useState([]);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [expandedPendingIds, setExpandedPendingIds] = useState(() => new Set());
+  const [expandedReceiptIds, setExpandedReceiptIds] = useState(() => new Set());
+  const toggleReceiptExpand = (delId) => {
+    setExpandedReceiptIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(delId)) next.delete(delId);
+      else next.add(delId);
+      return next;
+    });
+  };
   const [pendingDraftContacts, setPendingDraftContacts] = useState({});
   const [inlineContactEdit, setInlineContactEdit] = useState(null);
   const [itemSplits, setItemSplits] = useState([]);
@@ -748,36 +759,34 @@ export default function Step2DeliveryPanel({
     }
   };
 
+  const actionButtons = (
+    <div className="flex flex-wrap items-center gap-2">
+      {onBulkImportDeliveries && (
+        <button
+          type="button"
+          onClick={() => setShowImport(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5" />
+          Import Excel
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => handleOpenCreate()}
+        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+      >
+        <Plus className="w-3.5 h-3.5" />
+        Tạo đợt giao nhận
+      </button>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">Bước 2: Giao nhận thực tế từ NCC, 3 Trường hợp &amp; Theo dõi Kho tạm theo Sản phẩm</h3>
-          <p className="text-xs text-slate-500">
-            Chọn <strong>Đơn hàng từ Bước 1</strong>, chỉ định <strong>Người phụ trách nhận</strong> (nhân sự công ty), chọn 3 TH bàn giao và nhập số lượng nhận/gửi kho tạm theo từng sản phẩm.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {onBulkImportDeliveries && (
-            <button
-              type="button"
-              onClick={() => setShowImport(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Import Excel
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleOpenCreate()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Tạo đợt giao nhận
-          </button>
-        </div>
-      </div>
+      {headerActionsNode
+        ? createPortal(actionButtons, headerActionsNode)
+        : <div className="flex flex-wrap items-center justify-end gap-2">{actionButtons}</div>}
 
       {errorMsg && (
         <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center gap-2">
@@ -1503,57 +1512,43 @@ export default function Step2DeliveryPanel({
                   )}
                 </div>
 
-                {/* Handover Receipt & Extra costs (Left) + Action buttons (Right) */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                {/* Collapsible Handover Receipt & Extra costs (Left) + Action buttons (Right) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
                     {(del.extraCosts || []).map((ec) => (
                       <span key={ec.id} className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
                         {ec.name}: <strong>{formatVnd(ec.amount)}</strong>
                       </span>
                     ))}
-                    {Array.isArray(del.handoverReceiptFiles) && del.handoverReceiptFiles.length > 0 ? (
-                      del.handoverReceiptFiles.map((receiptFile, rIdx) => {
-                        const isReceived = receiptFile?.fileType === 'HARD_COPY' || receiptFile?.storageRef === 'hardcopy://physical';
-                        if (isReceived) {
-                          return (
-                            <span
-                              key={receiptFile.id || receiptFile.fileId || rIdx}
-                              className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
-                            >
-                              <CheckCircle2 className="w-3 h-3 shrink-0" />
-                              Đã nhận
-                            </span>
-                          );
-                        }
-                        return (
-                          <AttachmentChip
-                            key={receiptFile.id || receiptFile.fileId || rIdx}
-                            file={receiptFile}
-                            scope="delivery"
-                            entityId={del.id}
-                            ownerAssigneeId={del.assigneeId}
-                            hideApproval
-                          />
-                        );
-                      })
-                    ) : (
-                      <span className="text-xs text-amber-700 font-medium">Chưa có Biên bản bàn giao</span>
-                    )}
-                    {(isLeader || (editable && !receiptLocked)) && (
-                      <SmartFileUploader
-                        buttonLabel="Tải Biên bản bàn giao"
-                        folderButtonLabel="Thư mục"
-                        allowHardCopy={!(del.handoverReceiptFiles || []).some(
-                          (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
-                        )}
-                        hardCopyButtonLabel="Đã nhận"
-                        hardCopyLabel="Đã nhận"
-                        hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
-                        hint=""
-                        existingFiles={del.handoverReceiptFiles || []}
-                        onUploadFile={(file, meta) => handleUploadReceiptFile(del.id, file, meta)}
-                      />
-                    )}
+                    {(() => {
+                      const receiptFiles = Array.isArray(del.handoverReceiptFiles) ? del.handoverReceiptFiles : [];
+                      const isReceiptOpen = expandedReceiptIds.has(del.id);
+                      const hasReceived = receiptFiles.some(
+                        (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
+                      );
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => toggleReceiptExpand(del.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                            receiptFiles.length > 0
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isReceiptOpen ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            Biên bản bàn giao
+                            {hasReceived
+                              ? ' (Đã nhận)'
+                              : receiptFiles.length > 0
+                                ? ` (${receiptFiles.length} file)`
+                                : ' (Chưa có)'}
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {(isLeader || editable) && (
@@ -1596,6 +1591,73 @@ export default function Step2DeliveryPanel({
                     )}
                   </div>
                 </div>
+
+                {expandedReceiptIds.has(del.id) && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      {Array.isArray(del.handoverReceiptFiles) && del.handoverReceiptFiles.length > 0 ? (
+                        del.handoverReceiptFiles.map((receiptFile, rIdx) => {
+                          const isReceived = receiptFile?.fileType === 'HARD_COPY' || receiptFile?.storageRef === 'hardcopy://physical';
+                          if (isReceived) {
+                            return (
+                              <span
+                                key={receiptFile.id || receiptFile.fileId || rIdx}
+                                className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
+                              >
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                Đã nhận
+                                {(isLeader || editable) && onRemoveAttachment && (
+                                  <button
+                                    type="button"
+                                    aria-label="Xóa đánh dấu Đã nhận"
+                                    title="Bỏ đánh dấu Đã nhận"
+                                    onClick={async () => {
+                                      const ok = await confirm({
+                                        title: 'Bỏ đánh dấu Đã nhận',
+                                        message: 'Bạn có chắc chắn muốn bỏ đánh dấu "Đã nhận"?'
+                                      });
+                                      if (ok) onRemoveAttachment('delivery', del.id, receiptFile.id);
+                                    }}
+                                    className="ml-0.5 text-emerald-700 hover:text-rose-600 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </span>
+                            );
+                          }
+                          return (
+                            <AttachmentChip
+                              key={receiptFile.id || receiptFile.fileId || rIdx}
+                              file={receiptFile}
+                              scope="delivery"
+                              entityId={del.id}
+                              ownerAssigneeId={del.assigneeId}
+                              hideApproval
+                            />
+                          );
+                        })
+                      ) : (
+                        <span className="text-xs text-amber-700 font-medium">Chưa có Biên bản bàn giao</span>
+                      )}
+                    </div>
+                    {(isLeader || (editable && !receiptLocked)) && (
+                      <SmartFileUploader
+                        buttonLabel="Tải Biên bản bàn giao"
+                        folderButtonLabel="Thư mục"
+                        allowHardCopy={!(del.handoverReceiptFiles || []).some(
+                          (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
+                        )}
+                        hardCopyButtonLabel="Đã nhận"
+                        hardCopyLabel="Đã nhận"
+                        hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
+                        hint=""
+                        existingFiles={del.handoverReceiptFiles || []}
+                        onUploadFile={(file, meta) => handleUploadReceiptFile(del.id, file, meta)}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
               );
             })}

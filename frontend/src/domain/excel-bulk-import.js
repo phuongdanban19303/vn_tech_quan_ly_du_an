@@ -283,6 +283,7 @@ const COLUMN_MATCHERS = {
   [IMPORT_ENTITY_TYPES.PRODUCT]: {
     required: ['sku', 'name'],
     match(h) {
+      if (h.includes('ma du an') || h === 'du an' || h === 'projectcode') return 'projectCode';
       if (h === 'sku' || h.includes('ma sp') || h.includes('ma san pham') || h.includes('ma hang') || h.includes('ky ma hieu')) return 'sku';
       if (h.includes('ten sp') || h.includes('ten san pham') || h.includes('ten hang') || h === 'ten' || h === 'name') return 'name';
       if (h === 'dvt' || h.includes('don vi')) return 'unit';
@@ -378,10 +379,13 @@ export function buildEntityCsvTemplate(entityType) {
       'TC-MAU-02,,Lắp đặt Thiết bị Bếp Inox,,Nguyễn Văn Minh,,2026-12-20,Không,,,8000000,,0,Đấu điện 3 pha'
     ],
     [IMPORT_ENTITY_TYPES.LOCATION]: [
-      'Mã điểm,Tên điểm,Cấp địa điểm,Mã cấp cha,Địa chỉ,Người liên hệ,SĐT',
-      'TR-MAU-01,Trường Tiểu học Mẫu Ba Vì,SCHOOL,,Xã Yên Bài - Ba Vì,Thầy Hiệu trưởng,0981112233',
-      'DIEM-MAU-A,Điểm trường A (Khu chính),FACILITY,TR-MAU-01,Thôn 1 - Yên Bài,Anh Bảo vệ A,0982223344',
-      'DIEM-MAU-B,Điểm trường B (Khu lẻ),FACILITY,TR-MAU-01,Thôn 2 - Yên Bài,Cô Phụ trách B,0983334455'
+      'Địa điểm cấp 1,Địa điểm cấp 2,Địa điểm cấp 3,Người quản lý,SĐT,Người tiếp nhận bàn giao,SĐT',
+      'Xã Ba vì,Trường Tiểu học Mẫu Ba Vì,phân hiệu 1,Thầy Hiệu trưởng,0981112233,Bác bảo vệ,09831212367',
+      ',,phân hiệu 2,Thầy Hiệu trưởng,0981112233,Bác bảo vệ,09831212367',
+      ',,phân hiệu 3,Thầy Hiệu trưởng,0981112233,Bác bảo vệ,09831212367',
+      ',Trường cấp hai Mẫu Ba Vì,phân hiệu 1,Thầy Hiệu trưởng,0981112233,Bác bảo vệ,09831212367',
+      ',,phân hiệu 2,Thầy Hiệu trưởng,0981112233,Bác bảo vệ,09831212367',
+      ',,phân hiệu 3,Thầy Hiệu trưởng,0981112233,Bác bảo vệ,09831212367'
     ],
     [IMPORT_ENTITY_TYPES.PARTNER]: [
       'Mã đối tác,Tên đối tác,Loại,Người liên hệ,Vai trò liên hệ,SĐT,Ghi chú',
@@ -395,10 +399,10 @@ export function buildEntityCsvTemplate(entityType) {
       'Đặng Thu Trang,0916789123,trang.dt@company.vn,Kế toán mua hàng,Kiểm soát chứng từ CO-CQ'
     ],
     [IMPORT_ENTITY_TYPES.PRODUCT]: [
-      'Mã SP (SKU),Tên sản phẩm,ĐVT,Nhóm hàng,Đơn giá tham khảo,Nguồn gốc,Có lắp đặt,Hãng SX,Ghi chú',
-      'TV-65-SS,Smart Tivi Samsung 65 inch 4K,Chiếc,DIEN_TU_CNTT,14500000,Nhập khẩu,Có LĐ,Samsung,Lắp phòng học',
-      'BG-HS-01,Bộ bàn ghế học sinh 2 chỗ,Bộ,NOI_THAT,1250000,SX tại VN,Có LĐ,Hòa Phát,Gỗ tự nhiên',
-      'CM-BT-01,Bộ chăn màn bán trú,Bộ,KHAC,350000,SX tại VN,Không LĐ,Sông Hồng,Không cần lắp đặt'
+      'Mã dự án,Mã SP (SKU),Tên sản phẩm,ĐVT,Đơn giá tham khảo,Nguồn gốc,Có lắp đặt,Hãng SX,Ghi chú',
+      'DA-202612-001,TV-65-SS,Smart Tivi Samsung 65 inch 4K,Chiếc,14500000,Nhập khẩu,Có LĐ,Samsung,Lắp phòng học',
+      'DA-202612-001,BG-HS-01,Bộ bàn ghế học sinh 2 chỗ,Bộ,1250000,SX tại VN,Có LĐ,Hòa Phát,Gỗ tự nhiên',
+      'DA-202612-001,CM-BT-01,Bộ chăn màn bán trú,Bộ,350000,SX tại VN,Không LĐ,Sông Hồng,Không cần lắp đặt'
     ]
   };
 
@@ -538,6 +542,10 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
   }
   if (!Array.isArray(rawRows) || rawRows.length === 0) {
     throw new DomainError(ERROR_CODES.INVALID_INPUT, 400, 'Dữ liệu bảng Excel trống hoặc không hợp lệ.');
+  }
+
+  if (entityType === IMPORT_ENTITY_TYPES.LOCATION) {
+    return parseHierarchicalLocationRows(rawRows, context);
   }
 
   const detected = findHeaderRow(entityType, rawRows);
@@ -876,6 +884,29 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
         errorRows.push({ rowNumber, reason: 'Thiếu Mã SP (SKU) hoặc Tên sản phẩm.' });
         continue;
       }
+      const rawProjectRef = cellVal(row, mapping, 'projectCode');
+      const projectList = Array.isArray(context.projects) ? context.projects : [];
+      let projectId = context.activeProjectId || null;
+      let projectCode = '';
+      if (rawProjectRef) {
+        const normRef = normalizeViText(rawProjectRef);
+        const matchedProject = projectList.find(
+          (pr) =>
+            pr &&
+            (normalizeViText(pr.code) === normRef ||
+              normalizeViText(pr.id) === normRef ||
+              normalizeViText(pr.name) === normRef)
+        );
+        if (!matchedProject) {
+          errorRows.push({ rowNumber, reason: `Không tìm thấy Dự án "${rawProjectRef}".` });
+          continue;
+        }
+        projectId = matchedProject.id;
+        projectCode = matchedProject.code || rawProjectRef;
+      } else if (projectId) {
+        const activeProj = projectList.find((pr) => pr && pr.id === projectId);
+        projectCode = activeProj?.code || '';
+      }
       const rawPrice = parseNumberOrZero(cellVal(row, mapping, 'unitPriceVat'));
       if (Number.isNaN(rawPrice) || rawPrice < 0) {
         errorRows.push({ rowNumber, reason: 'Đơn giá tham khảo không hợp lệ (phải >= 0).' });
@@ -889,6 +920,8 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
 
       validRows.push({
         rowNumber,
+        projectId,
+        projectCode,
         sku,
         name,
         unit,
@@ -928,6 +961,180 @@ export function parseEntityImportRows(entityType, rawRows, context = {}) {
     errorRows,
     summary: {
       totalRows: finalRows.length,
+      errorCount: errorRows.length
+    }
+  };
+}
+
+function parseHierarchicalLocationRows(rawRows, context = {}) {
+  const limit = Math.min(rawRows.length, HEADER_SCAN_LIMIT);
+  let headerIndex = -1;
+  let levelCols = [];
+  let managerNameCol = -1;
+  let managerPhoneCol = -1;
+  let receiverNameCol = -1;
+  let receiverPhoneCol = -1;
+
+  for (let r = 0; r < limit; r += 1) {
+    const row = rawRows[r];
+    if (!Array.isArray(row)) continue;
+    const foundLevels = [];
+    let mgrCol = -1;
+    let mgrPhone = -1;
+    let recCol = -1;
+    let recPhone = -1;
+
+    row.forEach((cell, idx) => {
+      const h = normalizeViText(cell);
+      const levelMatch = h.match(/(?:dia diem\s*)?cap\s*(\d+)/);
+      if (levelMatch) {
+        foundLevels.push({ level: Number(levelMatch[1]), idx });
+        return;
+      }
+      if (h.includes('nguoi quan ly') || h.includes('quan ly')) {
+        mgrCol = idx;
+        return;
+      }
+      if (h.includes('nguoi tiep nhan') || h.includes('tiep nhan') || h.includes('nguoi nhan')) {
+        recCol = idx;
+        return;
+      }
+      if (h.includes('sdt') || h.includes('dien thoai') || h === 'phone') {
+        if (recCol !== -1 && idx > recCol && recPhone === -1) {
+          recPhone = idx;
+        } else if (mgrCol !== -1 && idx > mgrCol && mgrPhone === -1) {
+          mgrPhone = idx;
+        }
+      }
+    });
+
+    if (foundLevels.length > 0) {
+      headerIndex = r;
+      levelCols = foundLevels.sort((a, b) => a.level - b.level);
+      managerNameCol = mgrCol;
+      managerPhoneCol = mgrPhone;
+      receiverNameCol = recCol;
+      receiverPhoneCol = recPhone;
+      break;
+    }
+  }
+
+  if (headerIndex === -1) {
+    throw new DomainError(
+      ERROR_CODES.INVALID_INPUT,
+      400,
+      'Không tìm thấy cột "Địa điểm cấp 1", "Địa điểm cấp 2"... Hãy tải File Excel mẫu để đối chiếu.'
+    );
+  }
+
+  const existingLocations = Array.isArray(context.locations) ? context.locations : [];
+  const usedCodes = new Set(existingLocations.map((l) => String(l?.code || '').toUpperCase()).filter(Boolean));
+  let codeSeq = existingLocations.length + 1;
+  const nextAutoCode = () => {
+    let code = `DD-${String(codeSeq).padStart(2, '0')}`;
+    while (usedCodes.has(code)) {
+      codeSeq += 1;
+      code = `DD-${String(codeSeq).padStart(2, '0')}`;
+    }
+    usedCodes.add(code);
+    codeSeq += 1;
+    return code;
+  };
+
+  const levelToType = (depth) => {
+    if (depth === 0) return LOCATION_LEVELS.AREA;
+    if (depth === 1) return LOCATION_LEVELS.SCHOOL;
+    if (depth === 2) return LOCATION_LEVELS.BRANCH;
+    return LOCATION_LEVELS.FACILITY;
+  };
+
+  const prevValues = new Array(levelCols.length).fill('');
+  const nodeByPathKey = new Map();
+  const validRows = [];
+  const errorRows = [];
+
+  for (let r = headerIndex + 1; r < rawRows.length; r += 1) {
+    const row = rawRows[r];
+    if (!Array.isArray(row) || row.every((c) => String(c ?? '').trim() === '')) continue;
+
+    const rowNumber = r + 1;
+    const rawLevelNames = levelCols.map((lc) => String(row[lc.idx] ?? '').trim());
+
+    let higherChanged = false;
+    const effectiveNames = [];
+    for (let i = 0; i < levelCols.length; i += 1) {
+      if (rawLevelNames[i]) {
+        if (prevValues[i] !== rawLevelNames[i]) {
+          higherChanged = true;
+        }
+        prevValues[i] = rawLevelNames[i];
+        effectiveNames.push(rawLevelNames[i]);
+      } else if (!higherChanged && prevValues[i]) {
+        effectiveNames.push(prevValues[i]);
+      } else {
+        prevValues[i] = '';
+        effectiveNames.push('');
+      }
+    }
+
+    let deepestIdx = -1;
+    for (let i = effectiveNames.length - 1; i >= 0; i -= 1) {
+      if (effectiveNames[i]) {
+        deepestIdx = i;
+        break;
+      }
+    }
+    if (deepestIdx === -1) {
+      errorRows.push({ rowNumber, reason: 'Dòng không có tên địa điểm hợp lệ.' });
+      continue;
+    }
+
+    let parentCode = null;
+    let deepestNode = null;
+    const pathParts = [];
+
+    for (let i = 0; i <= deepestIdx; i += 1) {
+      const name = effectiveNames[i];
+      if (!name) continue;
+      pathParts.push(normalizeViText(name));
+      const pathKey = pathParts.join('::');
+      let node = nodeByPathKey.get(pathKey);
+      if (!node) {
+        node = {
+          rowNumber,
+          code: nextAutoCode(),
+          name,
+          levelType: levelToType(i),
+          parentCode,
+          address: '',
+          contacts: []
+        };
+        nodeByPathKey.set(pathKey, node);
+        validRows.push(node);
+      }
+      parentCode = node.code;
+      deepestNode = node;
+    }
+
+    if (deepestNode) {
+      const mgrName = managerNameCol !== -1 ? String(row[managerNameCol] ?? '').trim() : '';
+      const mgrPhone = managerPhoneCol !== -1 ? String(row[managerPhoneCol] ?? '').trim() : '';
+      const recName = receiverNameCol !== -1 ? String(row[receiverNameCol] ?? '').trim() : '';
+      const recPhone = receiverPhoneCol !== -1 ? String(row[receiverPhoneCol] ?? '').trim() : '';
+      if (mgrName && !deepestNode.contacts.some((c) => c.contactRole === 'MANAGER' && c.contactName === mgrName && c.phone === mgrPhone)) {
+        deepestNode.contacts.push({ contactName: mgrName, contactRole: 'MANAGER', phone: mgrPhone });
+      }
+      if (recName && !deepestNode.contacts.some((c) => c.contactRole === 'RECEIVER' && c.contactName === recName && c.phone === recPhone)) {
+        deepestNode.contacts.push({ contactName: recName, contactRole: 'RECEIVER', phone: recPhone });
+      }
+    }
+  }
+
+  return {
+    validRows,
+    errorRows,
+    summary: {
+      totalRows: validRows.length,
       errorCount: errorRows.length
     }
   };

@@ -33,7 +33,7 @@ public class JwtTokenProvider {
 
     public JwtTokenProvider(
             @Value("${app.auth.secret:yb04-jwt-hmac-sha256-secret-key-2026-production-grade}") String secret,
-            @Value("${app.auth.jwt-expiration-seconds:86400}") long expirationSeconds,
+            @Value("${app.auth.jwt-expiration-seconds:2592000}") long expirationSeconds,
             ObjectMapper objectMapper
     ) {
         this.secret = secret;

@@ -116,6 +116,23 @@ public class SchemaCompatibilityRunner implements ApplicationRunner {
         runStep("add procurement_batches.created_by", () -> jdbcTemplate.execute("ALTER TABLE procurement_batches ADD COLUMN IF NOT EXISTS created_by VARCHAR(64)"));
         runStep("add delivery_batches.created_by", () -> jdbcTemplate.execute("ALTER TABLE delivery_batches ADD COLUMN IF NOT EXISTS created_by VARCHAR(64)"));
         runStep("add construction_tasks.created_by", () -> jdbcTemplate.execute("ALTER TABLE construction_tasks ADD COLUMN IF NOT EXISTS created_by VARCHAR(64)"));
+        runStep("add products.project_id", () -> jdbcTemplate.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS project_id VARCHAR(64)"));
+        runStep("drop global unique sku on products", () -> jdbcTemplate.execute("""
+                DO $$
+                DECLARE
+                    con_name text;
+                BEGIN
+                    FOR con_name IN
+                        SELECT c.conname
+                        FROM pg_constraint c
+                        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+                        WHERE c.conrelid = 'products'::regclass AND c.contype = 'u' AND array_length(c.conkey, 1) = 1 AND a.attname = 'sku'
+                    LOOP
+                        EXECUTE format('ALTER TABLE products DROP CONSTRAINT IF EXISTS %I', con_name);
+                    END LOOP;
+                END $$;
+                """));
+        runStep("create per-project unique sku index", () -> jdbcTemplate.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_products_project_sku ON products (COALESCE(project_id, ''), UPPER(sku))"));
     }
 
     private void runStep(String label, Runnable sqlStep) {

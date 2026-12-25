@@ -147,12 +147,23 @@ export default function LocationsPage({
   );
   const scopedDoneConstructions = scopedConstructions.filter((c) => c.constructionStatus === 'da_xong').length;
 
+  const generateNextLocationCode = () => {
+    const existingCodes = new Set(projectNodes.map((n) => String(n.code || '').toUpperCase()));
+    let seq = projectNodes.length + 1;
+    let code = `DD-${String(seq).padStart(2, '0')}`;
+    while (existingCodes.has(code)) {
+      seq += 1;
+      code = `DD-${String(seq).padStart(2, '0')}`;
+    }
+    return code;
+  };
+
   const openAddLoc = () => {
     setFormError('');
     setEditingLoc(null);
     setLocForm({
       parentId: selectedNode ? selectedNode.id : '',
-      code: '',
+      code: generateNextLocationCode(),
       name: '',
       levelType: LOCATION_LEVELS.FACILITY,
       managerRows: [],
@@ -194,7 +205,7 @@ export default function LocationsPage({
       if (editingLoc && onEditLocation) {
         await onEditLocation(editingLoc.id, {
           parentId: locForm.parentId || null,
-          code: locForm.code,
+          code: locForm.code || editingLoc.code,
           name: locForm.name,
           address: locForm.address,
           contacts
@@ -203,7 +214,7 @@ export default function LocationsPage({
         const created = await onAddLocation({
           projectId: project.id,
           parentId: locForm.parentId || null,
-          code: locForm.code,
+          code: locForm.code || generateNextLocationCode(),
           name: locForm.name,
           levelType: locForm.levelType,
           address: locForm.address,
@@ -443,17 +454,6 @@ export default function LocationsPage({
             <h3 className="text-base font-bold text-slate-900">
               {editingLoc ? `Chỉnh sửa địa điểm: ${editingLoc.name}` : 'Thêm cấp / Điểm triển khai mới'}
             </h3>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Mã điểm <span className="text-rose-500">*</span></label>
-              <input
-                type="text"
-                required
-                value={locForm.code}
-                onChange={(e) => setLocForm({ ...locForm, code: e.target.value })}
-                placeholder="VD: DIEM-C"
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-              />
-            </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Thuộc cấp cha</label>
               <LocationTreeSelect

@@ -33,10 +33,20 @@ public class ProductsService {
     }
 
     public List<ProductEntity> findAll(String category) {
-        if (category == null || category.isBlank()) {
-            return productRepository.findAll();
+        return findAll(category, null);
+    }
+
+    public List<ProductEntity> findAll(String category, String projectId) {
+        List<ProductEntity> list = (category == null || category.isBlank())
+                ? productRepository.findAll()
+                : productRepository.findByCategory(category.trim().toUpperCase(Locale.ROOT));
+        if (projectId == null || projectId.isBlank()) {
+            return list;
         }
-        return productRepository.findByCategory(category.trim().toUpperCase(Locale.ROOT));
+        String cleanProjectId = projectId.trim();
+        return list.stream()
+                .filter(p -> cleanProjectId.equals(p.getProjectId()))
+                .toList();
     }
 
     public String validateOriginType(String raw) {
@@ -58,8 +68,14 @@ public class ProductsService {
         String unit = ValidationUtils.requireNonEmpty(asString(body.get("unit")), "Đơn vị tính");
         double unitPriceVat = ValidationUtils.requireNonNegative(asDouble(body.get("unitPriceVat")), "Đơn giá có VAT");
 
-        if (productRepository.existsBySkuIgnoreCase(sku)) {
-            throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Ký mã hiệu \"" + sku + "\" đã tồn tại.");
+        String projectId = asString(body.get("projectId"));
+        String normalizedProjectId = (projectId != null && !projectId.isBlank()) ? projectId.trim() : null;
+        boolean dupExists = productRepository.findAll().stream()
+                .anyMatch(p -> java.util.Objects.equals(normalizedProjectId, p.getProjectId())
+                        && p.getSku() != null
+                        && p.getSku().equalsIgnoreCase(sku));
+        if (dupExists) {
+            throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Ký mã hiệu \"" + sku + "\" đã tồn tại trong dự án này.");
         }
 
         String manufacturerId = null;
@@ -80,6 +96,7 @@ public class ProductsService {
                 ? asString(body.get("id")).trim()
                 : "prd-" + UUID.randomUUID().toString().substring(0, 8));
         entity.setSku(sku);
+        entity.setProjectId(normalizedProjectId);
         entity.setName(name);
         entity.setCategory(category);
         entity.setBrand(ValidationUtils.optionalString(asString(body.get("brand"))));
@@ -99,10 +116,12 @@ public class ProductsService {
         if (rows == null || rows.isEmpty()) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Danh sách sản phẩm import không được rỗng.");
         }
-        Map<String, ProductEntity> existingBySku = new HashMap<>();
+        Map<String, ProductEntity> existingByKey = new HashMap<>();
         for (ProductEntity existing : productRepository.findAll()) {
             if (existing.getSku() != null) {
-                existingBySku.put(existing.getSku().trim().toUpperCase(Locale.ROOT), existing);
+                String pKey = (existing.getProjectId() == null ? "" : existing.getProjectId().trim())
+                        + "::" + existing.getSku().trim().toUpperCase(Locale.ROOT);
+                existingByKey.put(pKey, existing);
             }
         }
         List<ProductEntity> results = new ArrayList<>();
@@ -110,6 +129,8 @@ public class ProductsService {
             if (row == null) continue;
             String sku = ValidationUtils.requireNonEmpty(asString(row.get("sku")), "Ký mã hiệu (SKU)").toUpperCase(Locale.ROOT);
             String name = ValidationUtils.requireNonEmpty(asString(row.get("name")), "Tên hàng hóa");
+            String rawPid = asString(row.get("projectId"));
+            String normalizedProjectId = (rawPid != null && !rawPid.isBlank()) ? rawPid.trim() : null;
             String rawCat = asString(row.get("category"));
             String category = (rawCat != null && VALID_CATEGORIES.contains(rawCat.trim().toUpperCase(Locale.ROOT)))
                     ? rawCat.trim().toUpperCase(Locale.ROOT)
@@ -128,11 +149,13 @@ public class ProductsService {
                     ? true
                     : Boolean.TRUE.equals(row.get("defaultRequiresInstallation"));
 
-            ProductEntity target = existingBySku.get(sku);
+            String key = (normalizedProjectId == null ? "" : normalizedProjectId) + "::" + sku;
+            ProductEntity target = existingByKey.get(key);
             if (target == null) {
                 target = new ProductEntity();
                 target.setId("prd-" + UUID.randomUUID().toString().substring(0, 8));
                 target.setSku(sku);
+                target.setProjectId(normalizedProjectId);
                 target.setActive(true);
             }
             target.setName(name);
@@ -145,7 +168,7 @@ public class ProductsService {
             if (row.containsKey("origin")) target.setOrigin(ValidationUtils.optionalString(asString(row.get("origin"))));
             if (row.containsKey("note")) target.setNote(ValidationUtils.optionalString(asString(row.get("note"))));
             ProductEntity saved = productRepository.save(target);
-            existingBySku.put(sku, saved);
+            existingByKey.put(key, saved);
             results.add(saved);
         }
         return results;
@@ -163,10 +186,20 @@ public class ProductsService {
                         "Không tìm thấy sản phẩm \"" + targetId + "\"."
                 ));
 
+        if (body.containsKey("projectId")) {
+            String rawPid = asString(body.get("projectId"));
+            current.setProjectId(rawPid != null && !rawPid.isBlank() ? rawPid.trim() : null);
+        }
         if (body.containsKey("sku")) {
             String nextSku = ValidationUtils.requireNonEmpty(asString(body.get("sku")), "Ký mã hiệu (SKU)").toUpperCase(Locale.ROOT);
-            if (productRepository.existsBySkuIgnoreCaseAndIdNot(nextSku, targetId)) {
-                throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Ký mã hiệu \"" + nextSku + "\" đã tồn tại.");
+            String targetPid = current.getProjectId();
+            boolean dupExists = productRepository.findAll().stream()
+                    .anyMatch(p -> !targetId.equals(p.getId())
+                            && java.util.Objects.equals(targetPid, p.getProjectId())
+                            && p.getSku() != null
+                            && p.getSku().equalsIgnoreCase(nextSku));
+            if (dupExists) {
+                throw DomainException.conflict(ErrorCode.DUPLICATE_CODE, "Ký mã hiệu \"" + nextSku + "\" đã tồn tại trong dự án này.");
             }
             current.setSku(nextSku);
         }

@@ -23,7 +23,7 @@ export default function Step4ContractPanel({
   onOpenLinkedProject
 }) {
   const { openFileViewer } = useFileViewer();
-  const { isLeader, canEditTask } = useAuth();
+  const { isLeader, canEditTask, onRemoveAttachment } = useAuth();
   const step4 = pkg.step4;
   const editable = canEditTask(step4);
   const [form, setForm] = useState({
@@ -161,7 +161,8 @@ export default function Step4ContractPanel({
           <AttachmentFolderTree
             files={step4.files}
             onOpenFile={openFileViewer}
-            canRemove={false}
+            canRemove={Boolean(editable && onRemoveAttachment)}
+            onRemoveFile={(file) => onRemoveAttachment?.('bid_step4', pkg.id, file.id)}
           />
         ) : (
           <div className="space-y-2">

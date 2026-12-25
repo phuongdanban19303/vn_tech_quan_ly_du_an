@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Upload,
@@ -53,7 +54,8 @@ export default function Step4ConstructionPanel({
   onBulkImportConstructions,
   onUpdateConstruction,
   onAddCommitmentFile,
-  onDeleteConstruction
+  onDeleteConstruction,
+  headerActionsNode = null
 }) {
   const { isLeader, canEditTask, currentUser } = useAuth();
   const confirm = useConfirm();
@@ -367,36 +369,34 @@ export default function Step4ConstructionPanel({
 
   const { totals } = demandSummary;
 
+  const actionButtons = (
+    <div className="flex flex-wrap items-center gap-2">
+      {onBulkImportConstructions && (
+        <button
+          type="button"
+          onClick={() => setShowImport(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5" />
+          Import Excel
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => handleOpenCreate(null)}
+        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+      >
+        <Plus className="w-3.5 h-3.5" />
+        Tạo phiếu thi công
+      </button>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">Bước 3: Thi công / Lắp đặt (Chia theo Sản phẩm &amp; Nhiều đội thợ)</h3>
-          <p className="text-xs text-slate-500">
-            Tách từng dòng sản phẩm <strong>Có lắp đặt</strong> để giao cho nhiều đội thợ / NCTM cùng làm, theo dõi tiến độ từng SP và tự trả lại SL dở dang khi có đội <strong>Không làm được</strong>.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {onBulkImportConstructions && (
-            <button
-              type="button"
-              onClick={() => setShowImport(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Import Excel
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleOpenCreate(null)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Tạo phiếu thi công
-          </button>
-        </div>
-      </div>
+      {headerActionsNode
+        ? createPortal(actionButtons, headerActionsNode)
+        : <div className="flex flex-wrap items-center justify-end gap-2">{actionButtons}</div>}
 
       {/* 2 View Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
