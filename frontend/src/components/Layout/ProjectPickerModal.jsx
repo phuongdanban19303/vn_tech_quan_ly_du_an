@@ -2,12 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   FolderKanban,
+  Pencil,
+  Plus,
   Search,
   Star,
+  Trash2,
   X
 } from 'lucide-react';
 import PaginationBar from '../Common/PaginationBar.jsx';
 import { usePagination } from '../../hooks/usePagination.js';
+import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 
 export const PINNED_PROJECTS_STORAGE_KEY = 'vntech_pinned_projects_v1';
 
@@ -42,9 +46,14 @@ export default function ProjectPickerModal({
   open,
   projects = [],
   activeProjectId = '',
+  isLeader = false,
   onSelectProject,
+  onCreateNew,
+  onEditProject,
+  onDeleteProject,
   onClose
 }) {
+  const confirmDelete = useConfirm();
   const [search, setSearch] = useState('');
   const [filterTab, setFilterTab] = useState('all'); // all | pinned | active | completed
   const [pinnedIds, setPinnedIds] = useState(() => readPinnedIds());
@@ -153,14 +162,26 @@ export default function ProjectPickerModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng bảng chọn dự án"
-            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onCreateNew && (
+              <button
+                type="button"
+                onClick={onCreateNew}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tạo mới dự án
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng bảng chọn dự án"
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Search & Filter Tabs */}
@@ -207,6 +228,8 @@ export default function ProjectPickerModal({
                 const isActive = proj.id === activeProjectId;
                 const isPinned = pinnedSet.has(proj.id);
                 const done = isCompletedProject(proj);
+                const realProjectId = proj.projectId || null;
+                const realBidId = proj.bidPackageId || null;
 
                 return (
                   <div
@@ -249,6 +272,42 @@ export default function ProjectPickerModal({
                         >
                           <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-400' : ''}`} />
                         </button>
+                        {isLeader && realProjectId && onEditProject && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onClose?.();
+                              onEditProject(proj.linkedProject || { id: realProjectId, code: proj.code, name: proj.name });
+                            }}
+                            aria-label={`Chỉnh sửa dự án ${proj.code}`}
+                            title="Chỉnh sửa dự án"
+                            className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {isLeader && (realProjectId || realBidId) && onDeleteProject && (
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              const ok = await confirmDelete({
+                                title: realProjectId ? 'Xác nhận xóa dự án' : 'Xác nhận xóa gói thầu',
+                                message: `Xóa "${proj.name}" (${proj.code}) cùng toàn bộ dữ liệu liên quan?`,
+                                confirmLabel: realProjectId ? 'Xóa dự án' : 'Xóa gói thầu'
+                              });
+                              if (ok) {
+                                onDeleteProject(proj);
+                              }
+                            }}
+                            aria-label={`Xóa dự án ${proj.code}`}
+                            title={realProjectId ? 'Xóa dự án' : 'Xóa gói thầu'}
+                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
 

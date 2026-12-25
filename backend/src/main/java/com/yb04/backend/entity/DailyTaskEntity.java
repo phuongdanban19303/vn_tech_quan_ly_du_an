@@ -28,16 +28,23 @@ public class DailyTaskEntity {
     @Column(nullable = false)
     private String title;
 
-    @Column(columnDefinition = "TEXT DEFAULT ''")
+    @Column(columnDefinition = "TEXT")
     private String description = "";
 
     @Column(name = "assignee_id", length = 64)
     private String assigneeId;
 
-    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'medium' NOT NULL")
+    @Column(name = "secondary_assignee_id", length = 64)
+    private String secondaryAssigneeId;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "assignee_ids_json")
+    private List<String> assigneeIds = new ArrayList<>();
+
+    @Column(nullable = false, length = 32)
     private String priority = "medium";
 
-    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'backlog' NOT NULL")
+    @Column(nullable = false, length = 32)
     private String status = "backlog";
 
     @Column(name = "created_date", nullable = false, length = 32)
@@ -52,7 +59,7 @@ public class DailyTaskEntity {
     @Column(name = "completed_at", length = 64)
     private String completedAt;
 
-    @Column(name = "result_note", columnDefinition = "TEXT DEFAULT ''")
+    @Column(name = "result_note", columnDefinition = "TEXT")
     private String resultNote = "";
 
     @JdbcTypeCode(SqlTypes.JSON)
@@ -73,6 +80,10 @@ public class DailyTaskEntity {
     public void setDescription(String description) { this.description = description != null ? description : ""; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
+    public String getSecondaryAssigneeId() { return secondaryAssigneeId; }
+    public void setSecondaryAssigneeId(String secondaryAssigneeId) { this.secondaryAssigneeId = secondaryAssigneeId; }
+    public List<String> getAssigneeIds() { return assigneeIds; }
+    public void setAssigneeIds(List<String> assigneeIds) { this.assigneeIds = assigneeIds != null ? assigneeIds : new ArrayList<>(); }
     public String getPriority() { return priority; }
     public void setPriority(String priority) { this.priority = priority != null && !priority.isBlank() ? priority : "medium"; }
     public String getStatus() { return status; }

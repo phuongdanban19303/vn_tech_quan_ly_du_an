@@ -457,6 +457,219 @@ function resolveDemandKey(item, alloc) {
   return String(item?.productId || alloc?.productId || item?.allocationId || item?.productName || '').trim();
 }
 
+export function computeItemAtSiteQty(delivery, item) {
+  if (!delivery || !item || delivery.status !== 'delivered') {
+    return 0;
+  }
+  const totalQty = Math.max(0, Number(item.totalDeliveredQty ?? item.qty ?? 0) || 0);
+  if (totalQty <= 0) return 0;
+
+  const isHub = delivery.deliveryDestinationType === 'COMPANY_WAREHOUSE'
+    || delivery.deliveryDestinationType === 'OTHER_HUB';
+  if (isHub) {
+    return delivery.forwardStatus === 'delivered' ? totalQty : 0;
+  }
+
+  if (delivery.forwardStatus === 'delivered' || item.tempTransferStatus === 'TRANSFERRED_TO_SITE') {
+    return totalQty;
+  }
+  if (item.siteReceivedQty !== undefined && item.siteReceivedQty !== null) {
+    return Math.max(0, Math.min(totalQty, Number(item.siteReceivedQty) || 0));
+  }
+  const offQty = Math.max(0, Number(item.offsiteStoredQty || 0) || 0);
+  return Math.max(0, totalQty - offQty);
+}
+
+export function summarizeStep2DeliveryQuantities(procurements = [], deliveries = []) {
+  let totalPurchasedQty = 0;
+  for (const proc of procurements || []) {
+    if (!proc || !Array.isArray(proc.items)) continue;
+    for (const it of proc.items) {
+      totalPurchasedQty += Math.max(0, Number(it?.qty || 0) || 0);
+    }
+  }
+
+  let totalReceivedQty = 0;
+  let totalAtSiteQty = 0;
+  for (const del of deliveries || []) {
+    if (!del || del.status !== 'delivered') continue;
+    for (const it of del.items || []) {
+      const qty = Math.max(0, Number(it?.totalDeliveredQty ?? it?.qty ?? 0) || 0);
+      totalReceivedQty += qty;
+      totalAtSiteQty += computeItemAtSiteQty(del, it);
+    }
+  }
+
+  return {
+    totalPurchasedQty,
+    totalReceivedQty,
+    totalAtSiteQty,
+    totalNotAtSiteQty: Math.max(0, totalPurchasedQty - totalAtSiteQty)
+  };
+}
+
+export function summarizeStep4AcceptanceGoods({
+  procurements = [],
+  deliveries = [],
+  constructions = [],
+  allocations = [],
+  products = []
+} = {}) {
+  const productMap = new Map((products || []).filter(Boolean).map((p) => [p.id, p]));
+  const allocMap = new Map((allocations || []).filter(Boolean).map((a) => [a.id, a]));
+  const itemMap = new Map();
+
+  const ensureEntry = ({ key, sku, productName, unit, requiresInstallation }) => {
+    if (!key) return null;
+    let entry = itemMap.get(key);
+    if (!entry) {
+      entry = {
+        key,
+        sku: sku || '—',
+        productName: productName || key,
+        unit: unit || 'Chiếc',
+        requiresInstallation: requiresInstallation !== false,
+        orderedQty: 0,
+        deliveredAtSiteQty: 0,
+        installedQty: 0,
+        handedOverQty: 0,
+        shortageQty: 0
+      };
+      itemMap.set(key, entry);
+    } else if (entry.sku === '—' && sku) {
+      entry.sku = sku;
+    }
+    return entry;
+  };
+
+  const procCoveredKeys = new Set();
+  for (const proc of procurements || []) {
+    if (!proc || !Array.isArray(proc.items)) continue;
+    for (const it of proc.items) {
+      if (!it) continue;
+      const alloc = it.allocationId ? allocMap.get(it.allocationId) : null;
+      const prod = productMap.get(it.productId || alloc?.productId);
+      const key = resolveDemandKey(it, alloc);
+      if (!key) continue;
+      const qty = Math.max(0, Number(it.qty || 0) || 0);
+      if (qty <= 0) continue;
+      procCoveredKeys.add(key);
+      const entry = ensureEntry({
+        key,
+        sku: it.sku || prod?.sku || '—',
+        productName: it.productName || prod?.name || it.allocationId || key,
+        unit: it.unit || prod?.unit || 'Chiếc',
+        requiresInstallation: resolveInstallableFlag({ item: it, alloc, product: prod, fallbackFlag: proc.requiresInstallation !== false })
+      });
+      if (entry) entry.orderedQty += qty;
+    }
+  }
+
+  if ((procurements || []).length === 0) {
+    for (const alloc of allocations || []) {
+      if (!alloc || !alloc.productId) continue;
+      const prod = productMap.get(alloc.productId);
+      const key = String(alloc.productId);
+      const qty = Math.max(0, Number(alloc.totalQty || 0) || 0);
+      if (qty <= 0) continue;
+      const entry = ensureEntry({
+        key,
+        sku: prod?.sku || '—',
+        productName: prod?.name || key,
+        unit: prod?.unit || 'Chiếc',
+        requiresInstallation: resolveInstallableFlag({ item: null, alloc, product: prod, fallbackFlag: true })
+      });
+      if (entry) entry.orderedQty += qty;
+    }
+  }
+
+  for (const del of deliveries || []) {
+    if (!del || !Array.isArray(del.items)) continue;
+    for (const it of del.items) {
+      if (!it) continue;
+      const alloc = it.allocationId ? allocMap.get(it.allocationId) : null;
+      const prod = productMap.get(it.productId || alloc?.productId);
+      const key = resolveDemandKey(it, alloc);
+      if (!key) continue;
+      const entry = ensureEntry({
+        key,
+        sku: it.sku || prod?.sku || '—',
+        productName: it.productName || prod?.name || it.allocationId || key,
+        unit: it.unit || prod?.unit || 'Chiếc',
+        requiresInstallation: resolveInstallableFlag({ item: it, alloc, product: prod, fallbackFlag: del.requiresInstallation !== false })
+      });
+      if (!entry) continue;
+      if (!del.procurementBatchId && !procCoveredKeys.has(key)) {
+        entry.orderedQty += Math.max(0, Number(it.totalDeliveredQty ?? it.qty ?? 0) || 0);
+      }
+      entry.deliveredAtSiteQty += computeItemAtSiteQty(del, it);
+    }
+  }
+
+  for (const task of constructions || []) {
+    if (!task || !Array.isArray(task.items)) continue;
+    const isDone = task.constructionStatus === CONSTRUCTION_STATUSES.DA_XONG;
+    for (const it of task.items) {
+      if (!it) continue;
+      const alloc = it.allocationId ? allocMap.get(it.allocationId) : null;
+      const key = resolveDemandKey(it, alloc);
+      const entry = key ? itemMap.get(key) : null;
+      if (!entry) continue;
+      const qty = Math.max(0, Number(it.qty || 0) || 0);
+      const rawCompleted = it.completedQty !== undefined && it.completedQty !== null
+        ? Number(it.completedQty)
+        : (isDone ? qty : 0);
+      const completed = isDone
+        ? Math.max(qty, Number.isFinite(rawCompleted) ? rawCompleted : 0)
+        : Math.min(qty, Math.max(0, Number.isFinite(rawCompleted) ? rawCompleted : 0));
+      entry.installedQty += completed;
+    }
+  }
+
+  let totalOrderedQty = 0;
+  let totalDeliveredAtSiteQty = 0;
+  let totalInstalledQty = 0;
+  let totalNonInstallHandedOverQty = 0;
+  let totalHandedOverQty = 0;
+
+  const items = Array.from(itemMap.values()).map((entry) => {
+    const installedBounded = entry.requiresInstallation
+      ? Math.min(entry.installedQty, Math.max(entry.deliveredAtSiteQty, entry.orderedQty))
+      : 0;
+    const handedOverQty = entry.requiresInstallation
+      ? installedBounded
+      : entry.deliveredAtSiteQty;
+    const shortageQty = Math.max(0, entry.orderedQty - handedOverQty);
+
+    totalOrderedQty += entry.orderedQty;
+    totalDeliveredAtSiteQty += entry.deliveredAtSiteQty;
+    if (entry.requiresInstallation) {
+      totalInstalledQty += installedBounded;
+    } else {
+      totalNonInstallHandedOverQty += entry.deliveredAtSiteQty;
+    }
+    totalHandedOverQty += handedOverQty;
+
+    return {
+      ...entry,
+      installedQty: installedBounded,
+      handedOverQty,
+      shortageQty
+    };
+  });
+
+  return {
+    items,
+    totals: {
+      totalOrderedQty,
+      totalDeliveredAtSiteQty,
+      totalInstalledQty,
+      totalNonInstallHandedOverQty,
+      totalHandedOverQty
+    }
+  };
+}
+
 export function buildConstructionDemandSummary({
   deliveries = [],
   procurements = [],
@@ -540,13 +753,19 @@ export function buildConstructionDemandSummary({
 
   for (const del of deliveries || []) {
     if (!del || del.requiresInstallation === false) continue;
+    if (del.status !== 'delivered') continue;
+    const isHub = del.deliveryDestinationType === 'COMPANY_WAREHOUSE'
+      || del.deliveryDestinationType === 'OTHER_HUB';
+    const resolvedDelLoc = isHub
+      ? (del.forwardLocationNodeId || del.locationNodeId || '')
+      : (del.locationNodeId || del.forwardLocationNodeId || '');
     const group = ensureGroup({
       orderKey: `del:${del.id}`,
       deliveryBatchId: del.id,
       procurementBatchId: del.procurementBatchId || null,
       orderCode: del.code || del.id,
       orderName: del.batchName || del.code || 'Đơn hàng',
-      locationNodeId: del.locationNodeId || '',
+      locationNodeId: resolvedDelLoc,
       sourceLabel: 'B2'
     });
     for (const item of del.items || []) {
@@ -556,7 +775,8 @@ export function buildConstructionDemandSummary({
       if (!resolveInstallableFlag({ item, alloc, product: prod, fallbackFlag: del.requiresInstallation !== false })) {
         continue;
       }
-      const qty = Math.max(0, Number(item.totalDeliveredQty ?? item.qty ?? 0) || 0);
+      const qty = computeItemAtSiteQty(del, item);
+      if (qty <= 0) continue;
       const productKey = resolveDemandKey(item, alloc);
       upsertDemand({
         group,
@@ -566,40 +786,7 @@ export function buildConstructionDemandSummary({
         productName: item.productName || prod?.name || item.allocationId || productKey,
         unit: prod?.unit || item.unit || '',
         qty,
-        locationNodeId: del.locationNodeId || alloc?.locationNodeId || ''
-      });
-    }
-  }
-
-  for (const proc of procurements || []) {
-    if (!proc || proc.requiresInstallation === false || coveredProcIds.has(proc.id)) continue;
-    const group = ensureGroup({
-      orderKey: `proc:${proc.id}`,
-      deliveryBatchId: null,
-      procurementBatchId: proc.id,
-      orderCode: proc.code || proc.id,
-      orderName: proc.batchName || proc.code || 'Đơn hàng',
-      locationNodeId: proc.destinationLocationNodeId || '',
-      sourceLabel: 'B1'
-    });
-    for (const item of proc.items || []) {
-      if (!item) continue;
-      const alloc = item.allocationId ? allocMap.get(item.allocationId) : null;
-      const prod = (item.productId || alloc?.productId) ? productMap.get(item.productId || alloc?.productId) : null;
-      if (!resolveInstallableFlag({ item, alloc, product: prod, fallbackFlag: proc.requiresInstallation !== false })) {
-        continue;
-      }
-      const qty = Math.max(0, Number(item.qty ?? item.totalDeliveredQty ?? 0) || 0);
-      const productKey = resolveDemandKey(item, alloc);
-      upsertDemand({
-        group,
-        productKey,
-        allocationId: item.allocationId || alloc?.id || '',
-        productId: item.productId || alloc?.productId || prod?.id || '',
-        productName: item.productName || prod?.name || item.allocationId || productKey,
-        unit: prod?.unit || item.unit || '',
-        qty,
-        locationNodeId: proc.destinationLocationNodeId || alloc?.locationNodeId || ''
+        locationNodeId: resolvedDelLoc || alloc?.locationNodeId || ''
       });
     }
   }
@@ -715,9 +902,106 @@ export function buildConstructionDemandSummary({
   const totalUnassignedQty = Math.max(0, totalRequiredQty - totalAssignedQty);
   const overallProgressPct = totalRequiredQty > 0 ? Math.min(100, Math.round((totalCompletedQty * 100) / totalRequiredQty)) : 0;
 
+  // Merged view across all installable orders by productKey
+  const mergedMap = new Map();
+  for (const row of rows) {
+    const existing = mergedMap.get(row.productKey);
+    if (!existing) {
+      mergedMap.set(row.productKey, {
+        key: `merged::${row.productKey}`,
+        productKey: row.productKey,
+        allocationId: row.allocationId || '',
+        productId: row.productId || '',
+        productName: row.productName,
+        unit: row.unit || '',
+        requiredQty: row.requiredQty,
+        assignedQty: row.assignedQty,
+        completedQty: row.completedQty,
+        locationNodeIds: [...(row.locationNodeIds || [])],
+        orderCodes: row.orderCode ? [row.orderCode] : [],
+        assignments: [...(row.assignments || [])]
+      });
+    } else {
+      existing.requiredQty += row.requiredQty;
+      existing.assignedQty += row.assignedQty;
+      existing.completedQty += row.completedQty;
+      if (!existing.allocationId && row.allocationId) existing.allocationId = row.allocationId;
+      for (const locId of row.locationNodeIds || []) {
+        if (!existing.locationNodeIds.includes(locId)) existing.locationNodeIds.push(locId);
+      }
+      if (row.orderCode && !existing.orderCodes.includes(row.orderCode)) {
+        existing.orderCodes.push(row.orderCode);
+      }
+      for (const a of row.assignments || []) {
+        if (!existing.assignments.some((x) => x.taskId === a.taskId)) {
+          existing.assignments.push(a);
+        }
+      }
+    }
+  }
+
+  // Also include any construction items that weren't matched to an order row
+  for (const task of constructions || []) {
+    if (!task || !Array.isArray(task.items)) continue;
+    const status = task.constructionStatus || CONSTRUCTION_STATUSES.DANG_NHAN_LAM;
+    const installerName = task.usesExternalWorkers
+      ? `NCTM (${(task.externalWorkers || []).length} thợ)`
+      : (installerMap.get(task.installerId)?.name || 'Chưa chọn đội thợ');
+    for (const item of task.items) {
+      if (!item) continue;
+      const alloc = item.allocationId ? allocMap.get(item.allocationId) : null;
+      const productKey = resolveDemandKey(item, alloc);
+      const merged = mergedMap.get(productKey);
+      if (!merged) continue;
+      if (merged.assignments.some((a) => a.taskId === task.id)) continue;
+      const qty = Math.max(0, Number(item.qty || 0) || 0);
+      const rawCompleted = item.completedQty !== undefined && item.completedQty !== null
+        ? Number(item.completedQty)
+        : (status === CONSTRUCTION_STATUSES.DA_XONG ? qty : 0);
+      const completedQty = Math.min(qty, Math.max(0, Number.isFinite(rawCompleted) ? rawCompleted : 0));
+      const effectiveAssigned = status === CONSTRUCTION_STATUSES.KHONG_LAM_DUOC
+        ? completedQty
+        : (status === CONSTRUCTION_STATUSES.DA_XONG ? Math.max(completedQty, qty) : qty);
+      const effectiveCompleted = status === CONSTRUCTION_STATUSES.DA_XONG ? Math.max(completedQty, qty) : completedQty;
+      merged.assignedQty += effectiveAssigned;
+      merged.completedQty += effectiveCompleted;
+      merged.assignments.push({
+        taskId: task.id,
+        code: task.code,
+        workTitle: task.workTitle || task.code,
+        installerName,
+        locationNodeId: task.locationNodeId || '',
+        qty,
+        completedQty: effectiveCompleted,
+        constructionStatus: status,
+        issueReason: task.issueReason || ''
+      });
+    }
+  }
+
+  const mergedProducts = Array.from(mergedMap.values()).map((m) => {
+    const assigned = Math.min(m.requiredQty, m.assignedQty);
+    const completed = Math.min(m.requiredQty, m.completedQty);
+    const unassignedQty = Math.max(0, m.requiredQty - assigned);
+    const remainingQty = Math.max(0, m.requiredQty - completed);
+    const progressPct = m.requiredQty > 0 ? Math.min(100, Math.round((completed * 100) / m.requiredQty)) : 0;
+    const finalized = {
+      ...m,
+      assignedQty: assigned,
+      completedQty: completed,
+      unassignedQty,
+      remainingQty,
+      progressPct
+    };
+    demandMap.set(finalized.key, finalized);
+    demandMap.set(finalized.productKey, finalized);
+    return finalized;
+  });
+
   return {
     groups,
     rows,
+    mergedProducts,
     demandMap,
     totals: {
       totalRequiredQty,

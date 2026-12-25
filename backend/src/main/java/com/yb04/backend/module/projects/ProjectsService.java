@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,19 +28,22 @@ public class ProjectsService {
     private final ProjectTaskRepository projectTaskRepository;
     private final UsersService usersService;
     private final PartnersService partnersService;
+    private final JdbcTemplate jdbcTemplate;
 
     public ProjectsService(
             ProjectRepository projectRepository,
             BidPackageRepository bidPackageRepository,
             ProjectTaskRepository projectTaskRepository,
             UsersService usersService,
-            PartnersService partnersService
+            PartnersService partnersService,
+            JdbcTemplate jdbcTemplate
     ) {
         this.projectRepository = projectRepository;
         this.bidPackageRepository = bidPackageRepository;
         this.projectTaskRepository = projectTaskRepository;
         this.usersService = usersService;
         this.partnersService = partnersService;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public List<ProjectEntity> findAll() {
@@ -200,6 +204,23 @@ public class ProjectsService {
         current.setStartDate(nextStart);
         current.setDueDate(nextDue);
         return projectRepository.save(current);
+    }
+
+    @Transactional
+    public Map<String, Object> delete(String projectId) {
+        ProjectEntity current = getOrThrow(projectId);
+        String id = current.getId();
+        jdbcTemplate.update("UPDATE bid_packages SET linked_project_id = NULL WHERE linked_project_id = ?", id);
+        jdbcTemplate.update("DELETE FROM project_documents WHERE project_id = ?", id);
+        jdbcTemplate.update("DELETE FROM project_tasks WHERE project_id = ?", id);
+        jdbcTemplate.update("DELETE FROM acceptance_dossiers WHERE project_id = ?", id);
+        jdbcTemplate.update("DELETE FROM construction_tasks WHERE project_id = ?", id);
+        jdbcTemplate.update("DELETE FROM delivery_batches WHERE project_id = ?", id);
+        jdbcTemplate.update("DELETE FROM procurement_batches WHERE project_id = ?", id);
+        jdbcTemplate.update("DELETE FROM project_allocations WHERE project_id = ?", id);
+        jdbcTemplate.update("DELETE FROM location_nodes WHERE project_id = ?", id);
+        projectRepository.delete(current);
+        return Map.of("deletedProjectId", id);
     }
 
     @Transactional

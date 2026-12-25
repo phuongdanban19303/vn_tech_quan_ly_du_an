@@ -7,6 +7,7 @@ import com.yb04.backend.entity.ProcurementBatchEntity;
 import com.yb04.backend.entity.ProjectAllocationEntity;
 import java.util.List;
 import java.util.Map;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -76,6 +77,14 @@ public class FulfillmentController {
         return fulfillmentService.addProcurementFile(projectId, batchId, body);
     }
 
+    @DeleteMapping("/procurements/{batchId}")
+    public Map<String, Object> deleteProcurement(
+            @PathVariable("id") String projectId,
+            @PathVariable String batchId
+    ) {
+        return fulfillmentService.deleteProcurement(projectId, batchId);
+    }
+
     @GetMapping("/deliveries")
     public List<DeliveryBatchEntity> listDeliveries(@PathVariable("id") String projectId) {
         return fulfillmentService.listDeliveries(projectId);
@@ -116,6 +125,14 @@ public class FulfillmentController {
             @RequestBody Map<String, Object> body
     ) {
         return fulfillmentService.addDeliveryFile(projectId, batchId, body);
+    }
+
+    @DeleteMapping("/deliveries/{batchId}")
+    public Map<String, Object> deleteDelivery(
+            @PathVariable("id") String projectId,
+            @PathVariable String batchId
+    ) {
+        return fulfillmentService.deleteDelivery(projectId, batchId);
     }
 
     @PatchMapping("/allocations/{allocId}/classification")
@@ -167,6 +184,14 @@ public class FulfillmentController {
             @RequestBody Map<String, Object> body
     ) {
         return fulfillmentService.addConstructionCommitment(projectId, taskId, body);
+    }
+
+    @DeleteMapping("/constructions/{taskId}")
+    public Map<String, Object> deleteConstruction(
+            @PathVariable("id") String projectId,
+            @PathVariable String taskId
+    ) {
+        return fulfillmentService.deleteConstruction(projectId, taskId);
     }
 
     @GetMapping("/acceptance")

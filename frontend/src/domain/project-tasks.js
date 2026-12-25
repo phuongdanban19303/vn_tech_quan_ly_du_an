@@ -32,9 +32,9 @@ export const PROJECT_TASK_STEP_LABELS = Object.freeze({
   DT_B4: 'ĐT · B4 Ký HĐ & Bàn giao',
   B1: 'B1 · Đơn nhập mua',
   B2: 'B2 · Giao nhận',
-  B3: 'B3 · Phân loại LĐ',
-  B4: 'B4 · Thi công (Có LĐ)',
-  B5: 'B5 · Bàn giao Nghiệm thu',
+  B3: 'B3 · Thi công (Có LĐ)',
+  B4: 'B4 · Bàn giao Nghiệm thu',
+  B5: 'B4 · Bàn giao Nghiệm thu (cũ)',
   CHUNG: 'Việc chung Dự án'
 });
 
@@ -84,62 +84,27 @@ export const DEFAULT_EXECUTION_TASK_TEMPLATE = Object.freeze([
     phase: PROJECT_TASK_PHASES.EXECUTION,
     stepCode: PROJECT_TASK_STEPS.B1,
     sortOrder: 1,
-    title: 'Rà soát danh mục & định mức hàng hóa hợp đồng',
-    description: 'Kiểm tra mã hàng, số lượng theo hợp đồng và chuẩn bị định mức đối soát.'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B1,
-    sortOrder: 2,
     title: 'Lập Đơn nhập mua & đặt hàng Nhà cung cấp',
-    description: 'Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao và địa điểm nhận hàng (TH1/TH2/TH3).'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B1,
-    sortOrder: 3,
-    title: 'Thu thập Hóa đơn đầu vào & CO-CQ / GTCNXX',
-    description: 'Kiểm tra và tải lên đầy đủ chứng từ đầu vào khi hàng về.'
+    description: 'Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao, chứng từ đầu vào & địa điểm nhận hàng.'
   },
   {
     phase: PROJECT_TASK_PHASES.EXECUTION,
     stepCode: PROJECT_TASK_STEPS.B2,
-    sortOrder: 4,
-    title: 'Điều phối lịch giao nhận đến điểm trường / kho',
-    description: 'Liên hệ đầu mối nhận hàng tại trường hoặc kho tạm để chốt lịch bàn giao.'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B2,
-    sortOrder: 5,
-    title: 'Cập nhật chi phí vận chuyển & Biên bản giao nhận',
-    description: 'Ghi nhận chi phí phát sinh (nếu có) và tải biên bản giao nhận có xác nhận.'
+    sortOrder: 2,
+    title: 'Điều phối giao nhận hàng hóa & Biên bản bàn giao',
+    description: 'Nhận hàng tại Kho Công ty / Điểm tập kết / Điểm lắp đặt, chuyển tiếp & lưu biên bản bàn giao.'
   },
   {
     phase: PROJECT_TASK_PHASES.EXECUTION,
     stepCode: PROJECT_TASK_STEPS.B3,
-    sortOrder: 6,
-    title: 'Kiểm tra phân loại hàng Có lắp đặt / Không lắp đặt',
-    description: 'Đối chiếu các đơn/lô hàng đã giao xong để chuyển luồng thi công hoặc sang nghiệm thu.'
+    sortOrder: 3,
+    title: 'Tổ chức thi công lắp đặt & theo dõi tiến độ',
+    description: 'Giao đội thợ lắp đặt các mặt hàng Có LĐ, theo dõi tiến độ & chi phí thi công.'
   },
   {
     phase: PROJECT_TASK_PHASES.EXECUTION,
     stepCode: PROJECT_TASK_STEPS.B4,
-    sortOrder: 7,
-    title: 'Phân công đội thợ / nhân công thi công lắp đặt',
-    description: 'Giao thợ lắp đặt tại các điểm trường, theo dõi tiến độ & ngày thợ cam kết.'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B4,
-    sortOrder: 8,
-    title: 'Nghiệm thu lắp đặt & chốt chi phí thi công',
-    description: 'Xác nhận hoàn thành tại điểm, cập nhật chi phí nhân công / phụ cấp & cam kết thanh toán.'
-  },
-  {
-    phase: PROJECT_TASK_PHASES.EXECUTION,
-    stepCode: PROJECT_TASK_STEPS.B5,
-    sortOrder: 9,
+    sortOrder: 4,
     title: 'Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng',
     description: 'Thu thập đủ hồ sơ ký kết từ các điểm trường và trình Leader duyệt đóng dự án.'
   }
@@ -361,7 +326,11 @@ export function canEditProjectTask(actor, task) {
   if (isLeader(actor)) {
     return true;
   }
-  return Boolean(task.assigneeId && task.assigneeId === actor.id);
+  return (
+    (task.assigneeId && task.assigneeId === actor.id) ||
+    (task.secondaryAssigneeId && task.secondaryAssigneeId === actor.id) ||
+    (Array.isArray(task.assigneeIds) && task.assigneeIds.includes(actor.id))
+  );
 }
 
 /**
@@ -386,7 +355,14 @@ export function createProjectTask(input, context = {}) {
   const stepCode = validateStepCode(data.stepCode || defaultStep);
   const phase = resolveTaskPhase(stepCode, data.phase);
   const status = validateTaskStatus(data.status);
-  const assigneeId = resolveAssigneeId(data.assigneeId, users);
+  const assigneeIds = Array.isArray(data.assigneeIds)
+    ? Array.from(new Set(data.assigneeIds.map((id) => resolveAssigneeId(id, users)).filter(Boolean)))
+    : Array.from(new Set([
+        resolveAssigneeId(data.assigneeId, users),
+        resolveAssigneeId(data.secondaryAssigneeId, users)
+      ].filter(Boolean)));
+  const assigneeId = assigneeIds[0] || null;
+  const secondaryAssigneeId = assigneeIds[1] || null;
   const dueDate = data.dueDate ? String(data.dueDate).trim() : null;
   const sortOrder = Number.isFinite(Number(data.sortOrder)) ? Number(data.sortOrder) : existingCount + 1;
 
@@ -400,6 +376,8 @@ export function createProjectTask(input, context = {}) {
     title,
     description: optionalString(data.description, 'Hướng dẫn'),
     assigneeId,
+    secondaryAssigneeId,
+    assigneeIds,
     claimedAt: assigneeId ? now : null,
     dueDate,
     completedAt: status === PROJECT_TASK_STATUSES.COMPLETED ? now : null,
@@ -458,10 +436,28 @@ export function updateProjectTask(task, patch, context = {}) {
 
   const actorIsLeader = !actor || isLeader(actor);
   const nextStatus = updates.status !== undefined ? validateTaskStatus(updates.status) : current.status;
-  const isUnclaiming = updates.assigneeId !== undefined && (updates.assigneeId === null || String(updates.assigneeId).trim() === '');
-  const nextAssigneeId = updates.assigneeId !== undefined && (actorIsLeader || isUnclaiming)
-    ? resolveAssigneeId(updates.assigneeId, users)
-    : current.assigneeId;
+  let nextAssigneeIds;
+  if (actorIsLeader && Array.isArray(updates.assigneeIds)) {
+    nextAssigneeIds = Array.from(new Set(updates.assigneeIds.map((id) => resolveAssigneeId(id, users)).filter(Boolean)));
+  } else {
+    const isUnclaiming = updates.assigneeId !== undefined && (updates.assigneeId === null || String(updates.assigneeId).trim() === '');
+    const nextAssigneeId = updates.assigneeId !== undefined && (actorIsLeader || isUnclaiming)
+      ? resolveAssigneeId(updates.assigneeId, users)
+      : current.assigneeId;
+    const resolvedSecondary = actorIsLeader && updates.secondaryAssigneeId !== undefined
+      ? resolveAssigneeId(updates.secondaryAssigneeId, users)
+      : (current.secondaryAssigneeId || null);
+    const nextSecondaryAssigneeId = resolvedSecondary && resolvedSecondary !== nextAssigneeId
+      ? resolvedSecondary
+      : null;
+    nextAssigneeIds = Array.from(new Set([
+      nextAssigneeId,
+      nextSecondaryAssigneeId,
+      ...(Array.isArray(current.assigneeIds) ? current.assigneeIds : [])
+    ].filter(Boolean)));
+  }
+  const nextAssigneeId = nextAssigneeIds[0] || null;
+  const nextSecondaryAssigneeId = nextAssigneeIds[1] || null;
 
   const nextStepCode = actorIsLeader && updates.stepCode !== undefined
     ? validateStepCode(updates.stepCode)
@@ -479,6 +475,8 @@ export function updateProjectTask(task, patch, context = {}) {
     description: actorIsLeader && updates.description !== undefined ? optionalString(updates.description, 'Hướng dẫn') : current.description,
     dueDate: actorIsLeader && updates.dueDate !== undefined ? (updates.dueDate ? String(updates.dueDate).trim() : null) : current.dueDate,
     assigneeId: nextAssigneeId,
+    secondaryAssigneeId: nextSecondaryAssigneeId,
+    assigneeIds: nextAssigneeIds,
     claimedAt: nextAssigneeId ? (current.assigneeId === nextAssigneeId ? current.claimedAt : now) : null,
     status: nextStatus,
     completedAt: nextStatus === PROJECT_TASK_STATUSES.COMPLETED ? (current.completedAt || now) : null,

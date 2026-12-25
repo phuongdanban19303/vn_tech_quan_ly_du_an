@@ -1,10 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { ShoppingCart, Truck, GitFork, Wrench, FileCheck2 } from 'lucide-react';
+import { ShoppingCart, Truck, Wrench, FileCheck2 } from 'lucide-react';
 import { formatVnd } from '../utils/formatters.js';
-import { evaluateBatchClassificationGate } from '../domain/fulfillment-delivery.js';
+import {
+  evaluateBatchClassificationGate
+} from '../domain/fulfillment-delivery.js';
+import { summarizeProjectProcurementByProduct } from '../domain/fulfillment-pull-through.js';
+import {
+  buildConstructionDemandSummary,
+  summarizeStep2DeliveryQuantities,
+  summarizeStep4AcceptanceGoods
+} from '../domain/fulfillment-construction.js';
+import { ACCEPTANCE_APPROVAL_STATUSES } from '../domain/fulfillment-acceptance.js';
 import Step1ProcurementPanel from '../components/Fulfillment/Step1ProcurementPanel.jsx';
 import Step2DeliveryPanel from '../components/Fulfillment/Step2DeliveryPanel.jsx';
-import Step3ClassificationPanel from '../components/Fulfillment/Step3ClassificationPanel.jsx';
 import Step4ConstructionPanel from '../components/Fulfillment/Step4ConstructionPanel.jsx';
 import Step5AcceptancePanel from '../components/Fulfillment/Step5AcceptancePanel.jsx';
 
@@ -23,14 +31,17 @@ export default function FulfillmentPage({
   onBulkImportProcurements,
   onUpdateProcurement,
   onAddProcurementFile,
+  onDeleteProcurement,
   onCreateDelivery,
   onBulkImportDeliveries,
   onUpdateDelivery,
   onAddDeliveryFile,
+  onDeleteDelivery,
   onCreateConstruction,
   onBulkImportConstructions,
   onUpdateConstruction,
   onAddCommitmentFile,
+  onDeleteConstruction,
   onUpdateAcceptanceMeta,
   onAddAcceptanceDoc,
   onUploadAcceptanceFile,
@@ -42,18 +53,51 @@ export default function FulfillmentPage({
 
   useEffect(() => {
     if (project?.__jumpStep >= 1 && project?.__jumpStep <= 5) {
-      setActiveStep(project.__jumpStep);
+      const mappedStep = project.__jumpStep === 5 ? 4 : project.__jumpStep;
+      setActiveStep(mappedStep);
     }
   }, [project?.__jumpStep, project?.__jumpStamp]);
 
   const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
-  const totalDeliveryCost = deliveries.reduce((s, d) => s + (d.totalDeliveryCost || 0), 0);
-  const totalConstructionCost = constructions.reduce((s, c) => s + (c.totalConstructionCost || 0), 0);
   const receivedProcs = procurements.filter((p) => p.status === 'received').length;
   const deliveredBatches = deliveries.filter((d) => d.status === 'delivered').length;
   const doneConstructions = constructions.filter((c) => c.constructionStatus === 'da_xong' && c.handoverConfirmed).length;
   const approvedAccDocs = (acceptance?.documents || []).filter((d) => d.isRequired && d.approvalStatus === 'da_duoc_duyet').length;
   const totalReqAccDocs = (acceptance?.documents || []).filter((d) => d.isRequired).length;
+
+  const totalOrderAmountB1 = procurements.reduce((sum, batch) => {
+    const items = Array.isArray(batch?.items) ? batch.items : [];
+    if (items.length === 0) return sum + Number(batch?.totalAmount || 0);
+    return sum + items.reduce((s, it) => {
+      const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
+        ? Number(it.lineTotal)
+        : (Number(it.qty || 0) * Number(it.unitPrice || 0));
+      return s + lineTotal;
+    }, 0);
+  }, 0);
+  const totalOrderedQtyB1 = procurements.reduce(
+    (sum, p) => sum + (Array.isArray(p?.items) ? p.items.reduce((s, it) => s + Math.max(0, Number(it?.qty || 0)), 0) : 0),
+    0
+  );
+  const orderedProductCountB1 = summarizeProjectProcurementByProduct(procurements, products, allocations, users)
+    .filter((r) => r.orderedQty > 0).length;
+
+  const step2Stats = activeStep === 2 ? summarizeStep2DeliveryQuantities(procurements, deliveries) : null;
+  const step3Demand = activeStep === 3
+    ? buildConstructionDemandSummary({ deliveries, procurements, constructions, allocations, products, partners })
+    : null;
+  const step4Goods = activeStep === 4
+    ? summarizeStep4AcceptanceGoods({ procurements, deliveries, constructions, allocations, products })
+    : null;
+  const step4Docs = acceptance?.documents || [];
+  const step4RequiredDocs = step4Docs.filter((d) => d.isRequired);
+  const step4ApprovedRequired = step4RequiredDocs.filter(
+    (d) => d.approvalStatus === ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET
+  ).length;
+  const step4UnfinishedConstructions = constructions.filter(
+    (c) => c.constructionStatus !== 'da_xong' || !c.handoverConfirmed
+  ).length;
+  const step4TotalStep1Docs = procurements.reduce((s, p) => s + (p.documents?.length || 0), 0);
 
   const stepsMeta = [
     {
@@ -70,19 +114,13 @@ export default function FulfillmentPage({
     },
     {
       num: 3,
-      title: 'B3. Phân loại LĐ',
-      sub: `${batchGate.installBatches.length} Có LĐ · ${batchGate.nonInstallBatches.length} Không LĐ`,
-      icon: GitFork
-    },
-    {
-      num: 4,
-      title: 'B4. Thi công (Có LĐ)',
+      title: 'B3. Thi công (Có LĐ)',
       sub: `${doneConstructions}/${constructions.length} phiếu xong`,
       icon: Wrench
     },
     {
-      num: 5,
-      title: 'B5. Bàn giao Nghiệm thu',
+      num: 4,
+      title: 'B4. Bàn giao Nghiệm thu',
       sub: `${approvedAccDocs}/${totalReqAccDocs} HS đã duyệt`,
       icon: FileCheck2
     }
@@ -90,32 +128,114 @@ export default function FulfillmentPage({
 
   return (
     <div className="space-y-4">
-      {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Đơn nhập mua</div>
-          <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-            {receivedProcs}/{procurements.length} <span className="text-xs font-normal text-slate-500">đơn đã bàn giao</span>
+      {/* Top KPI Strip (Dynamic per active step, above the 4-step stepper) */}
+      {activeStep === 1 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng giá trị đặt mua (B1)</div>
+            <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalOrderAmountB1)}</div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng số hàng đã nhập mua</div>
+            <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
+              {totalOrderedQtyB1.toLocaleString('vi-VN')} SP · {procurements.length} đơn
+            </div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Mặt hàng đã đặt mua</div>
+            <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
+              {orderedProductCountB1} mặt hàng
+            </div>
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Giao nhận</div>
-          <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalDeliveryCost)}</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Thi công</div>
-          <div className="text-lg font-bold text-indigo-700 mt-0.5 tabular-nums">{formatVnd(totalConstructionCost)}</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng CP Ngoài Hàng hóa</div>
-          <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-            {formatVnd(totalDeliveryCost + totalConstructionCost)}
-          </div>
-        </div>
-      </div>
+      )}
 
-      {/* 5-Step Interactive Stepper */}
-      <div className="bg-white border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-5 gap-2">
+      {activeStep === 2 && step2Stats && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng số hàng đã nhập mua</div>
+            <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
+              {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP · {procurements.length} đơn
+            </div>
+          </div>
+          <div className="bg-white border border-blue-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">Đã giao / Tổng mua</div>
+            <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">
+              {step2Stats.totalReceivedQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP
+            </div>
+          </div>
+          <div className="bg-white border border-emerald-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Đã bàn giao điểm lắp / Đã mua</div>
+            <div className="text-lg font-bold text-emerald-700 mt-0.5 tabular-nums">
+              {step2Stats.totalAtSiteQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP
+            </div>
+          </div>
+          <div className="bg-white border border-amber-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Chưa giao đến điểm lắp / Mua</div>
+            <div className="text-lg font-bold text-amber-700 mt-0.5 tabular-nums">
+              {step2Stats.totalNotAtSiteQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeStep === 3 && step3Demand && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl bg-white border border-slate-200 p-3.5">
+            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Tổng cần lắp</div>
+            <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">{step3Demand.totals.totalRequiredQty} SP</div>
+          </div>
+          <div className="rounded-xl bg-white border border-blue-200 p-3.5">
+            <div className="text-[11px] font-semibold text-blue-600 uppercase tracking-wide">Đã giao đội thợ</div>
+            <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">{step3Demand.totals.totalAssignedQty} SP</div>
+          </div>
+          <div className="rounded-xl bg-white border border-amber-200 p-3.5">
+            <div className="text-[11px] font-semibold text-amber-700 uppercase tracking-wide">Chưa giao / Hoàn trả</div>
+            <div className="text-lg font-bold text-amber-700 mt-0.5 tabular-nums">{step3Demand.totals.totalUnassignedQty} SP</div>
+          </div>
+          <div className="rounded-xl bg-white border border-emerald-200 p-3.5">
+            <div className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wide">Đã lắp xong</div>
+            <div className="text-lg font-bold text-emerald-700 mt-0.5 tabular-nums">
+              {step3Demand.totals.totalCompletedQty} SP ({step3Demand.totals.overallProgressPct}%)
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeStep === 4 && step4Goods && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="bg-white border border-emerald-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Tổng số hàng đã bàn giao</div>
+            <div className="text-base font-bold text-emerald-700 mt-0.5 tabular-nums">
+              {step4Goods.totals.totalHandedOverQty.toLocaleString('vi-VN')} / {step4Goods.totals.totalOrderedQty.toLocaleString('vi-VN')} SP
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+              Có LĐ đã lắp: <strong>{step4Goods.totals.totalInstalledQty.toLocaleString('vi-VN')}</strong> · Không LĐ đã giao: <strong>{step4Goods.totals.totalNonInstallHandedOverQty.toLocaleString('vi-VN')}</strong>
+            </div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Hồ sơ bắt buộc đã duyệt</div>
+            <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
+              {step4ApprovedRequired} / {step4RequiredDocs.length} bộ
+            </div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Phiếu Bước 3 Thi công còn dang dở</div>
+            <div className={`text-base font-bold mt-0.5 tabular-nums ${step4UnfinishedConstructions > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+              {step4UnfinishedConstructions} phiếu {step4UnfinishedConstructions === 0 ? '(Sẵn sàng)' : '(Cần xong trước khi chốt)'}
+            </div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Đối chiếu chứng từ Bước 1 (CO-CQ / GTCNXX)</div>
+            <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">
+              {step4TotalStep1Docs} file từ {procurements.length} đơn hàng nhập ({batchGate?.summary?.deliveredBatches ?? deliveredBatches} đơn hàng đã giao)
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4-Step Interactive Stepper */}
+      <div className="bg-white border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-4 gap-2">
         {stepsMeta.map((s) => {
           const Icon = s.icon;
           const isActive = activeStep === s.num;
@@ -156,6 +276,7 @@ export default function FulfillmentPage({
           onBulkImportProcurements={onBulkImportProcurements}
           onUpdateProcurement={onUpdateProcurement}
           onAddProcurementFile={onAddProcurementFile}
+          onDeleteProcurement={onDeleteProcurement}
           onImportBom={onImportBom}
         />
       )}
@@ -167,29 +288,18 @@ export default function FulfillmentPage({
           deliveries={deliveries}
           allocations={allocations}
           products={products}
+          partners={partners}
           locations={locations}
           users={users}
           onCreateDelivery={onCreateDelivery}
           onBulkImportDeliveries={onBulkImportDeliveries}
           onUpdateDelivery={onUpdateDelivery}
           onAddDeliveryFile={onAddDeliveryFile}
+          onDeleteDelivery={onDeleteDelivery}
         />
       )}
 
       {activeStep === 3 && (
-        <Step3ClassificationPanel
-          batchGate={batchGate}
-          procurements={procurements}
-          deliveries={deliveries}
-          allocations={allocations}
-          products={products}
-          onUpdateProcurement={onUpdateProcurement}
-          onUpdateDelivery={onUpdateDelivery}
-          onGoToStep4={() => setActiveStep(4)}
-        />
-      )}
-
-      {activeStep === 4 && (
         <Step4ConstructionPanel
           project={project}
           constructions={constructions}
@@ -204,16 +314,19 @@ export default function FulfillmentPage({
           onBulkImportConstructions={onBulkImportConstructions}
           onUpdateConstruction={onUpdateConstruction}
           onAddCommitmentFile={onAddCommitmentFile}
+          onDeleteConstruction={onDeleteConstruction}
         />
       )}
 
-      {activeStep === 5 && (
+      {activeStep === 4 && (
         <Step5AcceptancePanel
           dossier={acceptance}
           users={users}
           procurements={procurements}
           deliveries={deliveries}
           constructions={constructions}
+          allocations={allocations}
+          products={products}
           batchGate={batchGate}
           onUpdateMeta={onUpdateAcceptanceMeta}
           onAddDoc={onAddAcceptanceDoc}

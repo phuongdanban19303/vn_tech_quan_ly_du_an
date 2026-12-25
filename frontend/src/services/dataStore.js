@@ -1392,6 +1392,23 @@ export function createDataStore({ empty = false } = {}) {
       return updated;
     },
 
+    deleteProcurement(batchId) {
+      const list = state.procurements || [];
+      const current = list.find((b) => b.id === batchId);
+      if (!current) {
+        throw new Error(`Không tìm thấy đơn nhập mua "${batchId}".`);
+      }
+      const actor = getActor();
+      if (!isLeader(actor) && (!current.createdBy || current.createdBy !== actor?.id)) {
+        throw new Error('Chỉ Admin hoặc người tạo đơn nhập mua mới được phép xóa.');
+      }
+      const nextProcs = list.filter((b) => b.id !== batchId);
+      const nextAllocs = syncProjectAllocations(state.allocations, current.projectId, state.deliveries || [], state.constructions || []);
+      state = { ...state, procurements: nextProcs, allocations: nextAllocs };
+      persist();
+      return { deleted: true, id: batchId };
+    },
+
     addProcurementFile(batchId, docInput) {
       const list = state.procurements || [];
       const current = list.find((b) => b.id === batchId);
@@ -1455,6 +1472,23 @@ export function createDataStore({ empty = false } = {}) {
       state = { ...state, deliveries: nextDeliveries, allocations: nextAllocs };
       persist();
       return updated;
+    },
+
+    deleteDelivery(batchId) {
+      const list = state.deliveries || [];
+      const current = list.find((d) => d.id === batchId);
+      if (!current) {
+        throw new Error(`Không tìm thấy đợt giao nhận "${batchId}".`);
+      }
+      const actor = getActor();
+      if (!isLeader(actor) && (!current.createdBy || current.createdBy !== actor?.id)) {
+        throw new Error('Chỉ Admin hoặc người tạo đợt giao nhận mới được phép xóa.');
+      }
+      const nextDeliveries = list.filter((d) => d.id !== batchId);
+      const nextAllocs = syncProjectAllocations(state.allocations, current.projectId, nextDeliveries, state.constructions || []);
+      state = { ...state, deliveries: nextDeliveries, allocations: nextAllocs };
+      persist();
+      return { deleted: true, id: batchId };
     },
 
     addDeliveryFile(batchId, fileInput) {
@@ -1525,6 +1559,23 @@ export function createDataStore({ empty = false } = {}) {
       state = { ...state, constructions: nextConstructions, allocations: nextAllocs };
       persist();
       return updated;
+    },
+
+    deleteConstruction(taskId) {
+      const list = state.constructions || [];
+      const current = list.find((c) => c.id === taskId);
+      if (!current) {
+        throw new Error(`Không tìm thấy phiếu thi công "${taskId}".`);
+      }
+      const actor = getActor();
+      if (!isLeader(actor) && (!current.createdBy || current.createdBy !== actor?.id)) {
+        throw new Error('Chỉ Admin hoặc người tạo phiếu thi công mới được phép xóa.');
+      }
+      const nextConstructions = list.filter((c) => c.id !== taskId);
+      const nextAllocs = syncProjectAllocations(state.allocations, current.projectId, state.deliveries || [], nextConstructions);
+      state = { ...state, constructions: nextConstructions, allocations: nextAllocs };
+      persist();
+      return { deleted: true, id: taskId };
     },
 
     addConstructionCommitment(taskId, fileInput) {

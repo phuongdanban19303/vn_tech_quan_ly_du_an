@@ -9,6 +9,7 @@ import {
   Kanban,
   LayoutList,
   ListTodo,
+  NotebookPen,
   Paperclip,
   Pencil,
   Plus,
@@ -20,6 +21,14 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
+import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
+import DateTimeInput from '../components/Common/DateTimeInput.jsx';
+import {
+  endOfDayDatetimeLocalVn,
+  fromDatetimeLocalToIsoVn,
+  nowDatetimeLocalVn,
+  toDatetimeLocalVnWithDefault
+} from '../utils/dateTimeDefaults.js';
 import {
   DAILY_TASK_PRIORITIES,
   DAILY_TASK_PRIORITY_LABELS,
@@ -74,10 +83,12 @@ export default function DailyTasksPage({
     title: '',
     description: '',
     assigneeId: '',
+    secondaryAssigneeId: '',
+    assigneeIds: [],
     priority: DAILY_TASK_PRIORITIES.MEDIUM,
     status: DAILY_TASK_STATUSES.BACKLOG,
-    createdDate: todayIso,
-    dueDate: ''
+    createdDate: nowDatetimeLocalVn(),
+    dueDate: endOfDayDatetimeLocalVn()
   });
 
   const [editingTask, setEditingTask] = useState(null);
@@ -85,13 +96,27 @@ export default function DailyTasksPage({
     title: '',
     description: '',
     assigneeId: '',
+    secondaryAssigneeId: '',
+    assigneeIds: [],
     priority: DAILY_TASK_PRIORITIES.MEDIUM,
     status: DAILY_TASK_STATUSES.BACKLOG,
-    createdDate: todayIso,
+    createdDate: nowDatetimeLocalVn(),
     dueDate: '',
     resultNote: '',
     attachments: []
   });
+
+  const getTaskAssignees = (task) => {
+    const out = [];
+    if (Array.isArray(task?.assigneeIds)) {
+      for (const uid of task.assigneeIds) {
+        if (uid && !out.includes(uid)) out.push(uid);
+      }
+    }
+    if (task?.assigneeId && !out.includes(task.assigneeId)) out.unshift(task.assigneeId);
+    if (task?.secondaryAssigneeId && !out.includes(task.secondaryAssigneeId)) out.push(task.secondaryAssigneeId);
+    return out;
+  };
 
   const counts = useMemo(() => {
     let backlog = 0;
@@ -106,8 +131,9 @@ export default function DailyTasksPage({
       else if (t.status === DAILY_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
       else if (t.status === DAILY_TASK_STATUSES.COMPLETED) completed += 1;
       else if (t.status === DAILY_TASK_STATUSES.CANCELLED) cancelled += 1;
-      if (!t.assigneeId) open += 1;
-      if (currentUser && t.assigneeId === currentUser.id) mine += 1;
+      const assignees = getTaskAssignees(t);
+      if (assignees.length === 0) open += 1;
+      if (currentUser && assignees.includes(currentUser.id)) mine += 1;
     }
     return { total: tasks.length, backlog, inProgress, completed, cancelled, open, mine };
   }, [tasks, currentUser]);
@@ -157,24 +183,29 @@ export default function DailyTasksPage({
       title: '',
       description: '',
       assigneeId: '',
+      secondaryAssigneeId: '',
+      assigneeIds: [],
       priority: DAILY_TASK_PRIORITIES.MEDIUM,
       status: defaultStatus,
-      createdDate: getTodayIsoVn(),
-      dueDate: ''
+      createdDate: nowDatetimeLocalVn(),
+      dueDate: nowDatetimeLocalVn()
     });
     setShowCreateModal(true);
   };
 
   const handleOpenEdit = (task) => {
     setEditingTask(task);
+    const assignees = getTaskAssignees(task);
     setEditForm({
       title: task.title || '',
       description: task.description || '',
-      assigneeId: task.assigneeId || '',
+      assigneeId: assignees[0] || '',
+      secondaryAssigneeId: assignees[1] || '',
+      assigneeIds: assignees,
       priority: task.priority || DAILY_TASK_PRIORITIES.MEDIUM,
       status: task.status || DAILY_TASK_STATUSES.BACKLOG,
-      createdDate: task.createdDate || todayIso,
-      dueDate: task.dueDate || '',
+      createdDate: toDatetimeLocalVnWithDefault(task.createdDate, true),
+      dueDate: toDatetimeLocalVnWithDefault(task.dueDate, false),
       resultNote: task.resultNote || '',
       attachments: Array.isArray(task.attachments) ? [...task.attachments] : []
     });
@@ -202,14 +233,17 @@ export default function DailyTasksPage({
   const handleSaveCreate = async (e) => {
     e.preventDefault();
     await runSafe(async () => {
+      const nextIds = Array.isArray(createForm.assigneeIds) ? createForm.assigneeIds : [];
       await onCreateTask({
         title: createForm.title,
         description: createForm.description,
-        assigneeId: createForm.assigneeId || null,
+        assigneeId: nextIds[0] || createForm.assigneeId || null,
+        secondaryAssigneeId: nextIds[1] || createForm.secondaryAssigneeId || null,
+        assigneeIds: nextIds,
         priority: createForm.priority,
         status: createForm.status,
-        createdDate: createForm.createdDate,
-        dueDate: createForm.dueDate || null
+        createdDate: fromDatetimeLocalToIsoVn(createForm.createdDate),
+        dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
       });
       setShowCreateModal(false);
     });
@@ -219,15 +253,22 @@ export default function DailyTasksPage({
     e.preventDefault();
     if (!editingTask) return;
     await runSafe(async () => {
+      const nextIds = Array.isArray(editForm.assigneeIds) ? editForm.assigneeIds : [];
       const patch = isLeader || editingTask.createdBy === currentUser?.id
         ? {
             title: editForm.title,
             description: editForm.description,
-            ...(isLeader ? { assigneeId: editForm.assigneeId || null } : {}),
+            ...(isLeader
+              ? {
+                  assigneeId: nextIds[0] || editForm.assigneeId || null,
+                  secondaryAssigneeId: nextIds[1] || editForm.secondaryAssigneeId || null,
+                  assigneeIds: nextIds
+                }
+              : {}),
             priority: editForm.priority,
             status: editForm.status,
-            createdDate: editForm.createdDate,
-            dueDate: editForm.dueDate || null,
+            createdDate: fromDatetimeLocalToIsoVn(editForm.createdDate),
+            dueDate: fromDatetimeLocalToIsoVn(editForm.dueDate),
             resultNote: editForm.resultNote,
             attachments: editForm.attachments
           }
@@ -501,16 +542,17 @@ export default function DailyTasksPage({
                     >
                       {task.title}
                     </button>
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${stCls}`}>
+                      <span aria-hidden="true" className="text-[9px]">●</span>
+                      {DAILY_TASK_STATUS_LABELS[task.status] || task.status}
+                    </span>
                     <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
-                        isUrgent ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-sky-50 text-sky-700 border-sky-200'
+                      className={`inline-flex items-center gap-1 text-[11px] ${
+                        isUrgent ? 'font-bold text-rose-600' : 'font-medium text-slate-500'
                       }`}
                     >
                       {isUrgent && <AlertCircle className="w-3 h-3" />}
-                      {DAILY_TASK_PRIORITY_LABELS[task.priority] || 'Trung bình'}
-                    </span>
-                    <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${stCls}`}>
-                      {DAILY_TASK_STATUS_LABELS[task.status] || task.status}
+                      {isUrgent ? 'Khẩn cấp' : `Mức độ: ${DAILY_TASK_PRIORITY_LABELS[task.priority] || 'Trung bình'}`}
                     </span>
                   </div>
 
@@ -531,13 +573,23 @@ export default function DailyTasksPage({
                       </span>
                     )}
                     <span>
-                      Thực hiện: <strong className="text-slate-700">{assignee ? assignee.fullName : 'Chờ nhận việc'}</strong>
+                      Người thực hiện:{' '}
+                      <strong className="text-slate-700">
+                        {(() => {
+                          const ids = getTaskAssignees(task);
+                          if (ids.length === 0) return 'Chờ nhận việc';
+                          return ids
+                            .map((uid, i) => userMap.get(uid)?.fullName || (i === 0 ? task.assigneeName : i === 1 ? task.secondaryAssigneeName : null) || uid)
+                            .join(' & ');
+                        })()}
+                      </strong>
                     </span>
                   </div>
 
                   {task.resultNote && (
-                    <div className="text-xs text-emerald-800 bg-emerald-50/60 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                      <strong>Kết quả:</strong> {task.resultNote}
+                    <div className="flex items-start gap-1.5 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                      <NotebookPen className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                      <div><strong>Ghi chú / Kết quả:</strong> {task.resultNote}</div>
                     </div>
                   )}
 
@@ -634,7 +686,7 @@ export default function DailyTasksPage({
               </button>
             </div>
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Tên công việc *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Tên công việc <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -681,39 +733,37 @@ export default function DailyTasksPage({
                 </select>
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (có thể chọn nhiều người)</label>
+              <TaskAssigneeTabs
+                users={activeUsers}
+                assigneeIds={createForm.assigneeIds}
+                onChangeAssigneeIds={(ids) => setCreateForm((prev) => ({
+                  ...prev,
+                  assigneeIds: ids,
+                  assigneeId: ids[0] || '',
+                  secondaryAssigneeId: ids[1] || ''
+                }))}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Người thực hiện</label>
-                <select
-                  aria-label="Người thực hiện"
-                  value={createForm.assigneeId}
-                  onChange={(e) => setCreateForm({ ...createForm, assigneeId: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2 bg-white"
-                >
-                  <option value="">-- Chờ nhận việc --</option>
-                  {activeUsers.map((u) => (
-                    <option key={u.id} value={u.id}>{u.fullName}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày tạo</label>
-                <input
-                  type="date"
-                  aria-label="Ngày tạo"
+                <label className="block font-semibold text-slate-700 mb-1">Ngày &amp; giờ tạo</label>
+                <DateTimeInput
+                  ariaLabel="Ngày tạo"
                   value={createForm.createdDate}
-                  onChange={(e) => setCreateForm({ ...createForm, createdDate: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2"
+                  onChange={(val) => setCreateForm({ ...createForm, createdDate: val })}
+                  className="border-slate-300"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày kết thúc</label>
-                <input
-                  type="date"
-                  aria-label="Ngày kết thúc"
+                <label className="block font-semibold text-slate-700 mb-1">Ngày &amp; giờ kết thúc</label>
+                <DateTimeInput
+                  ariaLabel="Ngày kết thúc"
+                  defaultTime="endOfDay"
                   value={createForm.dueDate}
-                  onChange={(e) => setCreateForm({ ...createForm, dueDate: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2"
+                  onChange={(val) => setCreateForm({ ...createForm, dueDate: val })}
+                  className="border-slate-300"
                 />
               </div>
             </div>
@@ -737,7 +787,7 @@ export default function DailyTasksPage({
             </div>
 
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Tên công việc *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Tên công việc <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -776,39 +826,41 @@ export default function DailyTasksPage({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Người thực hiện (có thể chọn nhiều người)</label>
+              <TaskAssigneeTabs
+                users={activeUsers}
+                assigneeIds={editForm.assigneeIds}
+                disabled={!isLeader}
+                onChangeAssigneeIds={(ids) => setEditForm((prev) => ({
+                  ...prev,
+                  assigneeIds: ids,
+                  assigneeId: ids[0] || '',
+                  secondaryAssigneeId: ids[1] || ''
+                }))}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Người thực hiện</label>
-                <select
-                  disabled={!isLeader}
-                  value={editForm.assigneeId}
-                  onChange={(e) => setEditForm({ ...editForm, assigneeId: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2 bg-white disabled:bg-slate-50"
-                >
-                  <option value="">-- Chờ nhận --</option>
-                  {activeUsers.map((u) => (
-                    <option key={u.id} value={u.id}>{u.fullName}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày tạo</label>
-                <input
-                  type="date"
+                <label className="block font-semibold text-slate-700 mb-1">Ngày &amp; giờ tạo</label>
+                <DateTimeInput
+                  ariaLabel="Ngày tạo"
                   disabled={!isLeader && editingTask.createdBy !== currentUser?.id}
                   value={editForm.createdDate}
-                  onChange={(e) => setEditForm({ ...editForm, createdDate: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2 disabled:bg-slate-50"
+                  onChange={(val) => setEditForm({ ...editForm, createdDate: val })}
+                  className="border-slate-300"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày kết thúc</label>
-                <input
-                  type="date"
+                <label className="block font-semibold text-slate-700 mb-1">Ngày &amp; giờ kết thúc</label>
+                <DateTimeInput
+                  ariaLabel="Ngày kết thúc"
+                  defaultTime="endOfDay"
                   disabled={!isLeader && editingTask.createdBy !== currentUser?.id}
                   value={editForm.dueDate}
-                  onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-2 disabled:bg-slate-50"
+                  onChange={(val) => setEditForm({ ...editForm, dueDate: val })}
+                  className="border-slate-300"
                 />
               </div>
             </div>

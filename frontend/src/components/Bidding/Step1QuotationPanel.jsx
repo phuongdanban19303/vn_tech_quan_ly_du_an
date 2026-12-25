@@ -5,6 +5,8 @@ import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
+import TaskAssigneeTabs from '../Common/TaskAssigneeTabs.jsx';
+import DateTimeInput from '../Common/DateTimeInput.jsx';
 
 export default function Step1QuotationPanel({
   pkg,
@@ -16,6 +18,7 @@ export default function Step1QuotationPanel({
   const step1 = pkg.step1;
   const [form, setForm] = useState({
     assigneeId: step1.assigneeId || users.find((u) => u.active !== false)?.id || '',
+    secondaryAssigneeId: step1.secondaryAssigneeId || '',
     startDate: step1.startDate || '',
     dueDate: step1.dueDate || '',
     resultNote: step1.resultNote || ''
@@ -24,16 +27,18 @@ export default function Step1QuotationPanel({
   useEffect(() => {
     setForm({
       assigneeId: step1.assigneeId || users.find((u) => u.active !== false)?.id || '',
+      secondaryAssigneeId: step1.secondaryAssigneeId || '',
       startDate: step1.startDate || '',
       dueDate: step1.dueDate || '',
       resultNote: step1.resultNote || ''
     });
-  }, [pkg.id, step1.assigneeId, step1.startDate, step1.dueDate, step1.resultNote, users.length]);
+  }, [pkg.id, step1.assigneeId, step1.secondaryAssigneeId, step1.startDate, step1.dueDate, step1.resultNote, users.length]);
 
   const handleSaveInfo = (e) => {
     e.preventDefault();
     onUpdateStep1({
       assigneeId: form.assigneeId,
+      secondaryAssigneeId: form.secondaryAssigneeId || null,
       startDate: form.startDate || null,
       dueDate: form.dueDate || null,
       resultNote: form.resultNote
@@ -55,7 +60,7 @@ export default function Step1QuotationPanel({
         <div>
           <h3 className="text-sm font-bold text-slate-900">Bước 1: Báo giá</h3>
           <p className="text-xs text-slate-500">
-            Tải file báo giá (.doc, .docx, .pdf, .xlsx), gửi khách hàng và chốt kết quả. Chỉ khi <strong>Thành công</strong> mới mở khóa Bước 2.
+            Tải file báo giá (.doc, .docx, .pdf, .xlsx), gửi khách hàng và chốt kết quả.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
@@ -69,36 +74,31 @@ export default function Step1QuotationPanel({
       </div>
 
       <form onSubmit={handleSaveInfo} className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-        <div>
-          <label className="block font-medium text-slate-700 mb-1">Người báo giá</label>
-          <select
-            value={form.assigneeId}
-            onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 bg-white"
-          >
-            {users.filter((u) => u.active !== false).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.fullName}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block font-medium text-slate-700 mb-1">Ngày bắt đầu</label>
-          <input
-            type="date"
-            value={form.startDate}
-            onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+        <div className="md:col-span-3">
+          <label className="block font-medium text-slate-700 mb-1">Người báo giá (tối đa 2 người)</label>
+          <TaskAssigneeTabs
+            users={users.filter((u) => u.active !== false)}
+            primaryId={form.assigneeId}
+            secondaryId={form.secondaryAssigneeId}
+            onChangePrimary={(val) => setForm((prev) => ({ ...prev, assigneeId: val }))}
+            onChangeSecondary={(val) => setForm((prev) => ({ ...prev, secondaryAssigneeId: val }))}
           />
         </div>
         <div>
-          <label className="block font-medium text-slate-700 mb-1">Hạn thực hiện</label>
-          <input
-            type="date"
+          <label className="block font-medium text-slate-700 mb-1">Ngày &amp; giờ bắt đầu</label>
+          <DateTimeInput
+            ariaLabel="Ngày bắt đầu Bước 1"
+            value={form.startDate}
+            onChange={(val) => setForm({ ...form, startDate: val })}
+          />
+        </div>
+        <div>
+          <label className="block font-medium text-slate-700 mb-1">Hạn thực hiện (Ngày &amp; giờ)</label>
+          <DateTimeInput
+            ariaLabel="Hạn thực hiện Bước 1"
+            defaultTime="endOfDay"
             value={form.dueDate}
-            onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            onChange={(val) => setForm({ ...form, dueDate: val })}
           />
         </div>
         <div className="md:col-span-2">

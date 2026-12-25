@@ -161,10 +161,10 @@ export default function DailyTaskKanbanBoard({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                          className={`inline-flex items-center gap-1 text-[11px] ${
                             isUrgent
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : 'bg-sky-50 text-sky-700 border-sky-200'
+                              ? 'font-bold text-rose-600'
+                              : 'font-medium text-slate-500'
                           }`}
                         >
                           {isUrgent && <AlertCircle className="w-3 h-3" />}

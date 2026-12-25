@@ -50,6 +50,22 @@ function guessMimeType(fileName, explicitMime = '') {
  * @returns {Promise<Record<string, any>>}
  */
 export async function prepareUploadedFilePayload(file, extra = {}) {
+  if (file?.__isHardCopy || extra?.isHardCopy || extra?.fileType === 'HARD_COPY') {
+    const hardCopyId = `hardcopy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    return {
+      ...extra,
+      id: hardCopyId,
+      fileId: hardCopyId,
+      fileType: 'HARD_COPY',
+      fileName: 'Bản cứng (Giấy)',
+      relativePath: '',
+      sizeBytes: 0,
+      mimeType: 'application/x-hard-copy',
+      storageRef: 'hardcopy://physical',
+      uploadedAt: new Date().toISOString()
+    };
+  }
+
   const mimeType = guessMimeType(file.name, file.type);
   const blobKey = `blob-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 

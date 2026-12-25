@@ -4,8 +4,10 @@ import {
   FolderKanban,
   Gavel,
   Lock,
+  Pencil,
   Plus,
   Search,
+  Trash2,
   Truck,
   CheckCircle2
 } from 'lucide-react';
@@ -13,6 +15,7 @@ import { formatVnd } from '../utils/formatters.js';
 import { ENTITY_STAGES } from '../utils/workspaceContext.js';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
 
 const STAGE_TABS = [
   { id: 'ALL', label: 'Tất cả' },
@@ -45,8 +48,11 @@ export default function ProjectsHubPage({
   isLeader = true,
   onOpenEntity,
   onCreateNew,
-  onCreateBidPackage
+  onCreateBidPackage,
+  onEditProject,
+  onDeleteProject
 }) {
+  const { confirmDelete } = useConfirm();
   const [stageFilter, setStageFilter] = useState('ALL');
   const [localQuery, setLocalQuery] = useState('');
 
@@ -185,10 +191,17 @@ export default function ProjectsHubPage({
             const StageIcon = meta.icon;
             const budget = entity.linkedProject?.totalBudget || entity.linkedBid?.step4?.contractValue || entity.linkedBid?.step2?.estimatedAmount || 0;
             return (
-              <button
+              <div
                 key={entity.key}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => onOpenEntity?.(entity)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenEntity?.(entity);
+                  }
+                }}
                 className="text-left bg-white rounded-xl border border-slate-200 hover:border-blue-400 hover:shadow-md p-4 transition cursor-pointer flex flex-col justify-between gap-3 group"
               >
                 <div className="space-y-2">
@@ -196,10 +209,47 @@ export default function ProjectsHubPage({
                     <span className="font-mono text-[11px] font-bold text-slate-500 group-hover:text-blue-700 truncate">
                       {entity.code}
                     </span>
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold shrink-0 ${meta.cls}`}>
-                      <StageIcon className="w-3 h-3" />
-                      {meta.label}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold shrink-0 ${meta.cls}`}>
+                        <StageIcon className="w-3 h-3" />
+                        {meta.label}
+                      </span>
+                      {isLeader && entity.projectId && onEditProject && (
+                        <button
+                          type="button"
+                          title="Chỉnh sửa dự án"
+                          aria-label={`Chỉnh sửa dự án ${entity.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditProject(entity.linkedProject || { id: entity.projectId, code: entity.code, name: entity.name });
+                          }}
+                          className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {isLeader && (entity.projectId || entity.bidPackageId) && onDeleteProject && (
+                        <button
+                          type="button"
+                          title={entity.projectId ? 'Xóa dự án' : 'Xóa gói thầu'}
+                          aria-label={`Xóa dự án ${entity.name}`}
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const ok = await confirmDelete({
+                              title: entity.projectId ? 'Xác nhận xóa dự án' : 'Xác nhận xóa gói thầu',
+                              message: `Xóa "${entity.name}" (${entity.code}) cùng toàn bộ dữ liệu liên quan?`,
+                              confirmLabel: entity.projectId ? 'Xóa dự án' : 'Xóa gói thầu'
+                            });
+                            if (ok) {
+                              onDeleteProject(entity);
+                            }
+                          }}
+                          className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="text-sm font-bold text-slate-900 group-hover:text-blue-700 line-clamp-2 leading-snug">
@@ -223,7 +273,7 @@ export default function ProjectsHubPage({
                     </span>
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>

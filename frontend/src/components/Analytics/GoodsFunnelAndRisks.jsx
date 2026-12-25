@@ -89,7 +89,7 @@ export default function GoodsFunnelAndRisks({
               onClick={onOpenFulfillment}
               className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
             >
-              Mở 5 Bước <ArrowRight className="w-3.5 h-3.5" />
+              Mở 4 Bước <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>

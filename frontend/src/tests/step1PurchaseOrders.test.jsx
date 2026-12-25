@@ -4,6 +4,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AuthProvider } from '../contexts/AuthContext.jsx';
 import { FileViewerProvider } from '../contexts/FileViewerContext.jsx';
 import Step1ProcurementPanel from '../components/Fulfillment/Step1ProcurementPanel.jsx';
+import {
+  buildProcurementItemsTemplateRows,
+  parseProcurementItemsRows
+} from '../domain/excel-bulk-import.js';
 
 const LEADER = { id: 'u1', fullName: 'Nguyễn Văn Minh', systemRole: 'LEADER', active: true };
 const STAFF_A = { id: 'u2', fullName: 'Ông A', systemRole: 'STAFF', active: true };
@@ -57,13 +61,25 @@ describe('SPEC-013 F5: Step1ProcurementPanel Purchase Orders, Pricing, 2 Views &
 
     fireEvent.click(screen.getByRole('button', { name: /Tạo đơn nhập mua/i }));
 
-    // Địa điểm lắp đặt mặc định là điểm lá đầu tiên (loc-a: Điểm trường A) theo SPEC-022
-    expect(screen.getByText(/Địa điểm lắp đặt của đơn hàng/i)).toBeInTheDocument();
+    // Địa điểm giao hàng 3 trường hợp (mặc định TH1: điểm lá đầu tiên loc-a: Điểm trường A)
+    expect(screen.getByText(/Địa điểm Nhà cung cấp bàn giao hàng \(3 trường hợp\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /TH1: Điểm lắp đặt/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /TH2: Kho Công ty/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /TH3: Điểm tập kết khác/i })).toBeInTheDocument();
 
-    // Pick TV-65 and set qty=80, unitPrice=14000000
+    // Danh sách sản phẩm mặc định đóng gọn, bấm vào mới xổ ra
+    expect(screen.queryByLabelText('Chọn TV-65')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Chọn Mặt hàng từ Danh mục/i }));
+
+    // Pick TV-65 and set qty=80, unitPrice=14000000 + per-product tax, docs, warranty
     fireEvent.click(screen.getByLabelText('Chọn TV-65'));
+    expect(screen.queryByText(/Hồ sơ \/ Giấy tờ NCC cung cấp/i)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Số lượng TV-65'), { target: { value: '80' } });
     fireEvent.change(screen.getByLabelText('Đơn giá TV-65'), { target: { value: '14000000' } });
+    fireEvent.change(screen.getByLabelText('Thuế TV-65'), { target: { value: 'TRUC_TIEP' } });
+    fireEvent.click(screen.getByLabelText('HĐ đầu vào TV-65'));
+    fireEvent.click(screen.getByLabelText('CO-CQ TV-65'));
+    fireEvent.click(screen.getByLabelText('Bảo hành TV-65'));
 
     // Submit form (modal submit button has exact text "Tạo Đơn nhập mua")
     fireEvent.click(screen.getByRole('button', { name: /^Tạo Đơn nhập mua$/ }));
@@ -79,6 +95,43 @@ describe('SPEC-013 F5: Step1ProcurementPanel Purchase Orders, Pricing, 2 Views &
     expect(payload.items[0].qty).toBe(80);
     expect(payload.items[0].unitPrice).toBe(14000000);
     expect(payload.items[0].lineTotal).toBe(1120000000);
+    expect(payload.items[0].taxType).toBe('TRUC_TIEP');
+    expect(payload.items[0].expectedDocTypes).toEqual(['HD_VAO', 'CO_CQ']);
+    expect(payload.items[0].hasWarranty).toBe(true);
+  });
+
+  it('parses per-product tax (VAT / TT / blank=no tax), merged CO-CQ, and warranty from Step 1 Excel template rows', () => {
+    const templateRows = buildProcurementItemsTemplateRows(PRODUCTS);
+    expect(templateRows[0]).toEqual([
+      'Mã SP (SKU)',
+      'Tên sản phẩm',
+      'ĐVT',
+      'Số lượng đặt mua',
+      'Đơn giá nhập (đ)',
+      'Thuế NCC (VAT / TT)',
+      'Hóa đơn đầu vào',
+      'CO-CQ',
+      'Giấy CN xuất xưởng',
+      'Giấy tờ khác',
+      'Có bảo hành'
+    ]);
+
+    const uploadRows = [
+      templateRows[0],
+      ['TV-65', 'Smart Tivi 65 inch', 'Chiếc', 10, 14500000, 'VAT', 'x', 'x', '', '', 'Có'],
+      ['BG-01', 'Bàn ghế học sinh', 'Bộ', 5, 1200000, 'TT', '', '', 'x', '', ''],
+      ['TV-65', 'Smart Tivi 65 inch', 'Chiếc', 2, 14500000, '', '', '', '', '', '']
+    ];
+    const parsed = parseProcurementItemsRows(uploadRows, PRODUCTS, ALLOCATIONS);
+    expect(parsed.errorRows).toHaveLength(0);
+    expect(parsed.validItems).toHaveLength(3);
+    expect(parsed.validItems[0].taxType).toBe('VAT');
+    expect(parsed.validItems[0].expectedDocTypes).toEqual(['HD_VAO', 'CO_CQ']);
+    expect(parsed.validItems[0].hasWarranty).toBe(true);
+    expect(parsed.validItems[1].taxType).toBe('TRUC_TIEP');
+    expect(parsed.validItems[1].expectedDocTypes).toEqual(['GTCNXX']);
+    expect(parsed.validItems[1].hasWarranty).toBe(false);
+    expect(parsed.validItems[2].taxType).toBe('KHONG_CO');
   });
 
   it('shows Product Summary view with shortage comparison and lets STAFF view unit prices of other assignees', () => {
@@ -139,6 +192,11 @@ describe('SPEC-013 F5: Step1ProcurementPanel Purchase Orders, Pricing, 2 Views &
     expect(screen.getAllByText(/1\.120\.000\.000 đ/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/Địa điểm lắp đặt: Điểm trường A/i)).toBeInTheDocument();
     expect(screen.getByText(/Địa điểm lắp đặt: Kho chính Công ty/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chốt Đã bàn giao/i })).not.toBeInTheDocument();
+    // Chi tiết mặt hàng mặc định đóng gọn, bấm mới xổ ra
+    expect(screen.queryByRole('columnheader', { name: /Thành tiền/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /Chi tiết mặt hàng trong đơn/i })[0]);
+    expect(screen.getByRole('columnheader', { name: /Thành tiền/i })).toBeInTheDocument();
 
     // Switch to View 2: Tổng hợp theo Mặt hàng -> shows Định mức 100, Đã mua 90, Thiếu 10, Minh 80 + Ông A 10
     fireEvent.click(screen.getByRole('button', { name: /Tổng hợp theo Mặt hàng/i }));

@@ -300,7 +300,7 @@ export default function ProductsPage({
             {errorMsg && <div className="p-2.5 rounded bg-rose-50 text-xs text-rose-700">{errorMsg}</div>}
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã SP (SKU) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã SP (SKU) <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
@@ -311,7 +311,7 @@ export default function ProductsPage({
                 />
               </div>
               <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên sản phẩm *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên sản phẩm <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
@@ -323,7 +323,7 @@ export default function ProductsPage({
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Đơn vị tính *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Đơn vị tính <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required

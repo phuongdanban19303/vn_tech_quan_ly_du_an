@@ -230,7 +230,7 @@ export default function TaskKanbanBoard({
                     {/* Assignee + Deadline */}
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       {assignee ? (
-                        <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <span
                             className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${getAvatarTone(assignee.id)}`}
                           >
@@ -238,6 +238,9 @@ export default function TaskKanbanBoard({
                           </span>
                           <span className="text-[11px] font-medium text-slate-700 truncate">
                             {assignee.fullName}
+                            {task.secondaryAssigneeId
+                              ? ` & ${userMap.get(task.secondaryAssigneeId)?.fullName || task.secondaryAssigneeName || '—'}`
+                              : ''}
                           </span>
                         </div>
                       ) : (

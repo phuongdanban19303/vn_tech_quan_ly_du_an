@@ -1,16 +1,23 @@
 import React, { useState } from 'react';
-import { Plus, Upload, CheckCircle2, AlertTriangle, Warehouse, MapPin, Building2, FileText, ChevronDown, ChevronRight, FileSpreadsheet, Eye, Trash2, ArrowRightCircle } from 'lucide-react';
+import { Plus, Upload, CheckCircle2, AlertTriangle, Warehouse, MapPin, Building2, FileText, ChevronDown, ChevronRight, FileSpreadsheet, Eye, Trash2, ArrowRightCircle, NotebookPen, Truck, Phone, UserCheck, Pencil } from 'lucide-react';
 import { DELIVERY_STATUSES, TEMP_TRANSFER_STATUSES } from '../../domain/fulfillment-delivery.js';
 import { DELIVERY_DESTINATION_TYPES } from '../../domain/fulfillment-procurement.js';
+import {
+  PARTNER_TYPES,
+  getLeafLocations,
+  splitPartnerContacts,
+  splitLocationContacts
+} from '../../domain/partners-locations.js';
 import {
   buildDistributionDraftsFromBatch,
   getReadyToDistributeBatches
 } from '../../domain/fulfillment-pull-through.js';
+import { summarizeStep2DeliveryQuantities } from '../../domain/fulfillment-construction.js';
 import { IMPORT_ENTITY_TYPES } from '../../domain/excel-bulk-import.js';
-import { getLeafLocations } from '../../domain/partners-locations.js';
 import { formatVnd } from '../../utils/formatters.js';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
 import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
@@ -22,7 +29,13 @@ import ExcelImportModal from '../Common/ExcelImportModal.jsx';
 const STATUS_META = {
   [DELIVERY_STATUSES.SCHEDULED]: { label: 'Lên lịch giao', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
   [DELIVERY_STATUSES.IN_DELIVERY]: { label: 'Đang giao hàng', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  [DELIVERY_STATUSES.DELIVERED]: { label: 'Đã giao nhận', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+  [DELIVERY_STATUSES.DELIVERED]: { label: 'Đã bàn giao', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+};
+
+const FORWARD_STATUS_META = {
+  pending: { label: 'Chờ chuyển đến điểm lắp đặt', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+  in_transit: { label: 'Đang chuyển đến điểm lắp đặt', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  delivered: { label: 'Đã bàn giao', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
 };
 
 export default function Step2DeliveryPanel({
@@ -31,27 +44,59 @@ export default function Step2DeliveryPanel({
   deliveries,
   allocations = [],
   products = [],
+  partners = [],
   locations,
   users,
   onCreateDelivery,
   onBulkImportDeliveries,
   onUpdateDelivery,
-  onAddDeliveryFile
+  onAddDeliveryFile,
+  onDeleteDelivery
 }) {
   const { openFileViewer } = useFileViewer();
   const { currentUser, isLeader, canEditTask } = useAuth();
+  const confirm = useConfirm();
   const projectLocations = locations.filter((l) => l.projectId === project.id && l.active !== false);
   const leafLocations = getLeafLocations(project.id, locations);
+  const activeUsers = users.filter((u) => u && u.active !== false);
+  const carrierList = (partners || []).filter((p) => p && p.type === PARTNER_TYPES.CARRIER && p.active !== false);
+  const supplierMap = new Map(
+    (partners || []).filter((p) => p && p.type === PARTNER_TYPES.SUPPLIER).map((s) => [s.id, s])
+  );
   const locMap = new Map(projectLocations.map((l) => [l.id, l]));
   const userMap = new Map(users.map((u) => [u.id, u]));
   const procMap = new Map(procurements.map((p) => [p.id, p]));
   const productMap = new Map(products.map((p) => [p.id, p]));
   const allocMap = new Map(allocations.map((a) => [a.id, a]));
+  const linkedProcIds = new Set((deliveries || []).map((d) => d?.procurementBatchId).filter(Boolean));
+  const pendingProcurements = (procurements || []).filter((p) => p && !linkedProcIds.has(p.id));
+
+  const getDriversForSupplier = (supplierId) => {
+    const supplier = supplierId ? supplierMap.get(supplierId) : null;
+    if (!supplier) return [];
+    return splitPartnerContacts(supplier.contacts).drivers;
+  };
+
+  const getReceiversForLocation = (locationNodeId) => {
+    const loc = locationNodeId ? locMap.get(locationNodeId) : null;
+    if (!loc) return [];
+    const { receivers, managers } = splitLocationContacts(loc.contacts);
+    return [...receivers, ...managers];
+  };
+
+  const formatContactOptionValue = (contact) =>
+    `${contact?.contactName || ''}||${contact?.phone || ''}`;
+
+  const parseContactOptionValue = (value) => {
+    const [contactName = '', phone = ''] = String(value || '').split('||');
+    return { contactName, phone };
+  };
 
   const formatDestinationLabel = (batch) => {
     if (!batch) return '';
     if (batch.deliveryDestinationType === 'DIRECT_TO_SITE') {
-      const siteName = batch.directSiteNodeId ? (locMap.get(batch.directSiteNodeId)?.name || batch.directSiteNodeId) : '';
+      const siteId = batch.destinationLocationNodeId || batch.directSiteNodeId || batch.locationNodeId;
+      const siteName = siteId ? (locMap.get(siteId)?.name || siteId) : '';
       return siteName ? `Giao thẳng: ${siteName}` : 'Giao thẳng Điểm lắp đặt';
     }
     if (batch.deliveryDestinationType === 'COMPANY_WAREHOUSE') {
@@ -61,6 +106,7 @@ export default function Step2DeliveryPanel({
   };
 
   const [showCreate, setShowCreate] = useState(false);
+  const [editingDelivery, setEditingDelivery] = useState(null);
   const [createReceipts, setCreateReceipts] = useState([]);
   const [showImport, setShowImport] = useState(false);
   const [distributeBatch, setDistributeBatch] = useState(null);
@@ -69,8 +115,23 @@ export default function Step2DeliveryPanel({
   const [distRows, setDistRows] = useState([]);
   const [distReceipts, setDistReceipts] = useState([]);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const [expandedPendingIds, setExpandedPendingIds] = useState(() => new Set());
+  const [pendingDraftContacts, setPendingDraftContacts] = useState({});
+  const [inlineContactEdit, setInlineContactEdit] = useState(null);
   const [itemSplits, setItemSplits] = useState([]);
   const [hasTempSplit, setHasTempSplit] = useState(false);
+  const [editingForward, setEditingForward] = useState(null);
+  const [forwardForm, setForwardForm] = useState({
+    forwardCarrierId: '',
+    forwardCarrierName: '',
+    forwardCarrierPhone: '',
+    forwardAssigneeId: '',
+    forwardLocationNodeId: '',
+    forwardShippingCost: 0,
+    forwardPlannedAt: '',
+    forwardStatus: 'pending',
+    forwardNote: ''
+  });
   const [errorMsg, setErrorMsg] = useState('');
   const readyHubBatches = getReadyToDistributeBatches(procurements, deliveries);
 
@@ -213,9 +274,13 @@ export default function Step2DeliveryPanel({
     batchName: procurements[0]?.batchName || '',
     requiresInstallation: procurements[0] ? procurements[0].requiresInstallation !== false : true,
     assigneeId: users[0]?.id || '',
-    deliveryDestinationType: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE,
+    deliveryDestinationType: procurements[0]?.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE,
     locationNodeId: procurements[0]?.destinationLocationNodeId || leafLocations[0]?.id || '',
-    hubLocationNote: 'Kho chính Công ty',
+    hubLocationNote: procurements[0]?.hubLocationNote || 'Kho chính Công ty',
+    senderContactName: '',
+    senderContactPhone: '',
+    receiverContactName: '',
+    receiverContactPhone: '',
     plannedDeliveryAt: new Date().toISOString().slice(0, 10),
     offsiteWarehouseNote: '',
     incidentNote: '',
@@ -251,21 +316,95 @@ export default function Step2DeliveryPanel({
     });
   };
 
-  const handleOpenCreate = () => {
+  const togglePendingExpand = (procId) => {
+    setExpandedPendingIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(procId)) next.delete(procId);
+      else next.add(procId);
+      return next;
+    });
+  };
+
+  const generateNextDeliveryCode = () => {
+    const existingCodes = new Set((deliveries || []).map((d) => d?.code).filter(Boolean));
+    let seq = (deliveries || []).length + 1;
+    let candidate = `GN-${project.code}-${String(seq).padStart(2, '0')}`;
+    while (existingCodes.has(candidate)) {
+      seq += 1;
+      candidate = `GN-${project.code}-${String(seq).padStart(2, '0')}`;
+    }
+    return candidate;
+  };
+
+  const handleQuickAssignPendingProc = async (proc, nextAssigneeId) => {
+    if (!proc || !nextAssigneeId) return;
     setErrorMsg('');
-    const firstProc = procurements[0] || null;
-    setItemSplits(buildSplitsForProc(firstProc));
+    try {
+      const drivers = getDriversForSupplier(proc.supplierId);
+      const receivers = getReceiversForLocation(proc.destinationLocationNodeId);
+      const draft = pendingDraftContacts[proc.id] || {};
+      const defaultDriver = drivers[0] || null;
+      const defaultReceiver = receivers[0] || null;
+      const destType = proc.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE;
+      const payloadItems = buildSplitsForProc(proc).map((sp) => ({
+        allocationId: sp.allocationId,
+        productId: sp.productId,
+        productName: sp.productName,
+        totalDeliveredQty: Number(sp.totalDeliveredQty),
+        siteReceivedQty: Number(sp.totalDeliveredQty),
+        offsiteStoredQty: 0,
+        offsiteWarehouseNote: '',
+        tempTransferStatus: TEMP_TRANSFER_STATUSES.NONE
+      }));
+      await onCreateDelivery({
+        code: generateNextDeliveryCode(),
+        procurementBatchId: proc.id,
+        batchName: proc.batchName || `Lô ${proc.code}`,
+        requiresInstallation: proc.requiresInstallation !== false,
+        assigneeId: nextAssigneeId,
+        deliveryDestinationType: destType,
+        locationNodeId: proc.destinationLocationNodeId || null,
+        hubLocationNote: proc.hubLocationNote || (destType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE ? 'Kho chính Công ty' : ''),
+        senderContactName: (draft.senderContactName ?? defaultDriver?.contactName ?? '').trim(),
+        senderContactPhone: (draft.senderContactPhone ?? defaultDriver?.phone ?? '').trim(),
+        receiverContactName: (draft.receiverContactName ?? defaultReceiver?.contactName ?? '').trim(),
+        receiverContactPhone: (draft.receiverContactPhone ?? defaultReceiver?.phone ?? '').trim(),
+        plannedDeliveryAt: null,
+        offsiteWarehouseNote: '',
+        incidentNote: '',
+        shippingCost: 0,
+        extraCosts: [],
+        handoverReceiptFiles: [],
+        items: payloadItems
+      });
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể giao nhận đơn hàng từ Bước 1.');
+    }
+  };
+
+  const handleOpenCreate = (preselectedProc = null) => {
+    setErrorMsg('');
+    setEditingDelivery(null);
+    const targetProc = preselectedProc && preselectedProc.id ? preselectedProc : (pendingProcurements[0] || procurements[0] || null);
+    const inheritedDestType = targetProc?.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE;
+    const defaultDriver = targetProc ? getDriversForSupplier(targetProc.supplierId)[0] : null;
+    const defaultReceiver = targetProc ? getReceiversForLocation(targetProc.destinationLocationNodeId)[0] : null;
+    setItemSplits(buildSplitsForProc(targetProc));
     setHasTempSplit(false);
     setForm((prev) => ({
       ...prev,
-      code: `GN-${project.code}-${String(deliveries.length + 1).padStart(2, '0')}`,
-      assigneeId: prev.assigneeId || users[0]?.id || '',
-      deliveryDestinationType: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE,
-      locationNodeId: firstProc?.destinationLocationNodeId || prev.locationNodeId || leafLocations[0]?.id || '',
-      hubLocationNote: 'Kho chính Công ty',
-      procurementBatchId: firstProc?.id || '',
-      batchName: firstProc?.batchName || '',
-      requiresInstallation: firstProc ? firstProc.requiresInstallation !== false : true,
+      code: generateNextDeliveryCode(),
+      assigneeId: (!isLeader && currentUser?.id) ? currentUser.id : (targetProc?.assigneeId || prev.assigneeId || users[0]?.id || ''),
+      deliveryDestinationType: inheritedDestType,
+      locationNodeId: targetProc?.destinationLocationNodeId || prev.locationNodeId || leafLocations[0]?.id || '',
+      hubLocationNote: targetProc?.hubLocationNote || (inheritedDestType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE ? 'Kho chính Công ty' : ''),
+      procurementBatchId: targetProc?.id || '',
+      batchName: targetProc?.batchName || '',
+      requiresInstallation: targetProc ? targetProc.requiresInstallation !== false : true,
+      senderContactName: defaultDriver?.contactName || '',
+      senderContactPhone: defaultDriver?.phone || '',
+      receiverContactName: defaultReceiver?.contactName || '',
+      receiverContactPhone: defaultReceiver?.phone || '',
       offsiteWarehouseNote: '',
       incidentNote: '',
       shippingCost: 0,
@@ -276,16 +415,75 @@ export default function Step2DeliveryPanel({
     setShowCreate(true);
   };
 
+  const handleOpenEdit = (del) => {
+    if (!del) return;
+    setErrorMsg('');
+    const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) : null;
+    const existingItems = Array.isArray(del.items) && del.items.length > 0
+      ? del.items.map((it) => {
+          const total = Number(it.totalDeliveredQty || 0);
+          const off = Number(it.offsiteStoredQty || 0);
+          return {
+            allocationId: it.allocationId || null,
+            productId: it.productId || null,
+            productName: it.productName || 'Sản phẩm',
+            totalDeliveredQty: total,
+            siteReceivedQty: it.siteReceivedQty !== undefined && it.siteReceivedQty !== null ? Number(it.siteReceivedQty) : Math.max(0, total - off),
+            offsiteStoredQty: off,
+            offsiteWarehouseNote: it.offsiteWarehouseNote || '',
+            tempTransferStatus: it.tempTransferStatus || TEMP_TRANSFER_STATUSES.NONE
+          };
+        })
+      : buildSplitsForProc(linkedProc);
+    const hasOffsite = existingItems.some((sp) => Number(sp.offsiteStoredQty || 0) > 0);
+    const firstExtra = Array.isArray(del.extraCosts) && del.extraCosts.length > 0 ? del.extraCosts[0] : null;
+
+    setEditingDelivery(del);
+    setItemSplits(existingItems);
+    setHasTempSplit(hasOffsite);
+    setForm((prev) => ({
+      ...prev,
+      code: del.code || '',
+      assigneeId: del.assigneeId || users[0]?.id || '',
+      deliveryDestinationType: del.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE,
+      locationNodeId: del.locationNodeId || linkedProc?.destinationLocationNodeId || '',
+      hubLocationNote: del.hubLocationNote || '',
+      procurementBatchId: del.procurementBatchId || '',
+      batchName: del.batchName || linkedProc?.batchName || '',
+      requiresInstallation: del.requiresInstallation !== false,
+      senderContactName: del.senderContactName || '',
+      senderContactPhone: del.senderContactPhone || '',
+      receiverContactName: del.receiverContactName || '',
+      receiverContactPhone: del.receiverContactPhone || '',
+      offsiteWarehouseNote: del.offsiteWarehouseNote || '',
+      incidentNote: del.incidentNote || '',
+      shippingCost: Number(del.shippingCost || 0),
+      extraCostName: firstExtra?.name || '',
+      extraCostAmount: Number(firstExtra?.amount || 0)
+    }));
+    setCreateReceipts([]);
+    setShowCreate(true);
+  };
+
   const handleSelectProcurement = (procId) => {
     const selected = procMap.get(procId);
     if (selected) {
+      const destType = selected.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE;
+      const defaultDriver = getDriversForSupplier(selected.supplierId)[0] || null;
+      const defaultReceiver = getReceiversForLocation(selected.destinationLocationNodeId)[0] || null;
       setItemSplits(buildSplitsForProc(selected));
       setForm((prev) => ({
         ...prev,
         procurementBatchId: procId,
         batchName: selected.batchName || `Lô ${selected.code}`,
-        locationNodeId: selected.destinationLocationNodeId || prev.locationNodeId,
-        requiresInstallation: selected.requiresInstallation !== false
+        deliveryDestinationType: destType,
+        locationNodeId: selected.destinationLocationNodeId || (destType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE ? (leafLocations[0]?.id || '') : ''),
+        hubLocationNote: selected.hubLocationNote || (destType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE ? 'Kho chính Công ty' : ''),
+        requiresInstallation: selected.requiresInstallation !== false,
+        senderContactName: defaultDriver?.contactName || prev.senderContactName,
+        senderContactPhone: defaultDriver?.phone || prev.senderContactPhone,
+        receiverContactName: defaultReceiver?.contactName || prev.receiverContactName,
+        receiverContactPhone: defaultReceiver?.phone || prev.receiverContactPhone
       }));
       return;
     }
@@ -305,9 +503,12 @@ export default function Step2DeliveryPanel({
       return;
     }
     try {
-      const extraCosts = form.extraCostName.trim()
-        ? [{ name: form.extraCostName.trim(), amount: Number(form.extraCostAmount || 0) }]
+      const remainingExtras = editingDelivery && Array.isArray(editingDelivery.extraCosts) && editingDelivery.extraCosts.length > 1
+        ? editingDelivery.extraCosts.slice(1)
         : [];
+      const extraCosts = form.extraCostName.trim()
+        ? [{ name: form.extraCostName.trim(), amount: Number(form.extraCostAmount || 0) }, ...remainingExtras]
+        : remainingExtras;
       const payloadItems = itemSplits.map((sp) => {
         const offQty = Number(sp.offsiteStoredQty || 0);
         const siteQty = Number(sp.siteReceivedQty || 0);
@@ -322,6 +523,31 @@ export default function Step2DeliveryPanel({
           tempTransferStatus: offQty > 0 ? (sp.tempTransferStatus || TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE) : TEMP_TRANSFER_STATUSES.NONE
         };
       });
+      if (editingDelivery) {
+        await onUpdateDelivery(editingDelivery.id, {
+          procurementBatchId: form.procurementBatchId || null,
+          batchName: form.batchName,
+          requiresInstallation: form.requiresInstallation,
+          assigneeId: form.assigneeId,
+          deliveryDestinationType: form.deliveryDestinationType,
+          locationNodeId: form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE ? form.locationNodeId : (form.locationNodeId || null),
+          hubLocationNote: form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
+            ? (form.hubLocationNote.trim() || 'Kho chính Công ty')
+            : form.hubLocationNote.trim(),
+          senderContactName: form.senderContactName.trim(),
+          senderContactPhone: form.senderContactPhone.trim(),
+          receiverContactName: form.receiverContactName.trim(),
+          receiverContactPhone: form.receiverContactPhone.trim(),
+          offsiteWarehouseNote: form.offsiteWarehouseNote,
+          incidentNote: form.incidentNote,
+          shippingCost: Number(form.shippingCost || 0),
+          extraCosts,
+          items: payloadItems
+        });
+        setEditingDelivery(null);
+        setShowCreate(false);
+        return;
+      }
       await onCreateDelivery({
         code: form.code,
         procurementBatchId: form.procurementBatchId || null,
@@ -333,6 +559,10 @@ export default function Step2DeliveryPanel({
         hubLocationNote: form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
           ? (form.hubLocationNote.trim() || 'Kho chính Công ty')
           : form.hubLocationNote.trim(),
+        senderContactName: form.senderContactName.trim(),
+        senderContactPhone: form.senderContactPhone.trim(),
+        receiverContactName: form.receiverContactName.trim(),
+        receiverContactPhone: form.receiverContactPhone.trim(),
         plannedDeliveryAt: form.plannedDeliveryAt || null,
         offsiteWarehouseNote: form.offsiteWarehouseNote,
         incidentNote: form.incidentNote,
@@ -411,6 +641,26 @@ export default function Step2DeliveryPanel({
     }
   };
 
+  const handleMarkForwardDelivered = async (batch) => {
+    setErrorMsg('');
+    try {
+      const hasPendingTemp = (batch.items || []).some(
+        (it) => Number(it.offsiteStoredQty || 0) > 0 && it.tempTransferStatus !== TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE
+      );
+      const patch = { forwardStatus: 'delivered' };
+      if (hasPendingTemp) {
+        patch.items = (batch.items || []).map((it) =>
+          Number(it.offsiteStoredQty || 0) > 0
+            ? { ...it, tempTransferStatus: TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE }
+            : it
+        );
+      }
+      await onUpdateDelivery(batch.id, patch);
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể cập nhật Đã bàn giao.');
+    }
+  };
+
   const handleReassignAssignee = async (batchId, nextAssigneeId) => {
     if (!nextAssigneeId) return;
     setErrorMsg('');
@@ -418,6 +668,83 @@ export default function Step2DeliveryPanel({
       await onUpdateDelivery(batchId, { assigneeId: nextAssigneeId });
     } catch (err) {
       setErrorMsg(err.message || 'Không thể phân công lại người phụ trách giao nhận.');
+    }
+  };
+
+  const handleUpdateDeliveryContact = async (deliveryId, fieldPrefix, contactName, contactPhone) => {
+    setErrorMsg('');
+    try {
+      const patch = fieldPrefix === 'sender'
+        ? { senderContactName: String(contactName || '').trim(), senderContactPhone: String(contactPhone || '').trim() }
+        : { receiverContactName: String(contactName || '').trim(), receiverContactPhone: String(contactPhone || '').trim() };
+      await onUpdateDelivery(deliveryId, patch);
+      setInlineContactEdit(null);
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể cập nhật thông tin liên hệ.');
+    }
+  };
+
+  const getForwardTitle = (del) => {
+    if (!del) return 'Chuyển hàng đến Điểm lắp đặt';
+    if (del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE) {
+      return 'Chuyển hàng từ Kho Công ty đến Điểm lắp đặt';
+    }
+    if (del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB) {
+      return 'Chuyển hàng từ Điểm tập kết đến Điểm lắp đặt';
+    }
+    return 'Chuyển hàng từ Kho tạm đến Điểm lắp đặt';
+  };
+
+  const handleOpenForwardModal = (del) => {
+    setErrorMsg('');
+    setEditingForward(del);
+    setForwardForm({
+      forwardCarrierId: del.forwardCarrierId || '',
+      forwardCarrierName: del.forwardCarrierName || '',
+      forwardCarrierPhone: del.forwardCarrierPhone || '',
+      forwardAssigneeId: del.forwardAssigneeId || (!isLeader && currentUser?.id ? currentUser.id : (activeUsers[0]?.id || '')),
+      forwardLocationNodeId: del.forwardLocationNodeId || del.locationNodeId || leafLocations[0]?.id || '',
+      forwardShippingCost: Number(del.forwardShippingCost || 0),
+      forwardPlannedAt: del.forwardPlannedAt ? del.forwardPlannedAt.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      forwardStatus: del.forwardStatus || 'pending',
+      forwardNote: del.forwardNote || ''
+    });
+  };
+
+  const handleSelectForwardCarrier = (carrierId) => {
+    const carrier = carrierList.find((c) => c.id === carrierId);
+    if (!carrier) {
+      setForwardForm((prev) => ({ ...prev, forwardCarrierId: '' }));
+      return;
+    }
+    const primaryContact = Array.isArray(carrier.contacts) ? carrier.contacts[0] : null;
+    setForwardForm((prev) => ({
+      ...prev,
+      forwardCarrierId: carrier.id,
+      forwardCarrierName: carrier.name || prev.forwardCarrierName,
+      forwardCarrierPhone: primaryContact?.phone || prev.forwardCarrierPhone
+    }));
+  };
+
+  const handleSaveForward = async (e) => {
+    e.preventDefault();
+    if (!editingForward) return;
+    setErrorMsg('');
+    try {
+      await onUpdateDelivery(editingForward.id, {
+        forwardCarrierId: forwardForm.forwardCarrierId || null,
+        forwardCarrierName: forwardForm.forwardCarrierName.trim(),
+        forwardCarrierPhone: forwardForm.forwardCarrierPhone.trim(),
+        forwardAssigneeId: forwardForm.forwardAssigneeId || null,
+        forwardLocationNodeId: forwardForm.forwardLocationNodeId || null,
+        forwardShippingCost: Number(forwardForm.forwardShippingCost || 0),
+        forwardPlannedAt: forwardForm.forwardPlannedAt || null,
+        forwardStatus: forwardForm.forwardStatus || 'pending',
+        forwardNote: forwardForm.forwardNote.trim()
+      });
+      setEditingForward(null);
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể lưu thông tin Bước 2.1.');
     }
   };
 
@@ -443,7 +770,7 @@ export default function Step2DeliveryPanel({
           )}
           <button
             type="button"
-            onClick={handleOpenCreate}
+            onClick={() => handleOpenCreate()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -459,21 +786,256 @@ export default function Step2DeliveryPanel({
         </div>
       )}
 
-      {/* Ready-to-deliver list replaced by direct Create Delivery flow per SPEC-022 */}
+      {/* Unified list: Step 1 orders (unassigned or already converted to Step 2 deliveries) in stable order */}
+      {(() => {
+        const procOrderMap = new Map((procurements || []).map((p, idx) => [p.id, idx]));
+        const unifiedEntries = [
+          ...pendingProcurements.map((proc) => ({
+            kind: 'pending',
+            key: `pending-${proc.id}`,
+            proc,
+            sortOrder: procOrderMap.get(proc.id) ?? 999999,
+            subOrder: 0
+          })),
+          ...deliveries.map((del, idx) => ({
+            kind: 'delivery',
+            key: del.id,
+            del,
+            sortOrder: del.procurementBatchId ? (procOrderMap.get(del.procurementBatchId) ?? 999999) : 999999,
+            subOrder: idx
+          }))
+        ].sort((a, b) => (a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.subOrder - b.subOrder));
 
-      {deliveries.length === 0 ? (
-        <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
-          Chưa có đợt giao nhận nào.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {deliveries.map((del) => {
+        if (unifiedEntries.length === 0) {
+          return (
+            <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
+              Chưa có đơn hàng hoặc đợt giao nhận nào.
+            </div>
+          );
+        }
+
+        return (
+          <div className="space-y-3">
+            {unifiedEntries.map((entry) => {
+              if (entry.kind === 'pending') {
+                const proc = entry.proc;
+                const destLabel = formatDestinationLabel(proc);
+                const procItems = Array.isArray(proc.items) ? proc.items : [];
+                const itemsCount = procItems.length;
+                const isExpanded = expandedPendingIds.has(proc.id);
+                const drivers = getDriversForSupplier(proc.supplierId);
+                const receivers = getReceiversForLocation(proc.destinationLocationNodeId);
+                const draft = pendingDraftContacts[proc.id] || {};
+                const selectedDriverName = draft.senderContactName ?? drivers[0]?.contactName ?? '';
+                const selectedDriverPhone = draft.senderContactPhone ?? drivers[0]?.phone ?? '';
+                const selectedReceiverName = draft.receiverContactName ?? receivers[0]?.contactName ?? '';
+                const selectedReceiverPhone = draft.receiverContactPhone ?? receivers[0]?.phone ?? '';
+                const supplierObj = proc.supplierId ? supplierMap.get(proc.supplierId) : null;
+                const assignableUsers = isLeader
+                  ? activeUsers
+                  : activeUsers.filter((u) => u.id === currentUser?.id);
+                const totalAmount = procItems.reduce((sum, it) => {
+                  const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
+                    ? Number(it.lineTotal)
+                    : (Number(it.qty || 0) * Number(it.unitPrice || 0));
+                  return sum + lineTotal;
+                }, 0);
+
+                return (
+                  <div
+                    key={entry.key}
+                    className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[11px] font-bold text-slate-700">
+                            {proc.code}
+                          </span>
+                          <span className="text-sm font-bold text-slate-900">{proc.batchName || proc.code}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px]">
+                            {itemsCount} mặt hàng
+                          </span>
+                          {proc.deliveryDestinationType !== DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                              Qua trung chuyển
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                          {destLabel && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
+                              <span>Địa điểm NCC bàn giao (B1): <strong>{destLabel}</strong></span>
+                            </span>
+                          )}
+                          {supplierObj && (
+                            <span>
+                              NCC: <strong>{supplierObj.name}</strong>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span className="font-semibold text-slate-700">Phụ trách:</span>
+                        <select
+                          aria-label={`Phụ trách giao nhận ${proc.code}`}
+                          value=""
+                          onChange={(e) => handleQuickAssignPendingProc(proc, e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 font-medium min-w-[170px]"
+                        >
+                          <option value="">-- Chọn nhân sự nhận việc --</option>
+                          {assignableUsers.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.fullName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Outer 3-contact bar: Người giao (NCC) + Người nhận tại điểm lắp đặt */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <strong className="text-slate-700">Người giao (NCC):</strong>
+                        {drivers.length > 0 ? (
+                          <select
+                            aria-label={`Chọn người giao hàng ${proc.code}`}
+                            value={formatContactOptionValue({ contactName: selectedDriverName, phone: selectedDriverPhone })}
+                            onChange={(e) => {
+                              const parsed = parseContactOptionValue(e.target.value);
+                              setPendingDraftContacts((prev) => ({
+                                ...prev,
+                                [proc.id]: {
+                                  ...(prev[proc.id] || {}),
+                                  senderContactName: parsed.contactName,
+                                  senderContactPhone: parsed.phone
+                                }
+                              }));
+                            }}
+                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
+                          >
+                            {drivers.map((drv, idx) => (
+                              <option key={`${drv.contactName}-${idx}`} value={formatContactOptionValue(drv)}>
+                                {drv.contactName || 'Lái xe'}{drv.phone ? ` (${drv.phone})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-slate-500">Chưa cấu hình người vận chuyển ở NCC</span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <strong className="text-slate-700">Người nhận tại điểm LĐ:</strong>
+                        {receivers.length > 0 ? (
+                          <select
+                            aria-label={`Chọn người nhận tại điểm lắp đặt ${proc.code}`}
+                            value={formatContactOptionValue({ contactName: selectedReceiverName, phone: selectedReceiverPhone })}
+                            onChange={(e) => {
+                              const parsed = parseContactOptionValue(e.target.value);
+                              setPendingDraftContacts((prev) => ({
+                                ...prev,
+                                [proc.id]: {
+                                  ...(prev[proc.id] || {}),
+                                  receiverContactName: parsed.contactName,
+                                  receiverContactPhone: parsed.phone
+                                }
+                              }));
+                            }}
+                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
+                          >
+                            {receivers.map((rec, idx) => (
+                              <option key={`${rec.contactName}-${idx}`} value={formatContactOptionValue(rec)}>
+                                {rec.contactName || 'Người nhận'}{rec.phone ? ` (${rec.phone})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-slate-500">Chưa cấu hình ở Cây địa điểm</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Collapsible Product Details Dropdown (matching Step 1) */}
+                    {procItems.length > 0 && (
+                      <div className="border border-slate-200 rounded-lg overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => togglePendingExpand(proc.id)}
+                          className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-700 cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                            Chi tiết mặt hàng trong đơn ({procItems.length} mặt hàng)
+                          </span>
+                          <span className="tabular-nums text-blue-700 font-bold">
+                            {formatVnd(totalAmount)}
+                          </span>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="overflow-x-auto bg-white">
+                            <table className="w-full text-[11px]">
+                              <thead className="bg-slate-50 text-slate-500 border-t border-b border-slate-200">
+                                <tr>
+                                  <th className="px-2.5 py-1.5 text-left">Mã SP</th>
+                                  <th className="px-2.5 py-1.5 text-left">Tên sản phẩm</th>
+                                  <th className="px-2.5 py-1.5 text-left">ĐVT</th>
+                                  <th className="px-2.5 py-1.5 text-right">SL</th>
+                                  <th className="px-2.5 py-1.5 text-right">Đơn giá</th>
+                                  <th className="px-2.5 py-1.5 text-right">Thành tiền</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {procItems.map((it, idx) => {
+                                  const prod = it.productId ? productMap.get(it.productId) : null;
+                                  const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
+                                    ? Number(it.lineTotal)
+                                    : (Number(it.qty || 0) * Number(it.unitPrice || 0));
+                                  return (
+                                    <tr key={`${it.productId || idx}-${idx}`}>
+                                      <td className="px-2.5 py-1.5 font-mono text-slate-500">{it.productCode || prod?.code || '—'}</td>
+                                      <td className="px-2.5 py-1.5 font-medium text-slate-800">{it.productName || prod?.name || 'Sản phẩm'}</td>
+                                      <td className="px-2.5 py-1.5 text-slate-600">{it.unit || prod?.unit || '—'}</td>
+                                      <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums">{it.qty || 0}</td>
+                                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">{formatVnd(it.unitPrice || 0)}</td>
+                                      <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-blue-700">{formatVnd(lineTotal)}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const del = entry.del;
             const loc = locMap.get(del.locationNodeId);
             const assignee = userMap.get(del.assigneeId);
             const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) : null;
             const statusInfo = STATUS_META[del.status] || STATUS_META.scheduled;
             const sitePct = del.siteReceivedPercent ?? 100;
             const offsitePct = del.offsiteStoredPercent ?? 0;
+            const delItems = Array.isArray(del.items) ? del.items : [];
+            const inTempQty = delItems.reduce(
+              (s, it) => s + (it.tempTransferStatus === TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE ? 0 : Number(it.offsiteStoredQty || 0)),
+              0
+            );
+            const isHubDestination = del.deliveryDestinationType !== DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE;
+            const hasTempItems = inTempQty > 0 || (delItems.length === 0 && offsitePct > 0);
+            const requiresWarehouseReceiveStep = isHubDestination || hasTempItems;
+            const statusBadgeLabel = del.status === DELIVERY_STATUSES.DELIVERED
+              ? (requiresWarehouseReceiveStep && del.forwardStatus !== 'delivered' ? 'Đã nhận' : 'Đã bàn giao')
+              : statusInfo.label;
+            const confirmBtnLabel = requiresWarehouseReceiveStep ? 'Đã nhận' : 'Đã bàn giao';
             const extraSum = (del.extraCosts || []).reduce((s, c) => s + (c.amount || 0), 0);
             const needsInstall = del.requiresInstallation !== false;
             const editable = canEditTask(del);
@@ -491,21 +1053,16 @@ export default function Step2DeliveryPanel({
                       <span className="text-sm font-bold text-slate-900">
                         {del.batchName || linkedProc?.batchName || `Lô giao nhận ${del.code}`}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusInfo.cls}`}>
-                        {statusInfo.label}
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${statusInfo.cls}`}>
+                        <span aria-hidden="true" className="text-[9px]">●</span>
+                        {statusBadgeLabel}
                       </span>
                       {!isLeader && (
-                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${editable ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${editable ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
                           {editable ? 'Việc của bạn' : 'Chỉ xem'}
                         </span>
                       )}
-                      <span
-                        className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
-                          needsInstall
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        }`}
-                      >
+                      <span className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-600 text-[11px] font-medium">
                         {needsInstall ? 'Có lắp đặt' : 'Không lắp đặt'}
                       </span>
                       {offsitePct > 0 && (
@@ -553,6 +1110,181 @@ export default function Step2DeliveryPanel({
                       <span>• Ngày giao: <strong>{del.deliveredAt || del.plannedDeliveryAt || '—'}</strong></span>
                       {linkedProc && <span className="ml-1 text-slate-500">• Từ đơn B1: <strong>{linkedProc.code}</strong></span>}
                     </div>
+                    {(() => {
+                      const delDrivers = getDriversForSupplier(linkedProc?.supplierId);
+                      const targetLocId = del.locationNodeId || linkedProc?.destinationLocationNodeId || del.forwardLocationNodeId;
+                      const delReceivers = getReceiversForLocation(targetLocId);
+                      const isEditingSender = inlineContactEdit?.deliveryId === del.id && inlineContactEdit?.field === 'sender';
+                      const isEditingReceiver = inlineContactEdit?.deliveryId === del.id && inlineContactEdit?.field === 'receiver';
+
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Truck className="w-3 h-3 text-amber-600 shrink-0" />
+                            <strong>Người giao:</strong>
+                            {isEditingSender ? (
+                              <>
+                                <input
+                                  type="text"
+                                  value={inlineContactEdit.name}
+                                  onChange={(e) => setInlineContactEdit((p) => ({ ...p, name: e.target.value }))}
+                                  placeholder="Tên"
+                                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] w-24"
+                                />
+                                <input
+                                  type="text"
+                                  value={inlineContactEdit.phone}
+                                  onChange={(e) => setInlineContactEdit((p) => ({ ...p, phone: e.target.value }))}
+                                  placeholder="SĐT"
+                                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] w-24"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateDeliveryContact(del.id, 'sender', inlineContactEdit.name, inlineContactEdit.phone)}
+                                  className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-semibold cursor-pointer"
+                                >
+                                  Lưu
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setInlineContactEdit(null)}
+                                  className="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-[10px] cursor-pointer"
+                                >
+                                  Hủy
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {delDrivers.length > 0 && editable ? (
+                                  <select
+                                    aria-label={`Người giao hàng ${del.code}`}
+                                    value={formatContactOptionValue({ contactName: del.senderContactName, phone: del.senderContactPhone })}
+                                    onChange={(e) => {
+                                      const parsed = parseContactOptionValue(e.target.value);
+                                      handleUpdateDeliveryContact(del.id, 'sender', parsed.contactName, parsed.phone);
+                                    }}
+                                    className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800"
+                                  >
+                                    {!delDrivers.some((d) => d.contactName === del.senderContactName && d.phone === del.senderContactPhone) && (
+                                      <option value={formatContactOptionValue({ contactName: del.senderContactName, phone: del.senderContactPhone })}>
+                                        {del.senderContactName || '-- Chọn lái xe --'}{del.senderContactPhone ? ` (${del.senderContactPhone})` : ''}
+                                      </option>
+                                    )}
+                                    {delDrivers.map((drv, idx) => (
+                                      <option key={`${drv.contactName}-${idx}`} value={formatContactOptionValue(drv)}>
+                                        {drv.contactName}{drv.phone ? ` (${drv.phone})` : ''}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span>
+                                    {del.senderContactName || <span className="text-slate-400">Chưa có</span>}
+                                    {del.senderContactPhone && ` (${del.senderContactPhone})`}
+                                  </span>
+                                )}
+                                {editable && (
+                                  <button
+                                    type="button"
+                                    title="Chỉnh sửa người giao"
+                                    onClick={() => setInlineContactEdit({
+                                      deliveryId: del.id,
+                                      field: 'sender',
+                                      name: del.senderContactName || '',
+                                      phone: del.senderContactPhone || ''
+                                    })}
+                                    className="text-slate-400 hover:text-blue-600 cursor-pointer"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Phone className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <strong>Người nhận tại điểm LĐ:</strong>
+                            {isEditingReceiver ? (
+                              <>
+                                <input
+                                  type="text"
+                                  value={inlineContactEdit.name}
+                                  onChange={(e) => setInlineContactEdit((p) => ({ ...p, name: e.target.value }))}
+                                  placeholder="Tên"
+                                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] w-24"
+                                />
+                                <input
+                                  type="text"
+                                  value={inlineContactEdit.phone}
+                                  onChange={(e) => setInlineContactEdit((p) => ({ ...p, phone: e.target.value }))}
+                                  placeholder="SĐT"
+                                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] w-24"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateDeliveryContact(del.id, 'receiver', inlineContactEdit.name, inlineContactEdit.phone)}
+                                  className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-semibold cursor-pointer"
+                                >
+                                  Lưu
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setInlineContactEdit(null)}
+                                  className="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-[10px] cursor-pointer"
+                                >
+                                  Hủy
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {delReceivers.length > 0 && editable ? (
+                                  <select
+                                    aria-label={`Người nhận tại điểm lắp đặt ${del.code}`}
+                                    value={formatContactOptionValue({ contactName: del.receiverContactName, phone: del.receiverContactPhone })}
+                                    onChange={(e) => {
+                                      const parsed = parseContactOptionValue(e.target.value);
+                                      handleUpdateDeliveryContact(del.id, 'receiver', parsed.contactName, parsed.phone);
+                                    }}
+                                    className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800"
+                                  >
+                                    {!delReceivers.some((r) => r.contactName === del.receiverContactName && r.phone === del.receiverContactPhone) && (
+                                      <option value={formatContactOptionValue({ contactName: del.receiverContactName, phone: del.receiverContactPhone })}>
+                                        {del.receiverContactName || '-- Chọn người nhận --'}{del.receiverContactPhone ? ` (${del.receiverContactPhone})` : ''}
+                                      </option>
+                                    )}
+                                    {delReceivers.map((rec, idx) => (
+                                      <option key={`${rec.contactName}-${idx}`} value={formatContactOptionValue(rec)}>
+                                        {rec.contactName}{rec.phone ? ` (${rec.phone})` : ''}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span>
+                                    {del.receiverContactName || <span className="text-slate-400">Chưa có</span>}
+                                    {del.receiverContactPhone && ` (${del.receiverContactPhone})`}
+                                  </span>
+                                )}
+                                {editable && (
+                                  <button
+                                    type="button"
+                                    title="Chỉnh sửa người nhận"
+                                    onClick={() => setInlineContactEdit({
+                                      deliveryId: del.id,
+                                      field: 'receiver',
+                                      name: del.receiverContactName || '',
+                                      phone: del.receiverContactPhone || ''
+                                    })}
+                                    className="text-slate-400 hover:text-blue-600 cursor-pointer"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Cost Summary Box */}
@@ -611,9 +1343,98 @@ export default function Step2DeliveryPanel({
                       </div>
                     );
                   })()}
-                  {(del.offsiteWarehouseNote || del.incidentNote) && (
-                    <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
-                      <strong>Ghi chú kho tạm / phát sinh:</strong> {del.offsiteWarehouseNote || del.incidentNote}
+                  {/* Forward transfer to Installation Site: only after receiving at Company Warehouse / Other Hub / Temp Warehouse */}
+                  {del.status === DELIVERY_STATUSES.DELIVERED && (isHubDestination || hasTempItems || Boolean(del.forwardLocationNodeId || del.forwardCarrierName)) && (() => {
+                    const fwdMeta = FORWARD_STATUS_META[del.forwardStatus || 'pending'] || FORWARD_STATUS_META.pending;
+                    const fwdLoc = (del.forwardLocationNodeId || (!isHubDestination ? del.locationNodeId : null))
+                      ? locMap.get(del.forwardLocationNodeId || del.locationNodeId)
+                      : null;
+                    const fwdUser = del.forwardAssigneeId ? userMap.get(del.forwardAssigneeId) : null;
+                    const canEditForward = isLeader || editable || (currentUser?.id && currentUser.id === del.forwardAssigneeId);
+                    return (
+                      <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 space-y-1.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-indigo-900 inline-flex items-center gap-1">
+                              <Truck className="w-3.5 h-3.5 text-indigo-600" />
+                              {getForwardTitle(del)}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${fwdMeta.cls}`}>
+                              {fwdMeta.label}
+                            </span>
+                          </div>
+                          {canEditForward && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenForwardModal(del)}
+                                className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                {del.forwardCarrierName || del.forwardLocationNodeId ? 'Cập nhật chuyển hàng' : 'Điền thông tin chuyển hàng'}
+                              </button>
+                              {del.forwardStatus !== 'delivered' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkForwardDelivered(del)}
+                                  aria-label={`Đã bàn giao chuyển tiếp ${del.code}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  Đã bàn giao
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-700">
+                          <span>
+                            <strong>Điểm lắp đặt đích:</strong>{' '}
+                            {fwdLoc?.name || del.forwardLocationNodeId || <span className="text-amber-700">Chưa chọn</span>}
+                          </span>
+                          <span>
+                            <strong>Đơn vị / Người vận chuyển:</strong>{' '}
+                            {del.forwardCarrierName || <span className="text-amber-700">Chưa điền</span>}
+                            {del.forwardCarrierPhone && ` (${del.forwardCarrierPhone})`}
+                          </span>
+                          <span>
+                            <strong>Người phụ trách chuyển hàng:</strong>{' '}
+                            {fwdUser?.fullName || del.forwardAssigneeId || <span className="text-amber-700">Chưa gán</span>}
+                          </span>
+                          {Number(del.forwardShippingCost || 0) > 0 && (
+                            <span>
+                              <strong>CP vận chuyển bổ sung:</strong> {formatVnd(del.forwardShippingCost)}
+                            </span>
+                          )}
+                          {del.forwardPlannedAt && (
+                            <span>
+                              <strong>Ngày chuyển:</strong> {del.forwardPlannedAt}
+                            </span>
+                          )}
+                        </div>
+                        {del.forwardNote && (
+                          <div className="inline-flex items-start gap-1 text-[11px] text-slate-700">
+                            <NotebookPen className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
+                            <span>{del.forwardNote}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {(del.offsiteWarehouseNote || del.deliveryTermsNote || del.incidentNote) && (
+                    <div className="flex items-start gap-1.5 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                      <NotebookPen className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        {del.offsiteWarehouseNote && (
+                          <div><strong>Ghi chú kho tạm:</strong> {del.offsiteWarehouseNote}</div>
+                        )}
+                        {del.deliveryTermsNote && (
+                          <div><strong>Ghi chú điều kiện giao nhận:</strong> {del.deliveryTermsNote}</div>
+                        )}
+                        {del.incidentNote && (
+                          <div><strong>Ghi chú phát sinh:</strong> {del.incidentNote}</div>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -682,7 +1503,7 @@ export default function Step2DeliveryPanel({
                   )}
                 </div>
 
-                {/* Extra costs detail & Handover Receipt */}
+                {/* Handover Receipt & Extra costs (Left) + Action buttons (Right) */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     {(del.extraCosts || []).map((ec) => (
@@ -690,18 +1511,31 @@ export default function Step2DeliveryPanel({
                         {ec.name}: <strong>{formatVnd(ec.amount)}</strong>
                       </span>
                     ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
                     {Array.isArray(del.handoverReceiptFiles) && del.handoverReceiptFiles.length > 0 ? (
-                      del.handoverReceiptFiles.map((receiptFile, rIdx) => (
-                        <AttachmentChip
-                          key={receiptFile.id || receiptFile.fileId || rIdx}
-                          file={receiptFile}
-                          scope="delivery"
-                          entityId={del.id}
-                          ownerAssigneeId={del.assigneeId}
-                        />
-                      ))
+                      del.handoverReceiptFiles.map((receiptFile, rIdx) => {
+                        const isReceived = receiptFile?.fileType === 'HARD_COPY' || receiptFile?.storageRef === 'hardcopy://physical';
+                        if (isReceived) {
+                          return (
+                            <span
+                              key={receiptFile.id || receiptFile.fileId || rIdx}
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
+                            >
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              Đã nhận
+                            </span>
+                          );
+                        }
+                        return (
+                          <AttachmentChip
+                            key={receiptFile.id || receiptFile.fileId || rIdx}
+                            file={receiptFile}
+                            scope="delivery"
+                            entityId={del.id}
+                            ownerAssigneeId={del.assigneeId}
+                            hideApproval
+                          />
+                        );
+                      })
                     ) : (
                       <span className="text-xs text-amber-700 font-medium">Chưa có Biên bản bàn giao</span>
                     )}
@@ -709,10 +1543,46 @@ export default function Step2DeliveryPanel({
                       <SmartFileUploader
                         buttonLabel="Tải Biên bản bàn giao"
                         folderButtonLabel="Thư mục"
+                        allowHardCopy={!(del.handoverReceiptFiles || []).some(
+                          (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
+                        )}
+                        hardCopyButtonLabel="Đã nhận"
+                        hardCopyLabel="Đã nhận"
+                        hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
                         hint=""
                         existingFiles={del.handoverReceiptFiles || []}
                         onUploadFile={(file, meta) => handleUploadReceiptFile(del.id, file, meta)}
                       />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(isLeader || editable) && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(del)}
+                        aria-label={`Sửa đợt giao nhận ${del.code}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Sửa
+                      </button>
+                    )}
+                    {onDeleteDelivery && (isLeader || (del.createdBy && del.createdBy === currentUser?.id)) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Xác nhận xóa đợt giao nhận',
+                            message: `Bạn có chắc chắn muốn xóa đợt giao nhận "${del.batchName || del.code}"?`
+                          });
+                          if (ok) await onDeleteDelivery(del.id);
+                        }}
+                        aria-label={`Xóa đợt giao nhận ${del.code}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Xóa
+                      </button>
                     )}
                     {editable && del.status !== DELIVERY_STATUSES.DELIVERED && (
                       <button
@@ -721,16 +1591,17 @@ export default function Step2DeliveryPanel({
                         className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Chốt Đã giao nhận
+                        {confirmBtnLabel}
                       </button>
                     )}
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {distributeBatch && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
@@ -748,7 +1619,7 @@ export default function Step2DeliveryPanel({
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Người phụ trách giao nhận *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Người phụ trách giao nhận <span className="text-rose-500">*</span></label>
                 <select
                   required
                   value={distAssigneeId}
@@ -802,7 +1673,7 @@ export default function Step2DeliveryPanel({
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Điểm nhỏ nhận hàng *</label>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Điểm nhỏ nhận hàng <span className="text-rose-500">*</span></label>
                       <LocationTreeSelect
                         locations={projectLocations}
                         value={row.locationNodeId}
@@ -867,7 +1738,7 @@ export default function Step2DeliveryPanel({
                           )}
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-semibold text-amber-900 mb-1">Gửi nhờ tại đâu / Ghi chú xử lý *</label>
+                          <label className="block text-[11px] font-semibold text-amber-900 mb-1">Gửi nhờ tại đâu / Ghi chú xử lý <span className="text-rose-500">*</span></label>
                           <input
                             type="text"
                             required
@@ -888,6 +1759,9 @@ export default function Step2DeliveryPanel({
               <div className="font-semibold text-slate-700">Biên bản bàn giao đính kèm ({distReceipts.length} file)</div>
               <SmartFileUploader
                 buttonLabel="Tải Biên bản bàn giao"
+                hardCopyButtonLabel="Đã nhận"
+                hardCopyLabel="Đã nhận"
+                hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
                 existingFiles={distReceipts}
                 onUploadFile={(file, meta) => handleModalReceiptFile(file, meta, setDistReceipts)}
               />
@@ -912,20 +1786,23 @@ export default function Step2DeliveryPanel({
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form onSubmit={handleCreate} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900">Tạo đợt Giao nhận mới (Bước 2)</h3>
+            <h3 className="text-base font-bold text-slate-900">
+              {editingDelivery ? `Cập nhật đợt Giao nhận [${editingDelivery.code}]` : 'Tạo đợt Giao nhận mới (Bước 2)'}
+            </h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã đợt giao nhận *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã đợt giao nhận <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
+                  disabled={Boolean(editingDelivery)}
                   value={form.code}
                   onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs disabled:bg-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Người phụ trách (1 người) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Người phụ trách (1 người) <span className="text-rose-500">*</span></label>
                 <select
                   required
                   value={form.assigneeId}
@@ -940,9 +1817,10 @@ export default function Step2DeliveryPanel({
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Đơn hàng từ Bước 1 (tùy chọn)</label>
               <select
+                disabled={Boolean(editingDelivery)}
                 value={form.procurementBatchId}
                 onChange={(e) => handleSelectProcurement(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white disabled:bg-slate-100"
               >
                 <option value="">— Tự nhập tên đơn hàng độc lập —</option>
                 {procurements.map((p) => (
@@ -955,7 +1833,7 @@ export default function Step2DeliveryPanel({
 
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đơn hàng giao nhận *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đơn hàng giao nhận <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
@@ -978,8 +1856,31 @@ export default function Step2DeliveryPanel({
               </div>
             </div>
 
+            {form.procurementBatchId ? (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3 text-xs space-y-1">
+                <div className="font-bold text-slate-900">Địa điểm Nhà cung cấp bàn giao (kế thừa từ Bước 1)</div>
+                <div className="text-slate-700 flex items-center gap-1.5">
+                  {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE ? (
+                    <>
+                      <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <span>TH2: Về Kho Công ty ({form.hubLocationNote || 'Kho chính Công ty'}) — sau khi Đã nhận sẽ mở phần chuyển đến điểm lắp đặt</span>
+                    </>
+                  ) : form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB ? (
+                    <>
+                      <Warehouse className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>TH3: Điểm giao khác ({form.hubLocationNote}) — sau khi Đã nhận sẽ mở phần chuyển đến điểm lắp đặt</span>
+                    </>
+                  ) : (
+                    <>
+                      <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>TH1: Giao thẳng điểm lắp đặt ({locMap.get(form.locationNodeId)?.name || form.locationNodeId})</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : (
             <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50/40 p-3">
-              <label className="block text-xs font-bold text-slate-900">Địa điểm Nhà cung cấp bàn giao hàng (3 trường hợp) *</label>
+              <label className="block text-xs font-bold text-slate-900">Địa điểm Nhà cung cấp bàn giao hàng (3 trường hợp) <span className="text-rose-500">*</span></label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
                   { type: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE, label: 'TH1: Điểm lắp đặt', icon: MapPin },
@@ -1015,7 +1916,7 @@ export default function Step2DeliveryPanel({
 
               {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm lắp đặt (Cây địa điểm) *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm lắp đặt (Cây địa điểm) <span className="text-rose-500">*</span></label>
                   <LocationTreeSelect
                     locations={projectLocations}
                     value={form.locationNodeId}
@@ -1028,7 +1929,7 @@ export default function Step2DeliveryPanel({
 
               {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tên &amp; Địa chỉ Điểm tập kết khác *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tên &amp; Địa chỉ Điểm tập kết khác <span className="text-rose-500">*</span></label>
                   <input
                     type="text"
                     required
@@ -1040,6 +1941,100 @@ export default function Step2DeliveryPanel({
                 </div>
               )}
             </div>
+            )}
+
+            {/* 3 Contacts (Tên + SĐT, không chức danh) */}
+            {(() => {
+              const modalProc = form.procurementBatchId ? procMap.get(form.procurementBatchId) : null;
+              const modalDrivers = getDriversForSupplier(modalProc?.supplierId);
+              const modalReceivers = getReceiversForLocation(form.locationNodeId || modalProc?.destinationLocationNodeId);
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                  <div className="space-y-1.5">
+                    <div className="font-semibold text-slate-800">Người giao hàng (VD: lái xe NCC)</div>
+                    {modalDrivers.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const parsed = parseContactOptionValue(e.target.value);
+                          setForm((prev) => ({
+                            ...prev,
+                            senderContactName: parsed.contactName,
+                            senderContactPhone: parsed.phone
+                          }));
+                        }}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700"
+                      >
+                        <option value="">-- Chọn nhanh từ Danh mục NCC --</option>
+                        {modalDrivers.map((drv, idx) => (
+                          <option key={`${drv.contactName}-${idx}`} value={formatContactOptionValue(drv)}>
+                            {drv.contactName}{drv.phone ? ` (${drv.phone})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={form.senderContactName}
+                        onChange={(e) => setForm({ ...form, senderContactName: e.target.value })}
+                        placeholder="Tên người giao"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={form.senderContactPhone}
+                        onChange={(e) => setForm({ ...form, senderContactPhone: e.target.value })}
+                        placeholder="SĐT người giao"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="font-semibold text-slate-800">Người nhận tại điểm lắp đặt</div>
+                    {modalReceivers.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const parsed = parseContactOptionValue(e.target.value);
+                          setForm((prev) => ({
+                            ...prev,
+                            receiverContactName: parsed.contactName,
+                            receiverContactPhone: parsed.phone
+                          }));
+                        }}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700"
+                      >
+                        <option value="">-- Chọn nhanh từ Cây địa điểm --</option>
+                        {modalReceivers.map((rec, idx) => (
+                          <option key={`${rec.contactName}-${idx}`} value={formatContactOptionValue(rec)}>
+                            {rec.contactName}{rec.phone ? ` (${rec.phone})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={form.receiverContactName}
+                        onChange={(e) => setForm({ ...form, receiverContactName: e.target.value })}
+                        placeholder="Tên (bảo vệ, cô giáo...)"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={form.receiverContactPhone}
+                        onChange={(e) => setForm({ ...form, receiverContactPhone: e.target.value })}
+                        placeholder="SĐT người nhận"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {itemSplits.length > 0 && (
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
@@ -1195,28 +2190,170 @@ export default function Step2DeliveryPanel({
                 />
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
-              <div>
-                <span className="font-semibold text-slate-800">Biên bản bàn giao / giao nhận ({createReceipts.length} file)</span>
-                <div className="text-[11px] text-slate-500">Có thể tải lên ngay khi tạo hoặc bổ sung sau trên thẻ giao nhận trước khi chốt Đã giao nhận.</div>
-              </div>
-              <SmartFileUploader
-                buttonLabel="Tải Biên bản bàn giao"
-                fileInputAriaLabel="Tải Biên bản bàn giao khi tạo"
-                existingFiles={createReceipts}
-                onUploadFile={(file, meta) => handleModalReceiptFile(file, meta, setCreateReceipts)}
-              />
-              {createReceipts.length > 0 && (
-                <AttachmentFolderTree
-                  files={createReceipts}
-                  onRemoveFile={(target) => setCreateReceipts((prev) => prev.filter((f) => (f.id || f.fileName) !== (target.id || target.fileName)))}
+            {!editingDelivery && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                <div>
+                  <span className="font-semibold text-slate-800">Biên bản bàn giao / giao nhận ({createReceipts.length} file)</span>
+                  <div className="text-[11px] text-slate-500">Có thể tải lên ngay khi tạo hoặc bổ sung sau trên thẻ giao nhận trước khi chốt Đã giao nhận.</div>
+                </div>
+                <SmartFileUploader
+                  buttonLabel="Tải Biên bản bàn giao"
+                  fileInputAriaLabel="Tải Biên bản bàn giao khi tạo"
+                  hardCopyButtonLabel="Đã nhận"
+                  hardCopyLabel="Đã nhận"
+                  hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
+                  existingFiles={createReceipts}
+                  onUploadFile={(file, meta) => handleModalReceiptFile(file, meta, setCreateReceipts)}
                 />
-              )}
+                {createReceipts.length > 0 && (
+                  <AttachmentFolderTree
+                    files={createReceipts}
+                    onRemoveFile={(target) => setCreateReceipts((prev) => prev.filter((f) => (f.id || f.fileName) !== (target.id || target.fileName)))}
+                  />
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreate(false);
+                  setEditingDelivery(null);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">
+                {editingDelivery ? 'Lưu cập nhật' : 'Lưu đợt giao nhận'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingForward && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <form onSubmit={handleSaveForward} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto text-xs">
+            <h3 className="text-base font-bold text-slate-900">
+              {getForwardTitle(editingForward)} ({editingForward.code})
+            </h3>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Điểm lắp đặt đích (Cây địa điểm) <span className="text-rose-500">*</span></label>
+              <LocationTreeSelect
+                locations={projectLocations}
+                value={forwardForm.forwardLocationNodeId}
+                onChange={(val) => setForwardForm({ ...forwardForm, forwardLocationNodeId: val })}
+                leafOnly
+                ariaLabel="Điểm lắp đặt đích chuyển hàng"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Chọn Đơn vị / Người vận chuyển</label>
+                <select
+                  aria-label="Đơn vị vận chuyển chuyển hàng"
+                  value={forwardForm.forwardCarrierId}
+                  onChange={(e) => handleSelectForwardCarrier(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                >
+                  <option value="">-- Tự nhập hoặc chọn từ danh mục --</option>
+                  {carrierList.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Người phụ trách chuyển hàng <span className="text-rose-500">*</span></label>
+                <select
+                  required
+                  aria-label="Người phụ trách chuyển hàng"
+                  value={forwardForm.forwardAssigneeId}
+                  onChange={(e) => setForwardForm({ ...forwardForm, forwardAssigneeId: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                >
+                  {activeUsers.map((u) => (
+                    <option key={u.id} value={u.id}>{u.fullName}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Tên đơn vị / người vận chuyển <span className="text-rose-500">*</span></label>
+                <input
+                  type="text"
+                  required
+                  value={forwardForm.forwardCarrierName}
+                  onChange={(e) => setForwardForm({ ...forwardForm, forwardCarrierName: e.target.value })}
+                  placeholder="VD: Nhà xe Minh Anh / Anh Hùng"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">SĐT vận chuyển</label>
+                <input
+                  type="text"
+                  value={forwardForm.forwardCarrierPhone}
+                  onChange={(e) => setForwardForm({ ...forwardForm, forwardCarrierPhone: e.target.value })}
+                  placeholder="09xx..."
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">CP vận chuyển bổ sung (đ)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={forwardForm.forwardShippingCost}
+                  onChange={(e) => setForwardForm({ ...forwardForm, forwardShippingCost: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày chuyển</label>
+                <input
+                  type="date"
+                  value={forwardForm.forwardPlannedAt}
+                  onChange={(e) => setForwardForm({ ...forwardForm, forwardPlannedAt: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Trạng thái chuyển hàng</label>
+                <select
+                  value={forwardForm.forwardStatus}
+                  onChange={(e) => setForwardForm({ ...forwardForm, forwardStatus: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                >
+                  <option value="pending">Chờ chuyển đến điểm lắp đặt</option>
+                  <option value="in_transit">Đang chuyển đến điểm lắp đặt</option>
+                  <option value="delivered">Đã bàn giao</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Ghi chú chuyển hàng</label>
+              <input
+                type="text"
+                value={forwardForm.forwardNote}
+                onChange={(e) => setForwardForm({ ...forwardForm, forwardNote: e.target.value })}
+                placeholder="Ghi chú chuyến chuyển hàng..."
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+              />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowCreate(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu đợt giao nhận</button>
+              <button type="button" onClick={() => setEditingForward(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">Lưu thông tin chuyển hàng</button>
             </div>
           </form>
         </div>

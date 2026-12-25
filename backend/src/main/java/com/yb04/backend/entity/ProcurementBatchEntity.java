@@ -70,19 +70,19 @@ public class ProcurementBatchEntity {
     @Column(name = "hub_location_note", columnDefinition = "TEXT")
     private String hubLocationNote = "";
 
-    @Column(name = "delivery_destination_type", nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'OTHER_HUB' NOT NULL")
+    @Column(name = "delivery_destination_type", nullable = false, length = 32)
     private String deliveryDestinationType = "OTHER_HUB";
 
     @Column(name = "destination_location_node_id", length = 64)
     private String destinationLocationNodeId;
 
-    @Column(name = "destination_contact_name", columnDefinition = "VARCHAR(255) DEFAULT ''")
+    @Column(name = "destination_contact_name", length = 255)
     private String destinationContactName = "";
 
-    @Column(name = "destination_contact_phone", columnDefinition = "VARCHAR(64) DEFAULT ''")
+    @Column(name = "destination_contact_phone", length = 64)
     private String destinationContactPhone = "";
 
-    @Column(name = "total_amount", nullable = false, columnDefinition = "DOUBLE PRECISION DEFAULT 0 NOT NULL")
+    @Column(name = "total_amount", nullable = false)
     private Double totalAmount = 0.0;
 
     @Column(name = "ordered_at", nullable = false, length = 64)
@@ -102,14 +102,14 @@ public class ProcurementBatchEntity {
     @Column(name = "documents_json")
     private List<Map<String, Object>> documents = new ArrayList<>();
 
-    @Column(name = "tax_type", nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'VAT' NOT NULL")
+    @Column(name = "tax_type", nullable = false, length = 32)
     private String taxType = "VAT";
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "expected_doc_types_json")
     private List<String> expectedDocTypes = new ArrayList<>();
 
-    @Column(name = "has_warranty", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE NOT NULL")
+    @Column(name = "has_warranty", nullable = false)
     private Boolean hasWarranty = false;
 
     @Column(nullable = false, length = 32)
@@ -117,6 +117,9 @@ public class ProcurementBatchEntity {
 
     @Column(columnDefinition = "TEXT")
     private String note = "";
+
+    @Column(name = "created_by", length = 64)
+    private String createdBy;
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -178,4 +181,6 @@ public class ProcurementBatchEntity {
     public void setStatus(String status) { this.status = status; }
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
+    public String getCreatedBy() { return createdBy; }
+    public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
 }

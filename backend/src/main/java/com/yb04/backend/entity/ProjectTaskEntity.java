@@ -31,23 +31,30 @@ public class ProjectTaskEntity {
     @Column(name = "bid_package_id", length = 64)
     private String bidPackageId;
 
-    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'EXECUTION' NOT NULL")
+    @Column(nullable = false, length = 32)
     private String phase = "EXECUTION";
 
-    @Column(name = "step_code", nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'CHUNG' NOT NULL")
+    @Column(name = "step_code", nullable = false, length = 32)
     private String stepCode = "CHUNG";
 
-    @Column(name = "sort_order", nullable = false, columnDefinition = "INTEGER DEFAULT 0 NOT NULL")
+    @Column(name = "sort_order", nullable = false)
     private Integer sortOrder = 0;
 
     @Column(nullable = false)
     private String title;
 
-    @Column(columnDefinition = "TEXT DEFAULT ''")
+    @Column(columnDefinition = "TEXT")
     private String description = "";
 
     @Column(name = "assignee_id", length = 64)
     private String assigneeId;
+
+    @Column(name = "secondary_assignee_id", length = 64)
+    private String secondaryAssigneeId;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "assignee_ids_json")
+    private List<String> assigneeIds = new ArrayList<>();
 
     @Column(name = "claimed_at", length = 64)
     private String claimedAt;
@@ -58,10 +65,10 @@ public class ProjectTaskEntity {
     @Column(name = "completed_at", length = 64)
     private String completedAt;
 
-    @Column(nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'pending' NOT NULL")
+    @Column(nullable = false, length = 32)
     private String status = "pending";
 
-    @Column(name = "result_note", columnDefinition = "TEXT DEFAULT ''")
+    @Column(name = "result_note", columnDefinition = "TEXT")
     private String resultNote = "";
 
     @JdbcTypeCode(SqlTypes.JSON)
@@ -92,6 +99,10 @@ public class ProjectTaskEntity {
     public void setDescription(String description) { this.description = description != null ? description : ""; }
     public String getAssigneeId() { return assigneeId; }
     public void setAssigneeId(String assigneeId) { this.assigneeId = assigneeId; }
+    public String getSecondaryAssigneeId() { return secondaryAssigneeId; }
+    public void setSecondaryAssigneeId(String secondaryAssigneeId) { this.secondaryAssigneeId = secondaryAssigneeId; }
+    public List<String> getAssigneeIds() { return assigneeIds; }
+    public void setAssigneeIds(List<String> assigneeIds) { this.assigneeIds = assigneeIds != null ? assigneeIds : new ArrayList<>(); }
     public String getClaimedAt() { return claimedAt; }
     public void setClaimedAt(String claimedAt) { this.claimedAt = claimedAt; }
     public String getDueDate() { return dueDate; }

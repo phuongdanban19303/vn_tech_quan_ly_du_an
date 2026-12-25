@@ -40,6 +40,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +57,7 @@ public class FulfillmentService {
     private static final int PERCENT_MIN = 0;
     private static final int PERCENT_MAX = 100;
     private static final Set<String> DELIVERY_STATUSES = Set.of("scheduled", "in_delivery", "delivered");
+    private static final Set<String> FORWARD_STATUSES = Set.of("pending", "in_transit", "delivered");
     private static final Set<String> CONSTRUCTION_STATUSES = Set.of("dang_nhan_lam", "da_xong", "khong_lam_duoc");
     private static final Set<String> ACCEPTANCE_ROLES = Set.of("NGUOI_PHU_TRACH_DA", "KE_TOAN");
     private static final Set<String> ACCEPTANCE_APPROVAL_STATUSES = Set.of("chua_nop", "chua_duoc_duyet", "da_duoc_duyet");
@@ -353,10 +355,24 @@ public class FulfillmentService {
         entity.setHasWarranty(Boolean.TRUE.equals(body.get("hasWarranty")));
         entity.setStatus(status);
         entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
+        UserEntity actor = authService.getCurrentActor();
+        entity.setCreatedBy(actor != null ? actor.getId() : null);
         ProcurementBatchEntity saved = procurementRepository.save(entity);
         projectsService.ensureProjectMember(projectId, assigneeId);
         projectDocumentsService.syncFromProcurementBatch(saved, assigneeId);
         return saved;
+    }
+
+    @Transactional
+    public Map<String, Object> deleteProcurement(String projectId, String batchId) {
+        projectsService.getOrThrow(projectId);
+        ProcurementBatchEntity batch = procurementRepository.findById(batchId)
+                .filter(b -> b.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt nhập mua \"" + batchId + "\"."));
+        assertAdminOrCreator(batch.getCreatedBy(), "đơn nhập mua");
+        procurementRepository.delete(batch);
+        syncAllocationsForProject(projectId);
+        return Map.of("deleted", true, "id", batchId);
     }
 
     @Transactional
@@ -564,8 +580,24 @@ public class FulfillmentService {
         double shippingCost = body.get("shippingCost") != null
                 ? ValidationUtils.requireNonNegative(asDouble(body.get("shippingCost")), "Chi phí vận chuyển")
                 : 0.0;
+        double forwardShippingCost = body.get("forwardShippingCost") != null
+                ? ValidationUtils.requireNonNegative(asDouble(body.get("forwardShippingCost")), "Chi phí vận chuyển Bước 2.1")
+                : 0.0;
         List<Map<String, Object>> extraCosts = validateCostItems(body.get("extraCosts"), "chi phí phát sinh giao nhận");
-        double totalDeliveryCost = shippingCost + sumCosts(extraCosts);
+        double totalDeliveryCost = shippingCost + forwardShippingCost + sumCosts(extraCosts);
+
+        String forwardCarrierId = body.get("forwardCarrierId") != null && !asString(body.get("forwardCarrierId")).isBlank()
+                ? asString(body.get("forwardCarrierId")).trim()
+                : null;
+        String forwardAssigneeId = body.get("forwardAssigneeId") != null && !asString(body.get("forwardAssigneeId")).isBlank()
+                ? usersService.assertActiveUser(asString(body.get("forwardAssigneeId")), "Người phụ trách Bước 2.1").getId()
+                : null;
+        String forwardLocationNodeId = body.get("forwardLocationNodeId") != null && !asString(body.get("forwardLocationNodeId")).isBlank()
+                ? locationsService.assertValidLeafLocation(asString(body.get("forwardLocationNodeId")), projectId, "Điểm lắp đặt đích Bước 2.1").getId()
+                : null;
+        String forwardStatus = body.get("forwardStatus") != null && !asString(body.get("forwardStatus")).isBlank()
+                ? ValidationUtils.requireEnum(asString(body.get("forwardStatus")), FORWARD_STATUSES, "Trạng thái chuyển tiếp Bước 2.1")
+                : "pending";
 
         List<Map<String, Object>> receipts = new ArrayList<>();
         for (Map<String, Object> rawReceipt : copyList(body.get("handoverReceiptFiles"))) {
@@ -591,8 +623,19 @@ public class FulfillmentService {
         entity.setDeliveryDestinationType(destType);
         entity.setHubLocationNote(hubLocationNote);
         entity.setLocationNodeId(location != null ? location.getId() : null);
+        entity.setSenderContactName(ValidationUtils.optionalString(asString(body.get("senderContactName"))));
+        entity.setSenderContactPhone(ValidationUtils.optionalString(asString(body.get("senderContactPhone"))));
         entity.setReceiverContactName(ValidationUtils.optionalString(asString(body.get("receiverContactName"))));
         entity.setReceiverContactPhone(ValidationUtils.optionalString(asString(body.get("receiverContactPhone"))));
+        entity.setForwardCarrierId(forwardCarrierId);
+        entity.setForwardCarrierName(ValidationUtils.optionalString(asString(body.get("forwardCarrierName"))));
+        entity.setForwardCarrierPhone(ValidationUtils.optionalString(asString(body.get("forwardCarrierPhone"))));
+        entity.setForwardAssigneeId(forwardAssigneeId);
+        entity.setForwardLocationNodeId(forwardLocationNodeId);
+        entity.setForwardShippingCost(forwardShippingCost);
+        entity.setForwardPlannedAt(ValidationUtils.optionalIsoOrDate(asString(body.get("forwardPlannedAt")), "Ngày chuyển tiếp Bước 2.1"));
+        entity.setForwardStatus(forwardStatus);
+        entity.setForwardNote(ValidationUtils.optionalString(asString(body.get("forwardNote"))));
         entity.setPlannedDeliveryAt(ValidationUtils.optionalIsoOrDate(asString(body.get("plannedDeliveryAt")), "Ngày dự kiến giao"));
         entity.setDeliveredAt(ValidationUtils.optionalIsoOrDate(asString(body.get("deliveredAt")), "Ngày giao thực tế"));
         entity.setDeliveryTermsNote(ValidationUtils.optionalString(asString(body.get("deliveryTermsNote"))));
@@ -603,11 +646,25 @@ public class FulfillmentService {
         entity.setTotalDeliveryCost(totalDeliveryCost);
         entity.setHandoverReceiptFiles(receipts);
         entity.setStatus(status);
+        UserEntity actor = authService.getCurrentActor();
+        entity.setCreatedBy(actor != null ? actor.getId() : null);
 
         DeliveryBatchEntity saved = deliveryRepository.save(entity);
         projectsService.ensureProjectMember(projectId, assigneeId);
         syncAllocationsForProject(projectId);
         return saved;
+    }
+
+    @Transactional
+    public Map<String, Object> deleteDelivery(String projectId, String batchId) {
+        projectsService.getOrThrow(projectId);
+        DeliveryBatchEntity batch = deliveryRepository.findById(batchId)
+                .filter(d -> d.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt giao nhận \"" + batchId + "\"."));
+        assertAdminOrCreator(batch.getCreatedBy(), "đợt giao nhận");
+        deliveryRepository.delete(batch);
+        syncAllocationsForProject(projectId);
+        return Map.of("deleted", true, "id", batchId);
     }
 
     @Transactional
@@ -630,11 +687,15 @@ public class FulfillmentService {
         DeliveryBatchEntity batch = deliveryRepository.findById(batchId)
                 .filter(d -> d.getProjectId().equals(projectId))
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt giao nhận \"" + batchId + "\"."));
-        authService.assertTaskOwnerOrLeader(batch.getAssigneeId());
+        com.yb04.backend.entity.UserEntity actor = authService.getCurrentActor();
+        boolean isForwardOwner = actor != null && actor.getId().equals(batch.getForwardAssigneeId());
+        if (!isForwardOwner) {
+            authService.assertTaskOwnerOrLeader(batch.getAssigneeId());
+        }
 
         if (body.containsKey("assigneeId")) {
             String nextAssignee = usersService.assertActiveUser(asString(body.get("assigneeId")), "Người phụ trách giao nhận").getId();
-            if (!nextAssignee.equals(batch.getAssigneeId())) {
+            if (!nextAssignee.equals(batch.getAssigneeId()) && (actor == null || !nextAssignee.equals(actor.getId()))) {
                 authService.assertLeader();
             }
             batch.setAssigneeId(nextAssignee);
@@ -655,11 +716,51 @@ public class FulfillmentService {
             String rawProcId = asString(body.get("procurementBatchId"));
             batch.setProcurementBatchId(rawProcId != null && !rawProcId.isBlank() ? rawProcId.trim() : null);
         }
+        if (body.containsKey("senderContactName")) {
+            batch.setSenderContactName(ValidationUtils.optionalString(asString(body.get("senderContactName"))));
+        }
+        if (body.containsKey("senderContactPhone")) {
+            batch.setSenderContactPhone(ValidationUtils.optionalString(asString(body.get("senderContactPhone"))));
+        }
         if (body.containsKey("receiverContactName")) {
             batch.setReceiverContactName(ValidationUtils.optionalString(asString(body.get("receiverContactName"))));
         }
         if (body.containsKey("receiverContactPhone")) {
             batch.setReceiverContactPhone(ValidationUtils.optionalString(asString(body.get("receiverContactPhone"))));
+        }
+        if (body.containsKey("forwardCarrierId")) {
+            String rawCarrier = asString(body.get("forwardCarrierId"));
+            batch.setForwardCarrierId(rawCarrier != null && !rawCarrier.isBlank() ? rawCarrier.trim() : null);
+        }
+        if (body.containsKey("forwardCarrierName")) {
+            batch.setForwardCarrierName(ValidationUtils.optionalString(asString(body.get("forwardCarrierName"))));
+        }
+        if (body.containsKey("forwardCarrierPhone")) {
+            batch.setForwardCarrierPhone(ValidationUtils.optionalString(asString(body.get("forwardCarrierPhone"))));
+        }
+        if (body.containsKey("forwardAssigneeId")) {
+            String rawFwdUser = asString(body.get("forwardAssigneeId"));
+            batch.setForwardAssigneeId(rawFwdUser != null && !rawFwdUser.isBlank()
+                    ? usersService.assertActiveUser(rawFwdUser, "Người phụ trách Bước 2.1").getId()
+                    : null);
+        }
+        if (body.containsKey("forwardLocationNodeId")) {
+            String rawFwdLoc = asString(body.get("forwardLocationNodeId"));
+            batch.setForwardLocationNodeId(rawFwdLoc != null && !rawFwdLoc.isBlank()
+                    ? locationsService.assertValidLeafLocation(rawFwdLoc, projectId, "Điểm lắp đặt đích Bước 2.1").getId()
+                    : null);
+        }
+        if (body.containsKey("forwardShippingCost") && body.get("forwardShippingCost") != null) {
+            batch.setForwardShippingCost(ValidationUtils.requireNonNegative(asDouble(body.get("forwardShippingCost")), "Chi phí vận chuyển Bước 2.1"));
+        }
+        if (body.containsKey("forwardPlannedAt")) {
+            batch.setForwardPlannedAt(ValidationUtils.optionalIsoOrDate(asString(body.get("forwardPlannedAt")), "Ngày chuyển tiếp Bước 2.1"));
+        }
+        if (body.containsKey("forwardStatus") && body.get("forwardStatus") != null && !asString(body.get("forwardStatus")).isBlank()) {
+            batch.setForwardStatus(ValidationUtils.requireEnum(asString(body.get("forwardStatus")), FORWARD_STATUSES, "Trạng thái chuyển tiếp Bước 2.1"));
+        }
+        if (body.containsKey("forwardNote")) {
+            batch.setForwardNote(ValidationUtils.optionalString(asString(body.get("forwardNote"))));
         }
         if (body.containsKey("deliveryTermsNote")) {
             batch.setDeliveryTermsNote(ValidationUtils.optionalString(asString(body.get("deliveryTermsNote"))));
@@ -704,7 +805,8 @@ public class FulfillmentService {
         if (body.containsKey("extraCosts")) {
             batch.setExtraCosts(validateCostItems(body.get("extraCosts"), "chi phí phát sinh giao nhận"));
         }
-        batch.setTotalDeliveryCost(batch.getShippingCost() + sumCosts(batch.getExtraCosts()));
+        double fwdCost = batch.getForwardShippingCost() != null ? batch.getForwardShippingCost() : 0.0;
+        batch.setTotalDeliveryCost(batch.getShippingCost() + fwdCost + sumCosts(batch.getExtraCosts()));
 
         if (body.containsKey("plannedDeliveryAt")) {
             batch.setPlannedDeliveryAt(ValidationUtils.optionalIsoOrDate(asString(body.get("plannedDeliveryAt")), "Ngày dự kiến giao"));
@@ -879,11 +981,36 @@ public class FulfillmentService {
         entity.setAllowanceExtraCosts(allowances);
         entity.setTotalConstructionCost(totalConstructionCost);
         entity.setNote(ValidationUtils.optionalString(asString(body.get("note"))));
+        UserEntity actor = authService.getCurrentActor();
+        entity.setCreatedBy(actor != null ? actor.getId() : null);
 
         ConstructionTaskEntity saved = constructionRepository.save(entity);
         projectsService.ensureProjectMember(projectId, assigneeId);
         syncAllocationsForProject(projectId);
         return saved;
+    }
+
+    @Transactional
+    public Map<String, Object> deleteConstruction(String projectId, String taskId) {
+        projectsService.getOrThrow(projectId);
+        ConstructionTaskEntity task = constructionRepository.findById(taskId)
+                .filter(c -> c.getProjectId().equals(projectId))
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy phiếu thi công \"" + taskId + "\"."));
+        assertAdminOrCreator(task.getCreatedBy(), "phiếu thi công");
+        constructionRepository.delete(task);
+        syncAllocationsForProject(projectId);
+        return Map.of("deleted", true, "id", taskId);
+    }
+
+    private void assertAdminOrCreator(String createdBy, String label) {
+        UserEntity actor = authService.requireAuthenticated(null);
+        if (authService.isLeader(actor)) return;
+        if (createdBy != null && !createdBy.isBlank() && createdBy.equals(actor.getId())) return;
+        throw new DomainException(
+                ErrorCode.FORBIDDEN,
+                HttpStatus.FORBIDDEN,
+                "Chỉ Admin hoặc người tạo " + label + " mới được phép xóa."
+        );
     }
 
     @Transactional
@@ -1546,6 +1673,11 @@ public class FulfillmentService {
                     ? b
                     : (alloc != null ? Boolean.TRUE.equals(alloc.getRequiresInstallation())
                             : (prod != null ? Boolean.TRUE.equals(prod.getDefaultRequiresInstallation()) : true));
+            String itemTaxType = map.get("taxType") != null && !asString(map.get("taxType")).isBlank()
+                    ? ValidationUtils.requireEnum(asString(map.get("taxType")).toUpperCase(Locale.ROOT), TAX_TYPES, "Loại thuế NCC sản phẩm")
+                    : "VAT";
+            List<String> itemExpectedDocs = normalizeExpectedDocTypes(map.get("expectedDocTypes"));
+            boolean itemHasWarranty = Boolean.TRUE.equals(map.get("hasWarranty"));
 
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("allocationId", alloc != null ? alloc.getId() : null);
@@ -1558,6 +1690,9 @@ public class FulfillmentService {
             row.put("lineTotal", lineTotal);
             row.put("originType", originType);
             row.put("requiresInstallation", reqInstall);
+            row.put("taxType", itemTaxType);
+            row.put("expectedDocTypes", itemExpectedDocs);
+            row.put("hasWarranty", itemHasWarranty);
             row.put("note", ValidationUtils.optionalString(asString(map.get("note"))));
             normalized.add(row);
         }
@@ -1982,9 +2117,13 @@ public class FulfillmentService {
         if (input == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu tài liệu đính kèm không hợp lệ.");
         }
+        boolean isHardCopy = "HARD_COPY".equalsIgnoreCase(asString(input.get("fileType")))
+                || "hardcopy://physical".equalsIgnoreCase(asString(input.get("storageRef")));
         String fileName = ValidationUtils.requireNonEmpty(asString(input.get("fileName")), "Tên file");
-        Long sizeBytes = asLong(input.get("sizeBytes"));
-        String ext = ValidationUtils.validateAttachmentExtensionAndSize(fileName, sizeBytes, FULFILLMENT_EXT, "FULFILLMENT");
+        Long sizeBytes = isHardCopy ? 0L : asLong(input.get("sizeBytes"));
+        String ext = isHardCopy
+                ? ""
+                : ValidationUtils.validateAttachmentExtensionAndSize(fileName, sizeBytes, FULFILLMENT_EXT, "FULFILLMENT");
 
         String uploadedBy = null;
         if (input.get("uploadedBy") != null && !asString(input.get("uploadedBy")).isBlank()) {
@@ -2001,9 +2140,13 @@ public class FulfillmentService {
         Map<String, Object> file = new LinkedHashMap<>();
         String providedId = input.get("id") != null && !asString(input.get("id")).isBlank()
                 ? asString(input.get("id")).trim()
-                : "file-" + UUID.randomUUID().toString().substring(0, 8);
+                : (isHardCopy ? "hardcopy-" : "file-") + UUID.randomUUID().toString().substring(0, 8);
         file.put("id", providedId);
         file.put("fileName", fileName);
+        if (isHardCopy) {
+            file.put("fileType", "HARD_COPY");
+            file.put("storageRef", "hardcopy://physical");
+        }
         String relativePath = com.yb04.backend.module.files.FileStorageService.sanitizeRelativePath(asString(input.get("relativePath")));
         if (!relativePath.isEmpty()) {
             file.put("relativePath", relativePath);

@@ -119,6 +119,9 @@ export const backendAdapter = {
   updateProject(id, patch) {
     return apiRequest(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
   },
+  deleteProject(id) {
+    return apiRequest(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
   updateProjectMembers(projectId, memberIds) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/members`, {
       method: 'PATCH',
@@ -183,6 +186,9 @@ export const backendAdapter = {
   },
   bulkCreateLocations(projectId, rows) {
     return apiRequest('/api/locations/bulk', { method: 'POST', body: { projectId, rows } });
+  },
+  updateLocation(id, patch) {
+    return apiRequest(`/api/locations/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
   },
 
   // Allocations / BOM
@@ -324,6 +330,11 @@ export const backendAdapter = {
       body: docInput
     });
   },
+  deleteProcurement(projectId, batchId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/procurements/${encodeURIComponent(batchId)}`, {
+      method: 'DELETE'
+    });
+  },
 
   createDelivery(projectId, input) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/deliveries`, { method: 'POST', body: input });
@@ -343,6 +354,11 @@ export const backendAdapter = {
       body: fileInput
     });
   },
+  deleteDelivery(projectId, batchId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/deliveries/${encodeURIComponent(batchId)}`, {
+      method: 'DELETE'
+    });
+  },
 
   createConstruction(projectId, input) {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/constructions`, { method: 'POST', body: input });
@@ -360,6 +376,11 @@ export const backendAdapter = {
     return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/constructions/${encodeURIComponent(taskId)}/commitment-files`, {
       method: 'POST',
       body: fileInput
+    });
+  },
+  deleteConstruction(projectId, taskId) {
+    return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/constructions/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE'
     });
   },
 
@@ -388,6 +409,9 @@ export const backendAdapter = {
   // Bidding (4 Steps)
   createBidPackage(input) {
     return apiRequest('/api/bid-packages', { method: 'POST', body: input });
+  },
+  deleteBidPackage(id) {
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
   updateBidStep1(bidId, patch) {
     return apiRequest(`/api/bid-packages/${encodeURIComponent(bidId)}/step1`, { method: 'PATCH', body: patch });

@@ -9,8 +9,48 @@ import {
 export const PARTNER_TYPES = Object.freeze({
   CONTRACTOR: 'CONTRACTOR',
   SUPPLIER: 'SUPPLIER',
-  INSTALLER: 'INSTALLER'
+  INSTALLER: 'INSTALLER',
+  CARRIER: 'CARRIER'
 });
+
+export const PARTNER_CONTACT_TYPES = Object.freeze({
+  MANAGER: 'MANAGER',
+  DRIVER: 'DRIVER'
+});
+
+export const LOCATION_CONTACT_TYPES = Object.freeze({
+  MANAGER: 'MANAGER',
+  RECEIVER: 'RECEIVER'
+});
+
+export function splitPartnerContacts(contacts = []) {
+  const safe = Array.isArray(contacts) ? contacts.filter(Boolean) : [];
+  const managers = [];
+  const drivers = [];
+  for (const c of safe) {
+    if (String(c.contactRole || '').toUpperCase() === PARTNER_CONTACT_TYPES.DRIVER) {
+      drivers.push({ contactName: c.contactName || '', phone: c.phone || '' });
+    } else {
+      managers.push({ contactName: c.contactName || '', phone: c.phone || '' });
+    }
+  }
+  return { managers, drivers };
+}
+
+export function splitLocationContacts(contacts = []) {
+  const safe = Array.isArray(contacts) ? contacts.filter(Boolean) : [];
+  const managers = [];
+  const receivers = [];
+  for (const c of safe) {
+    const role = String(c.contactRole || '').toUpperCase();
+    if (role === LOCATION_CONTACT_TYPES.MANAGER || role.includes('QUẢN LÝ') || role.includes('HIỆU TRƯỞNG')) {
+      managers.push({ contactName: c.contactName || '', phone: c.phone || '' });
+    } else {
+      receivers.push({ contactName: c.contactName || '', phone: c.phone || '' });
+    }
+  }
+  return { managers, receivers };
+}
 
 export const LOCATION_LEVELS = Object.freeze({
   AREA: 'AREA',

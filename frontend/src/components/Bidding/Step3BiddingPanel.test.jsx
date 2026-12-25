@@ -85,14 +85,15 @@ describe('T9: Step3BiddingPanel 6 hồ sơ, Khóa sau duyệt + Báo Leader mở
     render(<Step3Harness evaluationNow="2026-12-16T09:00:00+07:00" />);
 
     const docDueInput = screen.getByLabelText('Hạn nội bộ Bảo lãnh ngân hàng');
-    fireEvent.change(docDueInput, { target: { value: '2026-12-22T17:00' } });
+    fireEvent.change(docDueInput, { target: { value: '2026-12-22' } });
 
     expect(screen.getByRole('alert')).toHaveTextContent(/ngắn hơn hẳn hạn nộp thầu/i);
   });
 
-  it('hiển thị cảnh báo tối khẩn CRITICAL_5H khi còn <= 5 giờ và vẫn thiếu hồ sơ', () => {
+  it('ẩn banner cảnh báo SLA rườm rà ở Bước 3 nhưng vẫn giữ form và checklist 6 hồ sơ', () => {
     render(<Step3Harness evaluationNow="2026-12-22T14:00:00+07:00" />);
-    expect(screen.getByText('CRITICAL_5H')).toBeInTheDocument();
-    expect(screen.getByText(/KHẨN CẤP \(≤ 5 GIỜ CUỐI\)/i)).toBeInTheDocument();
+    expect(screen.queryByText('CRITICAL_5H')).not.toBeInTheDocument();
+    expect(screen.queryByText(/WARNING_24H/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Thông tin chung & Khung thời gian Đấu thầu/i)).toBeInTheDocument();
   });
 });

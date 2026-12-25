@@ -14,6 +14,9 @@ jobs:
   ci-test:
     name: CI — Build & Unit Test (Frontend + Backend)
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -54,6 +57,9 @@ jobs:
     needs: ci-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: self-hosted
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
     steps:
       - name: Pull, Build Frontend & Restart Dev Stack
         shell: bash
@@ -82,6 +88,9 @@ jobs:
     needs: ci-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: self-hosted
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
     steps:
       - name: Pull, Build Frontend & Restart Prod Stack
         shell: bash

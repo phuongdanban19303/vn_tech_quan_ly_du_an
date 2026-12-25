@@ -218,7 +218,7 @@ export default function TaskTemplateModal({
 
         {isUnifiedWorkspace && scopeEntities.length > 0 && (
           <div className="text-xs">
-            <label className="block font-semibold text-slate-700 mb-1">Nạp khung mẫu cho Gói thầu / Dự án *</label>
+            <label className="block font-semibold text-slate-700 mb-1">Nạp khung mẫu cho Gói thầu / Dự án <span className="text-rose-500">*</span></label>
             <select
               aria-label="Chọn gói thầu hoặc dự án nạp khung mẫu"
               value={selectedScope?.key || targetScopeKey}

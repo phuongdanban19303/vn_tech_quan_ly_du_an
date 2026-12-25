@@ -97,7 +97,6 @@ export function updateStep4Contract(pkg, patch, { users = [] } = {}) {
 
   if (signStatus === 'da_ky') {
     requireNonEmptyString(signerId, 'Người ký hợp đồng');
-    requireNonEmptyString(signedAt, 'Thời gian ký hợp đồng');
   }
 
   const note = updates.note !== undefined

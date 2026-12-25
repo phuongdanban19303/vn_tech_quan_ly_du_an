@@ -169,7 +169,8 @@ describe('T8: BiddingPage Danh sách gói thầu, cột Trạng thái bấm xem 
     fireEvent.click(screen.getByText('Gói thầu Nội thất Trường học Sơn Tây – 11/2026'));
 
     fireEvent.click(screen.getByRole('button', { name: /Chuyển sang Dự án triển khai/i }));
-    expect(screen.getByRole('button', { name: /Mở Dự án triển khai/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chuyển sang Dự án triển khai/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mở Dự án triển khai/i })).not.toBeInTheDocument();
   });
 
   it('Bước 1 Báo giá chỉ hiện nút "Đã gửi báo giá" trước, sau khi nhấn mới hiện "Chốt Thành công" & "Bị từ chối"', () => {
@@ -200,7 +201,7 @@ describe('T8: BiddingPage Danh sách gói thầu, cột Trạng thái bấm xem 
     });
   });
 
-  it('SPEC-015 F3: tạo gói thầu tự sinh 13 đầu việc 2 giai đoạn trong tab Kế hoạch & Giao việc và điều hướng về Bước 1 ĐT', () => {
+  it('SPEC-015 F3: tạo gói thầu tự sinh 8 đầu việc 2 giai đoạn trong tab Kế hoạch & Giao việc và điều hướng về Bước 1 ĐT', () => {
     render(<BiddingHarness />);
 
     fireEvent.click(screen.getByRole('button', { name: /Tạo thư mục Gói thầu mới/i }));
@@ -215,7 +216,7 @@ describe('T8: BiddingPage Danh sách gói thầu, cột Trạng thái bấm xem 
     fireEvent.click(screen.getByRole('button', { name: /Kế hoạch & Giao việc \(Toàn trình\)/i }));
     expect(screen.getByText(/Thu thập bảng kê hàng hóa & gửi báo giá Chủ đầu tư/i)).toBeInTheDocument();
     expect(screen.getByText(/Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng/i)).toBeInTheDocument();
-    expect(screen.getByText(/13 đầu việc|Tất cả \(13\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/8 đầu việc|Tất cả \(8\)/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Mở ĐT B1/i }));
     expect(screen.getByRole('button', { name: /^Đã gửi báo giá$/i })).toBeInTheDocument();
@@ -232,8 +233,8 @@ describe('T8: BiddingPage Danh sách gói thầu, cột Trạng thái bấm xem 
       target: { value: 'Gói thầu Khởi tạo việc' }
     });
 
-    // Mặc định có 13 việc -> bấm Bỏ chọn về 0 việc, sau đó bấm "+ Thêm việc ngay"
-    expect(screen.getByText(/Kế hoạch Đầu việc khởi tạo ngay \(13 việc\)/i)).toBeInTheDocument();
+    // Mặc định có 8 việc -> bấm Bỏ chọn về 0 việc, sau đó bấm "+ Thêm việc ngay"
+    expect(screen.getByText(/Kế hoạch Đầu việc khởi tạo ngay \(8 việc\)/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Bỏ chọn$/i }));
     expect(screen.getByText(/Kế hoạch Đầu việc khởi tạo ngay \(0 việc\)/i)).toBeInTheDocument();
 

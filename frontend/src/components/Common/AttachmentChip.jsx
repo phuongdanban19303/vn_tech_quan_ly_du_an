@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Lock, Unlock, ShieldCheck, Trash2 } from 'lucide-react';
+import { Eye, FileText, Lock, Unlock, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { useConfirm } from '../../contexts/ConfirmContext.jsx';
@@ -10,33 +10,44 @@ export default function AttachmentChip({
   scope,
   entityId,
   ownerAssigneeId = null,
-  label = null
+  label = null,
+  hideApproval = false
 }) {
   const { isLeader, canModifyDoc, onToggleAttachmentApproval, onRemoveAttachment } = useAuth();
   const { openFileViewer } = useFileViewer();
   const confirm = useConfirm();
   const locked = isDocumentApprovedLocked(file);
   const modifyCheck = canModifyDoc(file, ownerAssigneeId);
+  const isHardCopy = file?.fileType === 'HARD_COPY' || file?.storageRef === 'hardcopy://physical';
 
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] ${
         locked
           ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-          : 'bg-slate-50 border-slate-200 text-slate-700'
+          : isHardCopy
+            ? 'bg-amber-50 border-amber-200 text-amber-800'
+            : 'bg-slate-50 border-slate-200 text-slate-700'
       }`}
     >
-      <button
-        type="button"
-        onClick={() => openFileViewer(file)}
-        title="Bấm để xem nội dung file"
-        className="inline-flex items-center gap-1 hover:underline font-medium cursor-pointer"
-      >
-        <Eye className="w-3 h-3 shrink-0" />
-        <span className="max-w-[180px] truncate">{label || file.fileName}</span>
-      </button>
+      {isHardCopy ? (
+        <span className="inline-flex items-center gap-1 font-semibold">
+          <FileText className="w-3 h-3 shrink-0" />
+          <span className="max-w-[180px] truncate">{label || file.fileName || 'Bản cứng (Giấy)'}</span>
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => openFileViewer(file)}
+          title="Bấm để xem nội dung file"
+          className="inline-flex items-center gap-1 hover:underline font-medium cursor-pointer"
+        >
+          <Eye className="w-3 h-3 shrink-0" />
+          <span className="max-w-[180px] truncate">{label || file.fileName}</span>
+        </button>
+      )}
 
-      {locked && (
+      {!hideApproval && locked && (
         <span
           title="Leader đã duyệt và khóa chỉnh sửa"
           className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-emerald-100 text-emerald-700 text-[10px] font-semibold"
@@ -46,7 +57,7 @@ export default function AttachmentChip({
         </span>
       )}
 
-      {isLeader && onToggleAttachmentApproval && (
+      {!hideApproval && isLeader && onToggleAttachmentApproval && (
         <button
           type="button"
           onClick={() => onToggleAttachmentApproval(scope, entityId, file.id, !locked)}

@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
-import { Plus, Phone, CreditCard, FileSpreadsheet } from 'lucide-react';
-import { PARTNER_TYPES } from '../domain/partners-locations.js';
+import { Plus, Phone, CreditCard, FileSpreadsheet, Truck } from 'lucide-react';
+import {
+  PARTNER_CONTACT_TYPES,
+  PARTNER_TYPES,
+  splitPartnerContacts
+} from '../domain/partners-locations.js';
 import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
+import ContactListEditor from '../components/Common/ContactListEditor.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
 import { generateSequentialCode } from '../utils/codeGenerator.js';
@@ -11,7 +16,8 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 const TABS = [
   { type: PARTNER_TYPES.CONTRACTOR, label: 'Nhà thầu / Liên danh' },
   { type: PARTNER_TYPES.SUPPLIER, label: 'Nhà cung cấp / Hãng SX' },
-  { type: PARTNER_TYPES.INSTALLER, label: 'Thợ thi công / Đội lắp' }
+  { type: PARTNER_TYPES.INSTALLER, label: 'Thợ thi công / Đội lắp' },
+  { type: PARTNER_TYPES.CARRIER, label: 'Đơn vị / Người vận chuyển' }
 ];
 
 export default function PartnersPage({ partners, searchQuery, onAddPartner, onEditPartner, onBulkImportPartners }) {
@@ -24,9 +30,8 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
   const [form, setForm] = useState({
     code: '',
     name: '',
-    contactName: '',
-    contactRole: '',
-    phone: '',
+    managerRows: [],
+    driverRows: [],
     paymentAccount: '',
     address: '',
     note: ''
@@ -50,20 +55,19 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
     setEditing(null);
     setErrorMsg('');
     const autoCode = generateSequentialCode('DT', (partners || []).map((p) => p?.code));
-    setForm({ code: autoCode, name: '', contactName: '', contactRole: '', phone: '', paymentAccount: '', address: '', note: '' });
+    setForm({ code: autoCode, name: '', managerRows: [], driverRows: [], paymentAccount: '', address: '', note: '' });
     setShowModal(true);
   };
 
   const openEdit = (p) => {
     setEditing(p);
     setErrorMsg('');
-    const c = p.contacts?.[0] || {};
+    const { managers, drivers } = splitPartnerContacts(p.contacts);
     setForm({
       code: p.code,
       name: p.name,
-      contactName: c.contactName || '',
-      contactRole: c.contactRole || '',
-      phone: c.phone || '',
+      managerRows: managers,
+      driverRows: drivers,
       paymentAccount: p.paymentAccount || '',
       address: p.address || '',
       note: p.note || ''
@@ -75,13 +79,19 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
     e.preventDefault();
     setErrorMsg('');
     try {
+      const contacts = [
+        ...(form.managerRows || [])
+          .filter((r) => r.contactName && r.contactName.trim())
+          .map((r) => ({ contactName: r.contactName.trim(), contactRole: PARTNER_CONTACT_TYPES.MANAGER, phone: (r.phone || '').trim() })),
+        ...(form.driverRows || [])
+          .filter((r) => r.contactName && r.contactName.trim())
+          .map((r) => ({ contactName: r.contactName.trim(), contactRole: PARTNER_CONTACT_TYPES.DRIVER, phone: (r.phone || '').trim() }))
+      ];
       const payload = {
         code: form.code,
         name: form.name,
         type: editing ? editing.type : activeType,
-        contacts: form.contactName
-          ? [{ contactName: form.contactName, contactRole: form.contactRole, phone: form.phone }]
-          : [],
+        contacts,
         paymentAccount: form.paymentAccount,
         address: form.address,
         note: form.note
@@ -163,17 +173,40 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
               {p.note && <div className="text-xs text-slate-600">{p.note}</div>}
             </div>
 
-            <div className="pt-2.5 border-t border-slate-100 space-y-1 text-xs text-slate-600">
-              {p.contacts?.[0] ? (
-                <div className="flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span>
-                    <strong>{p.contacts[0].contactName}</strong> {p.contacts[0].phone ? `(${p.contacts[0].phone})` : ''}
-                  </span>
-                </div>
-              ) : (
-                <div className="text-slate-400">Chưa cập nhật người liên hệ</div>
-              )}
+            <div className="pt-2.5 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
+              {(() => {
+                const { managers, drivers } = splitPartnerContacts(p.contacts);
+                return (
+                  <>
+                    {managers.length > 0 ? (
+                      managers.map((m, idx) => (
+                        <div key={`m-${idx}`} className="flex items-center gap-1.5">
+                          <Phone className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span>
+                            <strong>{m.contactName}</strong>
+                            {m.phone ? ` (${m.phone})` : ''}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      drivers.length === 0 && <div className="text-slate-400">Chưa cập nhật người liên hệ</div>
+                    )}
+                    {drivers.length > 0 && (
+                      <div className="space-y-1 pt-0.5">
+                        {drivers.map((d, idx) => (
+                          <div key={`d-${idx}`} className="flex items-center gap-1.5 text-amber-800">
+                            <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span>
+                              VC: <strong>{d.contactName}</strong>
+                              {d.phone ? ` (${d.phone})` : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               {p.paymentAccount && (
                 <div className="flex items-center gap-1.5">
                   <CreditCard className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -194,14 +227,14 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
 
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={handleSubmit} className="w-full max-w-md bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
+          <form onSubmit={handleSubmit} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-bold text-slate-900">
               {editing ? `Cập nhật ${editing.name}` : `Thêm mới vào ${TABS.find((t) => t.type === activeType)?.label}`}
             </h3>
             {errorMsg && <div className="p-2.5 rounded bg-rose-50 text-xs text-rose-700">{errorMsg}</div>}
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
@@ -211,7 +244,7 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
                 />
               </div>
               <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đối tác / Đội thợ *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đối tác / Đội thợ <span className="text-rose-500">*</span></label>
                 <input
                   type="text"
                   required
@@ -221,26 +254,24 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Người liên hệ</label>
-                <input
-                  type="text"
-                  value={form.contactName}
-                  onChange={(e) => setForm({ ...form, contactName: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">SĐT liên hệ</label>
-                <input
-                  type="text"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                />
-              </div>
-            </div>
+
+            <ContactListEditor
+              title="Người liên hệ (Chủ / Quản lý)"
+              addLabel="Thêm người liên hệ"
+              rows={form.managerRows}
+              onChange={(rows) => setForm((prev) => ({ ...prev, managerRows: rows }))}
+              namePlaceholder="Tên người liên hệ"
+            />
+
+            {((editing ? editing.type : activeType) === PARTNER_TYPES.SUPPLIER || (editing ? editing.type : activeType) === PARTNER_TYPES.CARRIER) && (
+              <ContactListEditor
+                title="Người vận chuyển / Lái xe"
+                addLabel="Thêm người vận chuyển"
+                rows={form.driverRows}
+                onChange={(rows) => setForm((prev) => ({ ...prev, driverRows: rows }))}
+                namePlaceholder="Tên lái xe / người vận chuyển"
+              />
+            )}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Tài khoản ngân hàng / Đối tiền</label>
               <input

@@ -348,4 +348,135 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(onCreateDelivery.mock.calls[0][0].handoverReceiptFiles).toHaveLength(1);
     expect(onCreateDelivery.mock.calls[0][0].handoverReceiptFiles[0].fileName).toBe('bb-ban-giao-moi.pdf');
   });
+
+  it('Step2DeliveryPanel shows pending B1 orders with collapsible items, outer contacts from Supplier/Location, Phụ trách dropdown, and Step 2.1 CARRIER', async () => {
+    const onCreateDelivery = vi.fn().mockResolvedValue({});
+    const onUpdateDelivery = vi.fn().mockResolvedValue({});
+    const project = { id: 'proj-1', code: 'P1', name: 'Dự án 1' };
+    const locations = [
+      {
+        id: 'loc-1',
+        projectId: 'proj-1',
+        code: 'L1',
+        name: 'Điểm trường A',
+        levelType: 'FACILITY',
+        active: true,
+        contacts: [
+          { contactName: 'Cô Hiệu trưởng', contactRole: 'MANAGER', phone: '0911000111' },
+          { contactName: 'Bác Bảo Vệ', contactRole: 'RECEIVER', phone: '0977333444' }
+        ]
+      }
+    ];
+    const partners = [
+      {
+        id: 'sup-1',
+        type: 'SUPPLIER',
+        code: 'NCC-01',
+        name: 'NCC Điện tử Sony',
+        contacts: [
+          { contactName: 'Anh Nam', contactRole: 'MANAGER', phone: '0904556677' },
+          { contactName: 'Lái xe Tùng', contactRole: 'DRIVER', phone: '0988111222' }
+        ],
+        active: true
+      },
+      {
+        id: 'car-1',
+        type: 'CARRIER',
+        code: 'VC-01',
+        name: 'Nhà xe Minh Anh',
+        contacts: [{ contactName: 'Anh Tuấn', contactRole: 'MANAGER', phone: '0912345678' }],
+        active: true
+      }
+    ];
+    const pendingProc = {
+      id: 'proc-hub',
+      projectId: 'proj-1',
+      code: 'NM-01',
+      batchName: 'Đơn Tivi gửi kho Cty',
+      supplierId: 'sup-1',
+      deliveryDestinationType: 'COMPANY_WAREHOUSE',
+      destinationLocationNodeId: 'loc-1',
+      hubLocationNote: 'Kho chính Công ty',
+      items: [{ productId: 'p1', productCode: 'TV65', productName: 'Tivi 65', unit: 'Chiếc', qty: 10, unitPrice: 1000000 }]
+    };
+    const existingHubDel = {
+      id: 'del-hub',
+      projectId: 'proj-1',
+      code: 'GN-02',
+      procurementBatchId: 'proc-existing',
+      batchName: 'Đơn Bàn ghế qua kho',
+      deliveryDestinationType: 'COMPANY_WAREHOUSE',
+      hubLocationNote: 'Kho chính Công ty',
+      assigneeId: 'u1',
+      status: 'delivered',
+      items: [],
+      handoverReceiptFiles: []
+    };
+
+    render(
+      wrap(
+        <Step2DeliveryPanel
+          project={project}
+          procurements={[pendingProc]}
+          deliveries={[existingHubDel]}
+          allocations={[]}
+          products={[]}
+          partners={partners}
+          locations={locations}
+          users={USERS}
+          onCreateDelivery={onCreateDelivery}
+          onBulkImportDeliveries={vi.fn()}
+          onUpdateDelivery={onUpdateDelivery}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    // Pending B1 order appears directly in the unified list without the old "chờ Giao nhận" box
+    expect(screen.queryByText(/Đơn hàng từ Bước 1 chờ Giao nhận/i)).not.toBeInTheDocument();
+    expect(screen.getByText('NM-01')).toBeInTheDocument();
+    expect(screen.queryByText('TV65')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Chi tiết mặt hàng trong đơn \(1 mặt hàng\)/i }));
+    expect(screen.getByText('TV65')).toBeInTheDocument();
+
+    // Selecting Phụ trách directly creates the Step 2 delivery with inherited contacts & destination
+    fireEvent.change(screen.getByLabelText('Phụ trách giao nhận NM-01'), { target: { value: 'u2' } });
+    await waitFor(() => expect(onCreateDelivery).toHaveBeenCalledTimes(1));
+    expect(onCreateDelivery.mock.calls[0][0].deliveryDestinationType).toBe('COMPANY_WAREHOUSE');
+    expect(onCreateDelivery.mock.calls[0][0].assigneeId).toBe('u2');
+    expect(onCreateDelivery.mock.calls[0][0].senderContactName).toBe('Lái xe Tùng');
+    expect(onCreateDelivery.mock.calls[0][0].senderContactPhone).toBe('0988111222');
+    expect(onCreateDelivery.mock.calls[0][0].receiverContactName).toBe('Bác Bảo Vệ');
+    expect(onCreateDelivery.mock.calls[0][0].receiverContactPhone).toBe('0977333444');
+
+    // Forward transfer panel appears after delivery is received at Company Warehouse (without "2.1" prefix)
+    expect(screen.getByText(/Chuyển hàng từ Kho Công ty đến Điểm lắp đặt/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Điền thông tin chuyển hàng/i }));
+    fireEvent.change(screen.getByLabelText('Đơn vị vận chuyển chuyển hàng'), { target: { value: 'car-1' } });
+    fireEvent.change(screen.getByLabelText('Người phụ trách chuyển hàng'), { target: { value: 'u2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu thông tin chuyển hàng/i }));
+
+    await waitFor(() => expect(onUpdateDelivery).toHaveBeenCalledTimes(1));
+    expect(onUpdateDelivery.mock.calls[0][1].forwardCarrierId).toBe('car-1');
+    expect(onUpdateDelivery.mock.calls[0][1].forwardCarrierName).toBe('Nhà xe Minh Anh');
+    expect(onUpdateDelivery.mock.calls[0][1].forwardCarrierPhone).toBe('0912345678');
+    expect(onUpdateDelivery.mock.calls[0][1].forwardAssigneeId).toBe('u2');
+
+    // Edit delivery button opens modal with temp-warehouse split, note & extra cost fields
+    fireEvent.click(screen.getByRole('button', { name: /Sửa đợt giao nhận GN-02/i }));
+    expect(screen.getByText(/Cập nhật đợt Giao nhận \[GN-02\]/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/Kho trường chỉ nhận được/i), { target: { value: 'Gửi tạm kho 2 ngày' } });
+    fireEvent.change(screen.getByPlaceholderText(/Phí kho tạm \/ bốc xếp/i), { target: { value: 'Bốc xếp' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu cập nhật/i }));
+
+    await waitFor(() => expect(onUpdateDelivery).toHaveBeenCalledTimes(2));
+    expect(onUpdateDelivery.mock.calls[1][0]).toBe('del-hub');
+    expect(onUpdateDelivery.mock.calls[1][1].offsiteWarehouseNote).toBe('Gửi tạm kho 2 ngày');
+    expect(onUpdateDelivery.mock.calls[1][1].extraCosts[0].name).toBe('Bốc xếp');
+
+    // Quick "Đã bàn giao" button inside forward transfer box
+    fireEvent.click(screen.getByRole('button', { name: /Đã bàn giao chuyển tiếp GN-02/i }));
+    await waitFor(() => expect(onUpdateDelivery).toHaveBeenCalledTimes(3));
+    expect(onUpdateDelivery.mock.calls[2][1].forwardStatus).toBe('delivered');
+  });
 });

@@ -26,6 +26,7 @@ describe('Step4ConstructionPanel (SPEC-023)', () => {
       batchName: 'Lô Điều hòa',
       locationNodeId: 'loc-a',
       requiresInstallation: true,
+      status: 'delivered',
       items: [{ allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa 12000BTU', totalDeliveredQty: 50 }]
     }
   ];
@@ -69,11 +70,11 @@ describe('Step4ConstructionPanel (SPEC-023)', () => {
     );
   }
 
-  it('renders order-grouped product progress tab by default and expands to show assigned teams', () => {
+  it('renders merged product progress tab across orders and expands to show assigned teams', () => {
     renderPanel();
-    expect(screen.getByText('Theo Đơn hàng & Sản phẩm (1)')).toBeTruthy();
-    expect(screen.getByText('Theo Phiếu / Đội thợ (1)')).toBeTruthy();
-    expect(screen.getByText('Đơn hàng GN-01')).toBeTruthy();
+    expect(screen.getByText('Tổng hợp Sản phẩm cần lắp (1)')).toBeTruthy();
+    expect(screen.getByText('Phiếu lắp đặt (1)')).toBeTruthy();
+    expect(screen.getByText('GN-01')).toBeTruthy();
     expect(screen.getByText('Điều hòa 12000BTU')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Xem đội thợ/i }));
@@ -81,12 +82,85 @@ describe('Step4ConstructionPanel (SPEC-023)', () => {
     expect(screen.getByText(/12\/20/)).toBeTruthy();
   });
 
+  it('merges same product from multiple orders, allows selecting all products in 1 ticket, and splitting large qty', () => {
+    const onCreateConstruction = vi.fn().mockResolvedValue({});
+    const multiDeliveries = [
+      {
+        id: 'del-1',
+        code: 'GN-01',
+        batchName: 'Đơn 1',
+        locationNodeId: 'loc-a',
+        requiresInstallation: true,
+        status: 'delivered',
+        items: [{ allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa 12000BTU', totalDeliveredQty: 30 }]
+      },
+      {
+        id: 'del-2',
+        code: 'GN-02',
+        batchName: 'Đơn 2',
+        locationNodeId: 'loc-a',
+        requiresInstallation: true,
+        status: 'delivered',
+        items: [
+          { allocationId: 'alloc-ac', productId: 'p-ac', productName: 'Điều hòa 12000BTU', totalDeliveredQty: 20 },
+          { allocationId: 'alloc-tv', productId: 'p-tv', productName: 'Tivi 65 inch', totalDeliveredQty: 15 }
+        ]
+      }
+    ];
+    const multiAllocations = [
+      ...allocations,
+      { id: 'alloc-tv', productId: 'p-tv', requiresInstallation: true, locationNodeId: 'loc-a', totalQty: 15 }
+    ];
+    const multiProducts = [
+      ...products,
+      { id: 'p-tv', name: 'Tivi 65 inch', code: 'TV65', unit: 'Chiếc', requiresInstallation: true }
+    ];
+
+    renderPanel({
+      deliveries: multiDeliveries,
+      allocations: multiAllocations,
+      products: multiProducts,
+      constructions: [],
+      onCreateConstruction
+    });
+
+    // 2 merged products (Điều hòa merged 30+20=50 across GN-01 & GN-02, Tivi=15)
+    expect(screen.getByText('Tổng hợp Sản phẩm cần lắp (2)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Tạo phiếu thi công/i }));
+
+    // Select all products in 1 ticket, then split Điều hòa to 25 (leaving 25 for another team)
+    fireEvent.click(screen.getByRole('button', { name: /Chọn tất cả \(2\)/i }));
+    fireEvent.change(screen.getByLabelText('SL giao Điều hòa 12000BTU'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu phiếu thi công/i }));
+
+    expect(onCreateConstruction).toHaveBeenCalledTimes(1);
+    expect(onCreateConstruction.mock.calls[0][0].items).toHaveLength(2);
+    expect(onCreateConstruction.mock.calls[0][0].items[0].qty).toBe(25);
+    expect(onCreateConstruction.mock.calls[0][0].items[1].qty).toBe(15);
+  });
+
   it('switches to tickets tab and opens partial failure modal on Không làm được', () => {
     renderPanel();
-    fireEvent.click(screen.getByText('Theo Phiếu / Đội thợ (1)'));
+    fireEvent.click(screen.getByText('Phiếu lắp đặt (1)'));
     expect(screen.getByText('Lắp điều hòa đợt 1')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Không làm được' }));
     expect(screen.getByText(/SL đã làm được trước khi dừng/i)).toBeTruthy();
+  });
+
+  it('hides status action buttons (Đang nhận làm / Không làm được) once ticket is Đã xong', () => {
+    renderPanel({
+      constructions: [
+        {
+          ...constructions[0],
+          constructionStatus: 'da_xong',
+          handoverConfirmed: true,
+          completedAt: '2026-12-24'
+        }
+      ]
+    });
+    fireEvent.click(screen.getByText('Phiếu lắp đặt (1)'));
+    expect(screen.queryByRole('button', { name: 'Đang nhận làm' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Không làm được' })).toBeNull();
   });
 });

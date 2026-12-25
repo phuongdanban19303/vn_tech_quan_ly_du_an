@@ -61,9 +61,8 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     expect(screen.getByRole('button', { name: /Thêm đối tác mới/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Sửa$/i })).not.toBeInTheDocument();
 
-    // Quay về Danh sách Dự án: Nhân viên thấy nút Tạo Gói thầu mới & Tạo mới Dự án
+    // Quay về Danh sách Dự án: Nhân viên thấy nút Tạo mới Dự án
     fireEvent.click(screen.getByRole('button', { name: /Danh sách Dự án & Gói thầu/i }));
-    expect(screen.getByRole('button', { name: /Tạo Gói thầu mới/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tạo mới Dự án/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /YB04/i }));
 
@@ -79,8 +78,8 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     expect(projectButton).toBeInTheDocument();
     expect(projectButton).toHaveTextContent(/YB04/i);
 
-    // Chuyển sang GĐ2: Triển khai (5 bước)
-    fireEvent.click(screen.getByRole('button', { name: /GĐ2: Triển khai \(5 bước\)/i }));
+    // Chuyển sang GĐ2: Triển khai (4 bước)
+    fireEvent.click(screen.getByRole('button', { name: /GĐ2: Triển khai \(4 bước\)/i }));
     // Nhân viên được thấy nút Tạo đơn nhập mua
     expect(screen.getByRole('button', { name: /Tạo đơn nhập mua/i })).toBeInTheDocument();
     // Vẫn có phân biệt việc của mình vs chỉ xem khi chỉnh sửa

@@ -242,11 +242,11 @@ public class AuthService {
     private boolean isUserInBidPackage(String userId, BidPackageEntity pkg) {
         if (pkg == null) return false;
         if (userId.equals(pkg.getCreatedBy())) return true;
-        if (pkg.getStep1() != null && userId.equals(pkg.getStep1().get("assigneeId"))) return true;
-        if (pkg.getStep2() != null && userId.equals(pkg.getStep2().get("assigneeId"))) return true;
-        if (pkg.getStep4() != null && (userId.equals(pkg.getStep4().get("signerId")) || userId.equals(pkg.getStep4().get("assigneeId")))) return true;
+        if (pkg.getStep1() != null && (userId.equals(pkg.getStep1().get("assigneeId")) || userId.equals(pkg.getStep1().get("secondaryAssigneeId")))) return true;
+        if (pkg.getStep2() != null && (userId.equals(pkg.getStep2().get("assigneeId")) || userId.equals(pkg.getStep2().get("secondaryAssigneeId")))) return true;
+        if (pkg.getStep4() != null && (userId.equals(pkg.getStep4().get("signerId")) || userId.equals(pkg.getStep4().get("assigneeId")) || userId.equals(pkg.getStep4().get("secondaryAssigneeId")))) return true;
         if (pkg.getStep3() != null) {
-            if (userId.equals(pkg.getStep3().get("assigneeId"))) return true;
+            if (userId.equals(pkg.getStep3().get("assigneeId")) || userId.equals(pkg.getStep3().get("secondaryAssigneeId"))) return true;
             Object rawDocs = pkg.getStep3().get("requiredDocuments");
             if (rawDocs == null) rawDocs = pkg.getStep3().get("documents");
             if (rawDocs instanceof List<?> docs) {

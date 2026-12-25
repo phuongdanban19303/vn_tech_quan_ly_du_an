@@ -173,28 +173,31 @@ export function validateDocumentAttachment(
   { step, existingFiles = [], users = [], now = new Date().toISOString() } = {}
 ) {
   const data = requireObject(input, 'tài liệu đính kèm');
+  const isHardCopy = data.fileType === 'HARD_COPY' || data.storageRef === 'hardcopy://physical';
   const fileName = requireNonEmptyString(data.fileName, 'Tên file');
-  const extension = extractFileExtension(fileName);
+  const extension = isHardCopy ? '' : extractFileExtension(fileName);
 
-  if (!extension || FORBIDDEN_FILE_EXTENSIONS.includes(extension)) {
-    throw new DomainError(
-      ERROR_CODES.INVALID_FILE_TYPE,
-      400,
-      `Định dạng file "${extension || 'không xác định'}" không được phép tải lên.`
-    );
+  if (!isHardCopy) {
+    if (!extension || FORBIDDEN_FILE_EXTENSIONS.includes(extension)) {
+      throw new DomainError(
+        ERROR_CODES.INVALID_FILE_TYPE,
+        400,
+        `Định dạng file "${extension || 'không xác định'}" không được phép tải lên.`
+      );
+    }
+
+    const allowedExtensions = STEP_ALLOWED_EXTENSIONS[step];
+    if (!allowedExtensions || !allowedExtensions.includes(extension)) {
+      throw new DomainError(
+        ERROR_CODES.INVALID_FILE_TYPE,
+        400,
+        `Định dạng file "${extension}" không hợp lệ cho ${step}.`
+      );
+    }
   }
 
-  const allowedExtensions = STEP_ALLOWED_EXTENSIONS[step];
-  if (!allowedExtensions || !allowedExtensions.includes(extension)) {
-    throw new DomainError(
-      ERROR_CODES.INVALID_FILE_TYPE,
-      400,
-      `Định dạng file "${extension}" không hợp lệ cho ${step}.`
-    );
-  }
-
-  const sizeBytes = requireNumber(data.sizeBytes, 'Dung lượng file', 0, false);
-  if (sizeBytes > MAX_FILE_SIZE_BYTES) {
+  const sizeBytes = isHardCopy ? 0 : requireNumber(data.sizeBytes, 'Dung lượng file', 0, false);
+  if (!isHardCopy && sizeBytes > MAX_FILE_SIZE_BYTES) {
     throw new DomainError(
       ERROR_CODES.FILE_TOO_LARGE,
       400,
@@ -224,6 +227,7 @@ export function validateDocumentAttachment(
   return {
     id: data.id ? requireNonEmptyString(data.id, 'ID file') : `file-${Date.now()}-${existingFiles.length + 1}`,
     fileName,
+    ...(isHardCopy ? { fileType: 'HARD_COPY' } : {}),
     relativePath: sanitizedRelPath,
     extension,
     mimeType: optionalString(data.mimeType, 'MIME type') || 'application/octet-stream',

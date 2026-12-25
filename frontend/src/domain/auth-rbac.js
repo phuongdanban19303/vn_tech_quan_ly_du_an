@@ -301,7 +301,13 @@ export function canEditTask(actor, task) {
   if (!task || typeof task !== 'object') {
     return false;
   }
-  return task.assigneeId === actor.id || task.signerId === actor.id || task.ownerId === actor.id;
+  return (
+    task.assigneeId === actor.id ||
+    task.secondaryAssigneeId === actor.id ||
+    (Array.isArray(task.assigneeIds) && task.assigneeIds.includes(actor.id)) ||
+    task.signerId === actor.id ||
+    task.ownerId === actor.id
+  );
 }
 
 /**

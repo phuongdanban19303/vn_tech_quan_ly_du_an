@@ -61,8 +61,8 @@ export default function DashboardPage({
           {project.description && <p className="text-xs text-slate-600">{project.description}</p>}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isLeader && (
+        {isLeader && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onNavigateTab('portfolio')}
@@ -71,72 +71,9 @@ export default function DashboardPage({
               <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
               Báo cáo tổng Các dự án
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('fulfillment')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            Mở Quy trình 5 Bước
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+          </div>
+        )}
       </div>
-
-      {/* Onboarding Setup Checklist for New/Incomplete Projects (Leader only) */}
-      {isLeader && setupStats && (setupStats.locationCount === 0 || setupStats.allocationCount === 0 || setupStats.procurementCount === 0) && (
-        <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-blue-900">
-                Thiết lập Dự án mới (2 bước nhanh)
-              </h3>
-              <p className="text-xs text-blue-800/80">
-                Cấu hình Cây địa điểm và tạo Đơn nhập mua ở Bước 1 từ Danh mục sản phẩm chung (159 SP).
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-            {[
-              {
-                step: '1. Cây Địa điểm Triển khai',
-                done: setupStats.locationCount > 0,
-                desc: setupStats.locationCount > 0 ? `Đã có ${setupStats.locationCount} địa điểm` : 'Chưa có điểm nhận hàng',
-                tab: 'locations',
-                cta: 'Thiết lập Địa điểm'
-              },
-              {
-                step: '2. Tạo Đơn Nhập mua (B1)',
-                done: setupStats.procurementCount > 0,
-                desc: setupStats.procurementCount > 0 ? `Đã có ${setupStats.procurementCount} đơn nhập mua` : 'Chọn từ 159 SP hoặc Import Excel ngay tại B1',
-                tab: 'fulfillment',
-                cta: 'Mở Quy trình 5 Bước'
-              }
-            ].map((item) => (
-              <div
-                key={item.tab}
-                className={`rounded-lg border p-3 flex items-center justify-between gap-2 ${
-                  item.done ? 'bg-emerald-50/80 border-emerald-200' : 'bg-white border-blue-100'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className={`font-bold ${item.done ? 'text-emerald-800' : 'text-slate-900'}`}>
-                    {item.done ? '✓ ' : ''}{item.step}
-                  </div>
-                  <div className="text-[11px] text-slate-500 truncate">{item.desc}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab(item.tab)}
-                  className="shrink-0 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                >
-                  {item.cta}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* 4 Executive KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -251,7 +188,7 @@ export default function DashboardPage({
               onClick={() => onNavigateTab('fulfillment')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
             >
-              Mở Quy trình Cấp hàng (B1–B5) <ArrowRight className="w-3.5 h-3.5" />
+              Mở Quy trình Cấp hàng (B1–B4) <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-lg">

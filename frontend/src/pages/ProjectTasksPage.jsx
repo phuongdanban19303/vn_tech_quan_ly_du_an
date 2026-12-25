@@ -12,6 +12,7 @@ import {
   LayoutList,
   ListTodo,
   Lock,
+  NotebookPen,
   Paperclip,
   Pencil,
   Plus,
@@ -25,6 +26,14 @@ import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
 import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { SYSTEM_ROLE_LABELS, isLeader as checkIsLeader } from '../domain/auth-rbac.js';
+import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
+import DateTimeInput from '../components/Common/DateTimeInput.jsx';
+import {
+  endOfDayDatetimeLocalVn,
+  fromDatetimeLocalToIsoVn,
+  nowDatetimeLocalVn,
+  toDatetimeLocalVnWithDefault
+} from '../utils/dateTimeDefaults.js';
 import {
   PROJECT_TASK_PHASES,
   PROJECT_TASK_STATUSES,
@@ -52,7 +61,6 @@ const STEP_ORDER = [
   PROJECT_TASK_STEPS.B2,
   PROJECT_TASK_STEPS.B3,
   PROJECT_TASK_STEPS.B4,
-  PROJECT_TASK_STEPS.B5,
   PROJECT_TASK_STEPS.CHUNG
 ];
 
@@ -160,7 +168,9 @@ export default function ProjectTasksPage({
     title: '',
     description: '',
     assigneeId: '',
-    dueDate: ''
+    secondaryAssigneeId: '',
+    assigneeIds: [],
+    dueDate: endOfDayDatetimeLocalVn()
   });
 
   const [editForm, setEditForm] = useState({
@@ -168,11 +178,25 @@ export default function ProjectTasksPage({
     title: '',
     description: '',
     assigneeId: '',
+    secondaryAssigneeId: '',
+    assigneeIds: [],
     dueDate: '',
     status: PROJECT_TASK_STATUSES.IN_PROGRESS,
     resultNote: '',
     attachments: []
   });
+
+  const getTaskAssignees = (task) => {
+    const out = [];
+    if (Array.isArray(task?.assigneeIds)) {
+      for (const uid of task.assigneeIds) {
+        if (uid && !out.includes(uid)) out.push(uid);
+      }
+    }
+    if (task?.assigneeId && !out.includes(task.assigneeId)) out.unshift(task.assigneeId);
+    if (task?.secondaryAssigneeId && !out.includes(task.secondaryAssigneeId)) out.push(task.secondaryAssigneeId);
+    return out;
+  };
 
   const accessibleTasks = useMemo(() => {
     if (!isUnifiedWorkspace || (bidMap.size === 0 && projectMap.size === 0)) return tasks;
@@ -200,8 +224,9 @@ export default function ProjectTasksPage({
     let completed = 0;
     let mine = 0;
     for (const t of scopedTasks) {
-      if (!t.assigneeId) open += 1;
-      if (t.assigneeId && currentUser && t.assigneeId === currentUser.id) mine += 1;
+      const assignees = getTaskAssignees(t);
+      if (assignees.length === 0) open += 1;
+      if (currentUser && assignees.includes(currentUser.id)) mine += 1;
       if (t.status === PROJECT_TASK_STATUSES.COMPLETED) completed += 1;
       else if (t.status === PROJECT_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
     }
@@ -212,8 +237,9 @@ export default function ProjectTasksPage({
     const q = searchQuery.trim().toLowerCase();
     return scopedTasks.filter((t) => {
       if (!t) return false;
-      if (scopeFilter === 'open' && t.assigneeId) return false;
-      if (scopeFilter === 'mine' && (!currentUser || t.assigneeId !== currentUser.id)) return false;
+      const assignees = getTaskAssignees(t);
+      if (scopeFilter === 'open' && assignees.length > 0) return false;
+      if (scopeFilter === 'mine' && (!currentUser || !assignees.includes(currentUser.id))) return false;
       const taskPhase = t.phase || (isBiddingStepCode(t.stepCode) ? PROJECT_TASK_PHASES.PRE_PROJECT : PROJECT_TASK_PHASES.EXECUTION);
       if (phaseFilter !== 'ALL' && taskPhase !== phaseFilter) return false;
       if (stepFilter !== 'ALL' && t.stepCode !== stepFilter) return false;
@@ -276,12 +302,15 @@ export default function ProjectTasksPage({
 
   const handleOpenEdit = (task) => {
     setEditingTask(task);
+    const assignees = getTaskAssignees(task);
     setEditForm({
       stepCode: task.stepCode || PROJECT_TASK_STEPS.CHUNG,
       title: task.title || '',
       description: task.description || '',
-      assigneeId: task.assigneeId || '',
-      dueDate: task.dueDate || '',
+      assigneeId: assignees[0] || '',
+      secondaryAssigneeId: assignees[1] || '',
+      assigneeIds: assignees,
+      dueDate: toDatetimeLocalVnWithDefault(task.dueDate, false),
       status: task.status || PROJECT_TASK_STATUSES.PENDING,
       resultNote: task.resultNote || '',
       attachments: Array.isArray(task.attachments) ? [...task.attachments] : []
@@ -312,12 +341,18 @@ export default function ProjectTasksPage({
   const handleSaveCreate = async (e) => {
     e.preventDefault();
     await runSafe(async () => {
+      const allowMultiCreate = createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2';
+      const nextIds = allowMultiCreate
+        ? (Array.isArray(createForm.assigneeIds) ? createForm.assigneeIds : [])
+        : (createForm.assigneeId ? [createForm.assigneeId] : []);
       const payload = {
         stepCode: createForm.stepCode,
         title: createForm.title,
         description: createForm.description,
-        assigneeId: createForm.assigneeId || null,
-        dueDate: createForm.dueDate || null
+        assigneeId: nextIds[0] || createForm.assigneeId || null,
+        secondaryAssigneeId: allowMultiCreate ? (nextIds[1] || createForm.secondaryAssigneeId || null) : null,
+        assigneeIds: nextIds,
+        dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
       };
       if (isUnifiedWorkspace) {
         const chosenKey = createForm.targetScopeKey
@@ -337,7 +372,9 @@ export default function ProjectTasksPage({
         title: '',
         description: '',
         assigneeId: '',
-        dueDate: ''
+        secondaryAssigneeId: '',
+        assigneeIds: [],
+        dueDate: endOfDayDatetimeLocalVn()
       });
     });
   };
@@ -346,13 +383,19 @@ export default function ProjectTasksPage({
     e.preventDefault();
     if (!editingTask) return;
     await runSafe(async () => {
+      const allowMultiEdit = editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2';
+      const nextIds = allowMultiEdit
+        ? (Array.isArray(editForm.assigneeIds) ? editForm.assigneeIds : [])
+        : (editForm.assigneeId ? [editForm.assigneeId] : []);
       const patch = isLeader
         ? {
             stepCode: editForm.stepCode,
             title: editForm.title,
             description: editForm.description,
-            assigneeId: editForm.assigneeId || null,
-            dueDate: editForm.dueDate || null,
+            assigneeId: nextIds[0] || editForm.assigneeId || null,
+            secondaryAssigneeId: allowMultiEdit ? (nextIds[1] || editForm.secondaryAssigneeId || null) : null,
+            assigneeIds: nextIds,
+            dueDate: fromDatetimeLocalToIsoVn(editForm.dueDate),
             status: editForm.status,
             resultNote: editForm.resultNote,
             attachments: editForm.attachments
@@ -777,8 +820,9 @@ export default function ProjectTasksPage({
                           )}
 
                           {task.resultNote && (
-                            <div className="text-[11px] text-emerald-800 bg-emerald-50/60 border border-emerald-200 rounded-lg px-2 py-1">
-                              <strong>Kết quả:</strong> {task.resultNote}
+                            <div className="flex items-start gap-1.5 text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
+                              <NotebookPen className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
+                              <div><strong>Ghi chú / Kết quả:</strong> {task.resultNote}</div>
                             </div>
                           )}
 
@@ -820,7 +864,16 @@ export default function ProjectTasksPage({
                               </select>
                             ) : assignee ? (
                               <span className="text-[11px] text-slate-700 font-medium px-2 py-0.5 rounded bg-slate-100">
-                                {renderUserLabel(assignee)}
+                                Người thực hiện:{' '}
+                                {(task.stepCode === 'DT_B1' || task.stepCode === 'DT_B2')
+                                  ? getTaskAssignees(task)
+                                      .map((uid, i) => {
+                                        const u = userMap.get(uid);
+                                        if (u) return renderUserLabel(u);
+                                        return i === 0 ? (task.assigneeName || uid) : i === 1 ? (task.secondaryAssigneeName || uid) : uid;
+                                      })
+                                      .join(' & ')
+                                  : renderUserLabel(assignee)}
                               </span>
                             ) : null}
 
@@ -1000,7 +1053,7 @@ export default function ProjectTasksPage({
                       </span>
                       <div>
                         <h3 className={`text-xs font-bold ${isSoftLockedG2 ? 'text-amber-950' : 'text-sky-950'}`}>
-                          GĐ2: Triển khai (B1–B5)
+                          GĐ2: Triển khai (B1–B4)
                         </h3>
                         <p className={`text-[11px] ${isSoftLockedG2 ? 'text-amber-800' : 'text-sky-700/80'}`}>
                           {execGroups.reduce((s, g) => s + g.items.length, 0)} đầu việc
@@ -1066,7 +1119,7 @@ export default function ProjectTasksPage({
             </div>
             {isUnifiedWorkspace && (
               <div className="text-xs">
-                <label className="block font-semibold text-slate-700 mb-1">Gắn vào Gói thầu / Dự án *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Gắn vào Gói thầu / Dự án <span className="text-rose-500">*</span></label>
                 <select
                   aria-label="Gắn vào Gói thầu hoặc Dự án"
                   required
@@ -1080,35 +1133,56 @@ export default function ProjectTasksPage({
                 </select>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Thuộc Bước *</label>
-                <select
-                  value={createForm.stepCode}
-                  onChange={(e) => setCreateForm({ ...createForm, stepCode: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
-                >
-                  {STEP_ORDER.map((s) => (
-                    <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Giao nhân sự (hoặc bỏ trống)</label>
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">Thuộc Bước <span className="text-rose-500">*</span></label>
+              <select
+                value={createForm.stepCode}
+                onChange={(e) => setCreateForm({ ...createForm, stepCode: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+              >
+                {STEP_ORDER.map((s) => (
+                  <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2'
+                  ? 'Người thực hiện (có thể chọn nhiều người)'
+                  : 'Người thực hiện (hoặc bỏ trống)'}
+              </label>
+              {createForm.stepCode === 'DT_B1' || createForm.stepCode === 'DT_B2' ? (
+                <TaskAssigneeTabs
+                  users={activeUsers}
+                  assigneeIds={createForm.assigneeIds}
+                  onChangeAssigneeIds={(ids) => setCreateForm((prev) => ({
+                    ...prev,
+                    assigneeIds: ids,
+                    assigneeId: ids[0] || '',
+                    secondaryAssigneeId: ids[1] || ''
+                  }))}
+                  renderUserLabel={renderUserLabel}
+                />
+              ) : (
                 <select
                   value={createForm.assigneeId}
-                  onChange={(e) => setCreateForm({ ...createForm, assigneeId: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                  onChange={(e) => setCreateForm({
+                    ...createForm,
+                    assigneeId: e.target.value,
+                    secondaryAssigneeId: '',
+                    assigneeIds: e.target.value ? [e.target.value] : []
+                  })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white text-xs"
                 >
                   <option value="">-- Để trống (Chờ nhận việc) --</option>
                   {activeUsers.map((u) => (
                     <option key={u.id} value={u.id}>{renderUserLabel(u)}</option>
                   ))}
                 </select>
-              </div>
+              )}
             </div>
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -1128,12 +1202,13 @@ export default function ProjectTasksPage({
               />
             </div>
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến</label>
-              <input
-                type="date"
+              <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến (Ngày &amp; giờ)</label>
+              <DateTimeInput
+                ariaLabel="Hạn dự kiến"
+                defaultTime="endOfDay"
                 value={createForm.dueDate}
-                onChange={(e) => setCreateForm({ ...createForm, dueDate: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                onChange={(val) => setCreateForm({ ...createForm, dueDate: val })}
+                className="border-slate-300"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1157,35 +1232,56 @@ export default function ProjectTasksPage({
 
             {isLeader && (
               <>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Bước</label>
-                    <select
-                      value={editForm.stepCode}
-                      onChange={(e) => setEditForm({ ...editForm, stepCode: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
-                    >
-                      {STEP_ORDER.map((s) => (
-                        <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Người phụ trách</label>
+                <div className="text-xs">
+                  <label className="block font-semibold text-slate-700 mb-1">Bước</label>
+                  <select
+                    value={editForm.stepCode}
+                    onChange={(e) => setEditForm({ ...editForm, stepCode: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                  >
+                    {STEP_ORDER.map((s) => (
+                      <option key={s} value={s}>{PROJECT_TASK_STEP_LABELS[s]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2'
+                      ? 'Người thực hiện (có thể chọn nhiều người)'
+                      : 'Người thực hiện'}
+                  </label>
+                  {editForm.stepCode === 'DT_B1' || editForm.stepCode === 'DT_B2' ? (
+                    <TaskAssigneeTabs
+                      users={activeUsers}
+                      assigneeIds={editForm.assigneeIds}
+                      onChangeAssigneeIds={(ids) => setEditForm((prev) => ({
+                        ...prev,
+                        assigneeIds: ids,
+                        assigneeId: ids[0] || '',
+                        secondaryAssigneeId: ids[1] || ''
+                      }))}
+                      renderUserLabel={renderUserLabel}
+                    />
+                  ) : (
                     <select
                       value={editForm.assigneeId}
-                      onChange={(e) => setEditForm({ ...editForm, assigneeId: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                      onChange={(e) => setEditForm({
+                        ...editForm,
+                        assigneeId: e.target.value,
+                        secondaryAssigneeId: '',
+                        assigneeIds: e.target.value ? [e.target.value] : []
+                      })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white text-xs"
                     >
                       <option value="">-- Chờ nhận việc --</option>
                       {activeUsers.map((u) => (
                         <option key={u.id} value={u.id}>{renderUserLabel(u)}</option>
                       ))}
                     </select>
-                  </div>
+                  )}
                 </div>
                 <div className="text-xs">
-                  <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Tên đầu việc <span className="text-rose-500">*</span></label>
                   <input
                     type="text"
                     required
@@ -1205,12 +1301,13 @@ export default function ProjectTasksPage({
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến</label>
-                    <input
-                      type="date"
+                    <label className="block font-semibold text-slate-700 mb-1">Hạn dự kiến (Ngày &amp; giờ)</label>
+                    <DateTimeInput
+                      ariaLabel="Hạn dự kiến"
+                      defaultTime="endOfDay"
                       value={editForm.dueDate}
-                      onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                      onChange={(val) => setEditForm({ ...editForm, dueDate: val })}
+                      className="border-slate-300"
                     />
                   </div>
                 </div>

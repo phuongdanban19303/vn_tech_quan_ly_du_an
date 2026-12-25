@@ -257,6 +257,12 @@ public class BiddingService {
             }
             step1.put("assigneeId", nextAssignee);
         }
+        if (body.containsKey("secondaryAssigneeId")) {
+            String rawSec = asString(body.get("secondaryAssigneeId"));
+            String nextSec = rawSec == null || rawSec.isBlank() ? null : usersService.assertActiveUser(rawSec, "Người báo giá phụ").getId();
+            if (nextSec != null && nextSec.equals(asString(step1.get("assigneeId")))) nextSec = null;
+            step1.put("secondaryAssigneeId", nextSec);
+        }
         if (body.containsKey("startDate")) {
             step1.put("startDate", ValidationUtils.optionalIsoOrDate(asString(body.get("startDate")), "Ngày bắt đầu B1"));
         }
@@ -317,6 +323,12 @@ public class BiddingService {
             }
             step2.put("assigneeId", nextAssignee);
         }
+        if (body.containsKey("secondaryAssigneeId")) {
+            String rawSec = asString(body.get("secondaryAssigneeId"));
+            String nextSec = rawSec == null || rawSec.isBlank() ? null : usersService.assertActiveUser(rawSec, "Người lập dự toán phụ").getId();
+            if (nextSec != null && nextSec.equals(asString(step2.get("assigneeId")))) nextSec = null;
+            step2.put("secondaryAssigneeId", nextSec);
+        }
         if (body.containsKey("startDate")) {
             step2.put("startDate", ValidationUtils.optionalIsoOrDate(asString(body.get("startDate")), "Ngày bắt đầu B2"));
         }
@@ -373,19 +385,18 @@ public class BiddingService {
         if (body.containsKey("biddingStartAt")) {
             step3.put("biddingStartAt", ValidationUtils.optionalIsoOrDate(asString(body.get("biddingStartAt")), "Thời điểm bắt đầu đấu thầu"));
         }
-        if (body.containsKey("biddingDurationDays")) {
+        if (body.containsKey("biddingDurationDays") && body.get("biddingDurationDays") != null && !asString(body.get("biddingDurationDays")).isBlank()) {
             Integer days = asInt(body.get("biddingDurationDays"));
-            if (days == null || days < 1) {
-                throw DomainException.badRequest(ErrorCode.INVALID_BIDDING_DURATION, "Số ngày chuẩn bị đấu thầu phải là số nguyên >= 1.");
+            if (days != null && days >= 1) {
+                step3.put("biddingDurationDays", days);
             }
-            step3.put("biddingDurationDays", days);
         }
         if (body.containsKey("submissionDeadline")) {
             String newDeadline = ValidationUtils.optionalIsoOrDate(asString(body.get("submissionDeadline")), "Hạn nộp thầu");
             step3.put("submissionDeadline", newDeadline);
         }
 
-        // Auto-compute submissionDeadline (17:00+07:00) if biddingStartAt + biddingDurationDays provided without explicit deadline
+        // Auto-compute submissionDeadline if only biddingDurationDays provided, OR auto-compute biddingDurationDays from start->deadline
         String deadlineIso = asString(step3.get("submissionDeadline"));
         String startIso = asString(step3.get("biddingStartAt"));
         Integer durationDays = asInt(step3.get("biddingDurationDays"));
@@ -395,6 +406,14 @@ public class BiddingService {
             deadlineIso = String.format("%04d-%02d-%02dT17:00:00+07:00",
                     vnTarget.getYear(), vnTarget.getMonthValue(), vnTarget.getDayOfMonth());
             step3.put("submissionDeadline", deadlineIso);
+        } else if (deadlineIso != null && !deadlineIso.isBlank() && startIso != null && !startIso.isBlank()) {
+            Instant startInst = ValidationUtils.parseIsoOrDate(startIso, "Thời điểm bắt đầu đấu thầu");
+            Instant endInst = ValidationUtils.parseIsoOrDate(deadlineIso, "Hạn nộp thầu");
+            if (!endInst.isAfter(startInst)) {
+                throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Ngày kết thúc dự thầu phải sau ngày bắt đầu.");
+            }
+            long computedDays = Math.max(1L, ChronoUnit.DAYS.between(startInst, endInst));
+            step3.put("biddingDurationDays", (int) computedDays);
         }
 
         // Compute default targetDueAt (< submissionDeadline) for docs without targetDueAt, and validate existing targetDueAt
@@ -695,7 +714,6 @@ public class BiddingService {
             String signStatus = ValidationUtils.requireEnum(asString(body.get("signStatus")), Set.of("cho_ky", "da_ky"), "Trạng thái ký hợp đồng");
             if ("da_ky".equals(signStatus)) {
                 ValidationUtils.requireNonEmpty(asString(step4.get("signerId")), "Người ký hợp đồng");
-                ValidationUtils.requireNonEmpty(asString(step4.get("signedAt")), "Thời gian ký hợp đồng");
                 pkg.setOverallStatus("won_contract_signed");
             } else {
                 pkg.setOverallStatus("step4_contracting");
@@ -749,6 +767,24 @@ public class BiddingService {
         bidRepository.save(pkg);
 
         return Map.of("bidPackage", pkg, "project", project);
+    }
+
+    @Transactional
+    public Map<String, Object> delete(String authHeader, String bidId) {
+        authService.assertLeaderIfPresent(authHeader);
+        BidPackageEntity current = getOrThrow(bidId);
+        if (current.getLinkedProjectId() != null && !current.getLinkedProjectId().isBlank()) {
+            throw DomainException.badRequest(
+                    ErrorCode.INVALID_INPUT,
+                    "Gói thầu đã chuyển sang Dự án triển khai. Vui lòng xóa Dự án tương ứng."
+            );
+        }
+        List<ProjectTaskEntity> tasks = projectTaskRepository.findByBidPackageIdOrderBySortOrderAscCreatedAtAsc(current.getId());
+        if (!tasks.isEmpty()) {
+            projectTaskRepository.deleteAll(tasks);
+        }
+        bidRepository.delete(current);
+        return Map.of("deletedBidPackageId", current.getId());
     }
 
     private void assertStep1Approved(BidPackageEntity pkg) {
@@ -864,9 +900,13 @@ public class BiddingService {
         if (input == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu tài liệu đính kèm không hợp lệ.");
         }
+        boolean isHardCopy = "HARD_COPY".equalsIgnoreCase(asString(input.get("fileType")))
+                || "hardcopy://physical".equalsIgnoreCase(asString(input.get("storageRef")));
         String fileName = ValidationUtils.requireNonEmpty(asString(input.get("fileName")), "Tên file");
-        Long sizeBytes = asLong(input.get("sizeBytes"));
-        String ext = ValidationUtils.validateAttachmentExtensionAndSize(fileName, sizeBytes, allowedExt, stepLabel);
+        Long sizeBytes = isHardCopy ? 0L : asLong(input.get("sizeBytes"));
+        String ext = isHardCopy
+                ? ""
+                : ValidationUtils.validateAttachmentExtensionAndSize(fileName, sizeBytes, allowedExt, stepLabel);
 
         String uploadedBy = null;
         if (input.get("uploadedBy") != null && !asString(input.get("uploadedBy")).isBlank()) {
@@ -887,9 +927,13 @@ public class BiddingService {
         Map<String, Object> file = new LinkedHashMap<>();
         String providedId = input.get("id") != null && !asString(input.get("id")).isBlank()
                 ? asString(input.get("id")).trim()
-                : "file-" + UUID.randomUUID().toString().substring(0, 8);
+                : (isHardCopy ? "hardcopy-" : "file-") + UUID.randomUUID().toString().substring(0, 8);
         file.put("id", providedId);
         file.put("fileName", fileName);
+        if (isHardCopy) {
+            file.put("fileType", "HARD_COPY");
+            file.put("storageRef", "hardcopy://physical");
+        }
         String relativePath = com.yb04.backend.module.files.FileStorageService.sanitizeRelativePath(asString(input.get("relativePath")));
         if (!relativePath.isEmpty()) {
             file.put("relativePath", relativePath);

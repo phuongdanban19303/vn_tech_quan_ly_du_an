@@ -592,7 +592,7 @@ export default function ProjectDocumentsPage({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Chọn nhiều tệp hoặc nguyên thư mục *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Chọn nhiều tệp hoặc nguyên thư mục <span className="text-rose-500">*</span></label>
               <SmartFileUploader
                 buttonLabel="Chọn nhiều file"
                 onUploadFile={handleUploadSingleDocFile}
@@ -638,7 +638,7 @@ export default function ProjectDocumentsPage({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Dự án / Gói thầu *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Dự án / Gói thầu <span className="text-rose-500">*</span></label>
               <select
                 required
                 value={createForm.targetKey}
@@ -653,7 +653,7 @@ export default function ProjectDocumentsPage({
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Bước *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Bước <span className="text-rose-500">*</span></label>
                 <select
                   value={createForm.stepCode}
                   onChange={(e) => setCreateForm({ ...createForm, stepCode: e.target.value })}
@@ -665,7 +665,7 @@ export default function ProjectDocumentsPage({
                 </select>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Loại tài liệu *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Loại tài liệu <span className="text-rose-500">*</span></label>
                 <select
                   value={createForm.docType}
                   onChange={(e) => setCreateForm({ ...createForm, docType: e.target.value })}
@@ -679,7 +679,7 @@ export default function ProjectDocumentsPage({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Tên tài liệu *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Tên tài liệu <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required

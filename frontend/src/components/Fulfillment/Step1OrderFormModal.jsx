@@ -1,8 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 import {
   AlertTriangle,
   Building2,
+  ChevronDown,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   MapPin,
@@ -25,6 +26,28 @@ import { formatVnd } from '../../utils/formatters.js';
 import { readXlsxRowsFromArrayBuffer } from '../../utils/xlsxReader.js';
 import { downloadXlsxTemplate } from '../../utils/xlsxWriter.js';
 import LocationTreeSelect from '../Common/LocationTreeSelect.jsx';
+
+const TAX_OPTIONS = [
+  { id: 'VAT', label: 'Có thuế (VAT)' },
+  { id: 'TRUC_TIEP', label: 'Thu trực tiếp' },
+  { id: 'KHONG_CO', label: 'Không có thuế' }
+];
+
+const DOC_FLAG_OPTIONS = [
+  { id: 'HD_VAO', label: 'HĐ đầu vào' },
+  { id: 'CO_CQ', label: 'CO-CQ' },
+  { id: 'GTCNXX', label: 'CN xuất xưởng' },
+  { id: 'KHAC', label: 'Giấy tờ khác' }
+];
+
+function normalizeDocFlags(docs = []) {
+  const result = new Set();
+  for (const d of Array.isArray(docs) ? docs : []) {
+    if (d === 'CO' || d === 'CQ' || d === 'CO_CQ') result.add('CO_CQ');
+    else if (d) result.add(d);
+  }
+  return Array.from(result);
+}
 
 function computeNextPoCode(projectCode, procurements = []) {
   const existing = new Set((procurements || []).map((p) => String(p.code || '').toUpperCase()));
@@ -67,13 +90,19 @@ export default function Step1OrderFormModal({
   const initSelectedMap = () => {
     const map = {};
     if (editingBatch && Array.isArray(editingBatch.items)) {
+      const legacyTax = editingBatch.taxType || 'VAT';
+      const legacyDocs = Array.isArray(editingBatch.expectedDocTypes) ? editingBatch.expectedDocTypes : [];
+      const legacyWarranty = Boolean(editingBatch.hasWarranty);
       for (const it of editingBatch.items) {
         const alloc = it.allocationId ? (allocations || []).find((a) => a.id === it.allocationId) : null;
         const pid = it.productId || alloc?.productId;
         if (!pid) continue;
         map[pid] = {
           qty: Number(it.qty) || 1,
-          unitPrice: Number(it.unitPrice ?? 0)
+          unitPrice: Number(it.unitPrice ?? 0),
+          taxType: it.taxType || legacyTax,
+          expectedDocTypes: normalizeDocFlags(Array.isArray(it.expectedDocTypes) ? it.expectedDocTypes : legacyDocs),
+          hasWarranty: it.hasWarranty !== undefined ? Boolean(it.hasWarranty) : legacyWarranty
         };
       }
     }
@@ -88,19 +117,18 @@ export default function Step1OrderFormModal({
     supplierId: editingBatch?.supplierId || supplierList[0]?.id || '',
     orderedAt: editingBatch?.orderedAt || new Date().toISOString().slice(0, 10),
     supplierPromisedAt: editingBatch?.supplierPromisedAt || '',
-    deliveryDestinationType: editingBatch?.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE,
+    deliveryDestinationType: editingBatch?.deliveryDestinationType
+      || (leafLocations.length > 0 ? DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE : DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE),
     destinationLocationNodeId: editingBatch?.destinationLocationNodeId || leafLocations[0]?.id || '',
     hubLocationNote: editingBatch?.hubLocationNote || 'Kho chính Công ty',
     destinationContactName: editingBatch?.destinationContactName || '',
-    taxType: editingBatch?.taxType || 'VAT',
-    expectedDocTypes: Array.isArray(editingBatch?.expectedDocTypes) ? [...editingBatch.expectedDocTypes] : [],
-    hasWarranty: Boolean(editingBatch?.hasWarranty),
     destinationContactPhone: editingBatch?.destinationContactPhone || '',
     routeNote: editingBatch?.routeNote || '',
     note: editingBatch?.note || ''
   }));
 
   const [selectedMap, setSelectedMap] = useState(initSelectedMap);
+  const [productsOpen, setProductsOpen] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const [itemFilter, setItemFilter] = useState('all'); // all | selected | shortage | imported | domestic
   const [importFeedback, setImportFeedback] = useState('');
@@ -139,7 +167,10 @@ export default function Step1OrderFormModal({
         unitPrice,
         lineTotal: Math.round(qty * unitPrice * 100) / 100,
         originType: prod?.originType || 'DOMESTIC_VN',
-        requiresInstallation: prod ? prod.defaultRequiresInstallation !== false : true
+        requiresInstallation: prod ? prod.defaultRequiresInstallation !== false : true,
+        taxType: v.taxType || 'VAT',
+        expectedDocTypes: Array.isArray(v.expectedDocTypes) ? [...v.expectedDocTypes] : [],
+        hasWarranty: Boolean(v.hasWarranty)
       };
     });
 
@@ -155,7 +186,10 @@ export default function Step1OrderFormModal({
         const shortage = shortageByProductId.get(prod.id);
         next[prod.id] = {
           qty: shortage && shortage > 0 ? shortage : 1,
-          unitPrice: Number(prod.unitPriceVat || 0)
+          unitPrice: Number(prod.unitPriceVat || 0),
+          taxType: 'VAT',
+          expectedDocTypes: [],
+          hasWarranty: false
         };
       }
       return next;
@@ -164,9 +198,30 @@ export default function Step1OrderFormModal({
 
   const updateProductField = (prod, field, rawVal) => {
     setSelectedMap((prev) => {
-      const current = prev[prod.id] || { qty: 1, unitPrice: Number(prod.unitPriceVat || 0) };
-      const nextVal = field === 'qty' ? Math.max(1, Number(rawVal) || 1) : Math.max(0, Number(rawVal) || 0);
-      return { ...prev, [prod.id]: { ...current, [field]: nextVal } };
+      const current = prev[prod.id] || {
+        qty: 1,
+        unitPrice: Number(prod.unitPriceVat || 0),
+        taxType: 'VAT',
+        expectedDocTypes: [],
+        hasWarranty: false
+      };
+      if (field === 'qty') {
+        return { ...prev, [prod.id]: { ...current, qty: Math.max(1, Number(rawVal) || 1) } };
+      }
+      if (field === 'unitPrice') {
+        return { ...prev, [prod.id]: { ...current, unitPrice: Math.max(0, Number(rawVal) || 0) } };
+      }
+      return { ...prev, [prod.id]: { ...current, [field]: rawVal } };
+    });
+  };
+
+  const toggleProductDocType = (prod, docId, checked) => {
+    setSelectedMap((prev) => {
+      const current = prev[prod.id];
+      if (!current) return prev;
+      const docs = Array.isArray(current.expectedDocTypes) ? current.expectedDocTypes : [];
+      const nextDocs = checked ? Array.from(new Set([...docs, docId])) : docs.filter((d) => d !== docId);
+      return { ...prev, [prod.id]: { ...current, expectedDocTypes: nextDocs } };
     });
   };
 
@@ -201,7 +256,13 @@ export default function Step1OrderFormModal({
         setSelectedMap((prev) => {
           const next = { ...prev };
           for (const it of parsed.validItems) {
-            next[it.productId] = { qty: it.qty, unitPrice: it.unitPrice };
+            next[it.productId] = {
+              qty: it.qty,
+              unitPrice: it.unitPrice,
+              taxType: it.taxType || 'KHONG_CO',
+              expectedDocTypes: normalizeDocFlags(it.expectedDocTypes),
+              hasWarranty: Boolean(it.hasWarranty)
+            };
           }
           return next;
         });
@@ -236,6 +297,16 @@ export default function Step1OrderFormModal({
         : `Đơn ${selectedEntries[0].productName} & ${selectedEntries.length - 1} MH khác`
     );
 
+    const destType = form.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE;
+    if (destType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && !form.destinationLocationNodeId) {
+      setErrorMsg('TH1 (Điểm lắp đặt): vui lòng chọn điểm lắp đặt trên Cây địa điểm dự án.');
+      return;
+    }
+    if (destType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && !String(form.hubLocationNote || '').trim()) {
+      setErrorMsg('TH3 (Điểm tập kết khác): vui lòng nhập tên & địa chỉ điểm tập kết.');
+      return;
+    }
+
     const payload = {
       code: form.code.trim().toUpperCase(),
       batchName: autoName,
@@ -247,17 +318,21 @@ export default function Step1OrderFormModal({
       supplierId: form.supplierId,
       orderedAt: form.orderedAt,
       supplierPromisedAt: form.supplierPromisedAt || null,
-      deliveryDestinationType: form.destinationLocationNodeId
-        ? DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE
-        : DELIVERY_DESTINATION_TYPES.OTHER_HUB,
-      destinationLocationNodeId: form.destinationLocationNodeId || null,
-      hubLocationNote: '',
+      deliveryDestinationType: destType,
+      destinationLocationNodeId:
+        destType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE
+          ? (form.destinationLocationNodeId || null)
+          : null,
+      hubLocationNote:
+        destType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
+          ? (String(form.hubLocationNote || '').trim() || 'Kho chính Công ty')
+          : (destType === DELIVERY_DESTINATION_TYPES.OTHER_HUB ? String(form.hubLocationNote || '').trim() : ''),
       destinationContactName: '',
       destinationContactPhone: '',
       routeNote: form.routeNote.trim(),
-      taxType: form.taxType,
-      expectedDocTypes: form.expectedDocTypes,
-      hasWarranty: Boolean(form.hasWarranty),
+      taxType: selectedEntries[0]?.taxType || 'VAT',
+      expectedDocTypes: [],
+      hasWarranty: selectedEntries.some((it) => it.hasWarranty),
       note: form.note.trim(),
       items: selectedEntries
     };
@@ -309,7 +384,7 @@ export default function Step1OrderFormModal({
           {/* Row 1: General PO Info */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Mã đơn *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Mã đơn <span className="text-rose-500">*</span></label>
               <input
                 type="text"
                 required
@@ -333,7 +408,7 @@ export default function Step1OrderFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Người đảm nhận *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Người đảm nhận <span className="text-rose-500">*</span></label>
               <select
                 required
                 value={form.assigneeId}
@@ -342,13 +417,13 @@ export default function Step1OrderFormModal({
               >
                 {activeUsers.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.fullName} ({SYSTEM_ROLE_LABELS[u.systemRole] || SYSTEM_ROLE_LABELS.STAFF})
+                    {u.fullName}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Nhà cung cấp *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Nhà cung cấp <span className="text-rose-500">*</span></label>
               <select
                 required
                 value={form.supplierId}
@@ -362,7 +437,7 @@ export default function Step1OrderFormModal({
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ngày đặt *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày đặt <span className="text-rose-500">*</span></label>
                 <input
                   type="date"
                   required
@@ -383,26 +458,97 @@ export default function Step1OrderFormModal({
             </div>
           </div>
 
-          {/* Install Location (from Location Tree) */}
+          {/* 3-Case Supplier Delivery Destination (same flow as Step 2) */}
           <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 space-y-2.5">
             <div className="font-bold text-slate-900 flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-blue-600" />
-              Địa điểm lắp đặt của đơn hàng (Cây địa điểm)
+              Địa điểm Nhà cung cấp bàn giao hàng (3 trường hợp) <span className="text-rose-500">*</span>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                { type: DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE, label: 'TH1: Điểm lắp đặt', icon: MapPin },
+                { type: DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE, label: 'TH2: Kho Công ty', icon: Building2 },
+                { type: DELIVERY_DESTINATION_TYPES.OTHER_HUB, label: 'TH3: Điểm tập kết khác', icon: Warehouse }
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const active = (form.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE) === opt.type;
+                return (
+                  <button
+                    key={opt.type}
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        deliveryDestinationType: opt.type,
+                        hubLocationNote:
+                          opt.type === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
+                            ? 'Kho chính Công ty'
+                            : (opt.type === DELIVERY_DESTINATION_TYPES.OTHER_HUB && prev.hubLocationNote === 'Kho chính Công ty'
+                              ? ''
+                              : prev.hubLocationNote)
+                      }))
+                    }
+                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer ${active
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                      }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white rounded-lg p-3 border border-blue-100">
-              <div className="sm:col-span-2">
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Chọn Điểm lắp đặt / Điểm trường (Cây địa điểm dự án)
-                </label>
-                <LocationTreeSelect
-                  locations={projectLocations}
-                  value={form.destinationLocationNodeId}
-                  onChange={(locId) => setForm({ ...form, destinationLocationNodeId: locId })}
-                  leafOnly
-                />
-              </div>
+              {(form.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE) === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Chọn Điểm lắp đặt / Điểm trường (Cây địa điểm dự án) <span className="text-rose-500">*</span>
+                  </label>
+                  <LocationTreeSelect
+                    locations={projectLocations}
+                    value={form.destinationLocationNodeId}
+                    onChange={(locId) => setForm({ ...form, destinationLocationNodeId: locId })}
+                    leafOnly
+                  />
+                </div>
+              )}
+
+              {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE && (
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Kho Công ty nhận hàng
+                  </label>
+                  <input
+                    type="text"
+                    value={form.hubLocationNote || 'Kho chính Công ty'}
+                    onChange={(e) => setForm({ ...form, hubLocationNote: e.target.value })}
+                    placeholder="Kho chính Công ty"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                  />
+                </div>
+              )}
+
+              {form.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB && (
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Tên &amp; Địa chỉ Điểm tập kết khác <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.hubLocationNote}
+                    onChange={(e) => setForm({ ...form, hubLocationNote: e.target.value })}
+                    placeholder="VD: Kho tạm UBND xã Yên Bài..."
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                  />
+                </div>
+              )}
+
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ghi chú địa điểm lắp đặt</label>
+                <label className="block font-semibold text-slate-700 mb-1">Ghi chú địa điểm / giao nhận</label>
                 <input
                   type="text"
                   value={form.routeNote}
@@ -414,12 +560,24 @@ export default function Step1OrderFormModal({
             </div>
           </div>
 
-          {/* 159-Item Product Picker + Direct Excel Import */}
+          {/* 159-Item Product Picker + Direct Excel Import (collapsed until clicked) */}
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <div className="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="font-bold text-slate-900">
-                Chọn Mặt hàng từ Danh mục ({activeProducts.length} SP) — Đã chọn {selectedEntries.length} mặt hàng
-              </div>
+              <button
+                type="button"
+                aria-expanded={productsOpen}
+                onClick={() => setProductsOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 font-bold text-slate-900 hover:text-blue-700 cursor-pointer text-left"
+              >
+                {productsOpen ? (
+                  <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                )}
+                <span>
+                  Chọn Mặt hàng từ Danh mục ({activeProducts.length} SP) — Đã chọn {selectedEntries.length} mặt hàng
+                </span>
+              </button>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -447,126 +605,205 @@ export default function Step1OrderFormModal({
               </div>
             </div>
 
-            <div className="p-2.5 border-b border-slate-100 flex flex-wrap items-center gap-2 bg-white">
-              <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={itemSearch}
-                  onChange={(e) => setItemSearch(e.target.value)}
-                  placeholder="Tìm nhanh theo Mã SP hoặc Tên mặt hàng..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {[
-                  { id: 'all', label: `Tất cả (${activeProducts.length})` },
-                  { id: 'selected', label: `Đã chọn (${selectedEntries.length})` },
-                  ...(allocations.length > 0 ? [{ id: 'shortage', label: 'Thiếu theo HĐ' }] : []),
-                  { id: 'imported', label: 'Nhập khẩu' },
-                  { id: 'domestic', label: 'SX VN' }
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setItemFilter(tab.id)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${itemFilter === tab.id
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
+            {!productsOpen && selectedEntries.length > 0 && (
+              <div className="px-3.5 py-2 bg-white flex flex-wrap gap-1.5 text-[11px]">
+                {selectedEntries.slice(0, 8).map((it) => (
+                  <span
+                    key={it.productId}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-800 font-medium"
                   >
-                    {tab.label}
-                  </button>
+                    {it.sku || it.productName} × {it.qty}
+                  </span>
                 ))}
+                {selectedEntries.length > 8 && (
+                  <span className="px-2 py-0.5 text-slate-500">
+                    +{selectedEntries.length - 8} mặt hàng khác...
+                  </span>
+                )}
               </div>
-            </div>
+            )}
 
-            <div className="max-h-64 overflow-y-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="py-2 px-2.5 w-8">Chọn</th>
-                    <th className="py-2 px-2.5">Mã SP</th>
-                    <th className="py-2 px-2.5">Tên sản phẩm</th>
-                    <th className="py-2 px-2.5 w-24 text-right">Số lượng</th>
-                    <th className="py-2 px-2.5 w-32 text-right">Đơn giá (đ)</th>
-                    <th className="py-2 px-2.5 w-32 text-right">Thành tiền</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredProducts.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-6 text-center text-slate-400">
-                        {activeProducts.length === 0
-                          ? 'Chưa có sản phẩm trong Danh mục Sản phẩm chung. Hãy vào mục "Danh mục Sản phẩm" để import danh sách 159 SP trước.'
-                          : 'Không tìm thấy mặt hàng nào khớp bộ lọc.'}
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredProducts.map((prod) => {
-                      const picked = selectedMap[prod.id];
-                      const shortage = shortageByProductId.get(prod.id);
-                      const lineTotal = picked ? (Number(picked.qty) || 0) * (Number(picked.unitPrice) || 0) : 0;
-                      return (
-                        <tr key={prod.id} className={picked ? 'bg-blue-50/50' : 'hover:bg-slate-50'}>
-                          <td className="py-1.5 px-2.5">
-                            <input
-                              type="checkbox"
-                              aria-label={`Chọn ${prod.sku}`}
-                              checked={Boolean(picked)}
-                              onChange={() => toggleProduct(prod)}
-                              className="cursor-pointer"
-                            />
-                          </td>
-                          <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-700">{prod.sku}</td>
-                          <td className="py-1.5 px-2.5">
-                            <div className="font-medium text-slate-900">{prod.name}</div>
-                            <div className="text-[10px] text-slate-500 flex flex-wrap gap-1.5">
-                              <span>{prod.unit || 'Chiếc'}</span>
-                              <span>· {prod.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX VN'}</span>
-                              {shortage > 0 && (
-                                <span className="text-amber-700 font-semibold">· HĐ còn thiếu {shortage}</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-1.5 px-2.5 text-right">
-                            {picked ? (
-                              <input
-                                type="number"
-                                min="1"
-                                aria-label={`Số lượng ${prod.sku}`}
-                                value={picked.qty}
-                                onChange={(e) => updateProductField(prod, 'qty', e.target.value)}
-                                className="w-20 text-right rounded border border-blue-300 bg-white px-2 py-1 text-xs font-semibold"
-                              />
-                            ) : (
-                              <span className="text-slate-300">—</span>
-                            )}
-                          </td>
-                          <td className="py-1.5 px-2.5 text-right">
-                            {picked ? (
-                              <input
-                                type="number"
-                                min="0"
-                                aria-label={`Đơn giá ${prod.sku}`}
-                                value={picked.unitPrice}
-                                onChange={(e) => updateProductField(prod, 'unitPrice', e.target.value)}
-                                className="w-28 text-right rounded border border-blue-300 bg-white px-2 py-1 text-xs tabular-nums"
-                              />
-                            ) : (
-                              <span className="text-slate-400 tabular-nums">{formatVnd(prod.unitPriceVat || 0)}</span>
-                            )}
-                          </td>
-                          <td className="py-1.5 px-2.5 text-right font-semibold tabular-nums text-blue-700">
-                            {picked ? formatVnd(lineTotal) : '—'}
+            {productsOpen && (
+              <>
+                <div className="p-2.5 border-b border-slate-100 flex flex-wrap items-center gap-2 bg-white">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={itemSearch}
+                      onChange={(e) => setItemSearch(e.target.value)}
+                      placeholder="Tìm nhanh theo Mã SP hoặc Tên mặt hàng..."
+                      className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { id: 'all', label: `Tất cả (${activeProducts.length})` },
+                      { id: 'selected', label: `Đã chọn (${selectedEntries.length})` },
+                      ...(allocations.length > 0 ? [{ id: 'shortage', label: 'Thiếu theo HĐ' }] : []),
+                      { id: 'imported', label: 'Nhập khẩu' },
+                      { id: 'domestic', label: 'SX VN' }
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setItemFilter(tab.id)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${itemFilter === tab.id
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="max-h-64 overflow-y-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
+                      <tr>
+                        <th className="py-2 px-2.5 w-8">Chọn</th>
+                        <th className="py-2 px-2.5">Mã SP</th>
+                        <th className="py-2 px-2.5">Tên sản phẩm</th>
+                        <th className="py-2 px-2.5 w-24 text-right">Số lượng</th>
+                        <th className="py-2 px-2.5 w-32 text-right">Đơn giá (đ)</th>
+                        <th className="py-2 px-2.5 w-32 text-right">Thành tiền</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredProducts.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-slate-400">
+                            {activeProducts.length === 0
+                              ? 'Chưa có sản phẩm trong Danh mục Sản phẩm chung. Hãy vào mục "Danh mục Sản phẩm" để import danh sách 159 SP trước.'
+                              : 'Không tìm thấy mặt hàng nào khớp bộ lọc.'}
                           </td>
                         </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                      ) : (
+                        filteredProducts.map((prod) => {
+                          const picked = selectedMap[prod.id];
+                          const shortage = shortageByProductId.get(prod.id);
+                          const lineTotal = picked ? (Number(picked.qty) || 0) * (Number(picked.unitPrice) || 0) : 0;
+                          return (
+                            <React.Fragment key={prod.id}>
+                              <tr className={picked ? 'bg-blue-50/50' : 'hover:bg-slate-50'}>
+                                <td className="py-1.5 px-2.5">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Chọn ${prod.sku}`}
+                                    checked={Boolean(picked)}
+                                    onChange={() => toggleProduct(prod)}
+                                    className="cursor-pointer"
+                                  />
+                                </td>
+                                <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-700">{prod.sku}</td>
+                                <td className="py-1.5 px-2.5">
+                                  <div className="font-medium text-slate-900">{prod.name}</div>
+                                  <div className="text-[10px] text-slate-500 flex flex-wrap gap-1.5">
+                                    <span>{prod.unit || 'Chiếc'}</span>
+                                    <span>· {prod.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX VN'}</span>
+                                    {shortage > 0 && (
+                                      <span className="text-amber-700 font-semibold">· HĐ còn thiếu {shortage}</span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-1.5 px-2.5 text-right">
+                                  {picked ? (
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      aria-label={`Số lượng ${prod.sku}`}
+                                      value={picked.qty}
+                                      onChange={(e) => updateProductField(prod, 'qty', e.target.value)}
+                                      className="w-20 text-right rounded border border-blue-300 bg-white px-2 py-1 text-xs font-semibold"
+                                    />
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
+                                </td>
+                                <td className="py-1.5 px-2.5 text-right">
+                                  {picked ? (
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      aria-label={`Đơn giá ${prod.sku}`}
+                                      value={picked.unitPrice}
+                                      onChange={(e) => updateProductField(prod, 'unitPrice', e.target.value)}
+                                      className="w-28 text-right rounded border border-blue-300 bg-white px-2 py-1 text-xs tabular-nums"
+                                    />
+                                  ) : (
+                                    <span className="text-slate-400 tabular-nums">{formatVnd(prod.unitPriceVat || 0)}</span>
+                                  )}
+                                </td>
+                                <td className="py-1.5 px-2.5 text-right font-semibold tabular-nums text-blue-700">
+                                  {picked ? formatVnd(lineTotal) : '—'}
+                                </td>
+                              </tr>
+                              {picked && (
+                                <tr className="bg-blue-50/40">
+                                  <td />
+                                  <td colSpan={5} className="px-2.5 pb-2 pt-0.5">
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px] bg-white/90 border border-blue-100 rounded-lg px-2.5 py-1.5">
+                                      <select
+                                        aria-label={`Thuế ${prod.sku}`}
+                                        value={picked.taxType || 'VAT'}
+                                        onChange={(e) => updateProductField(prod, 'taxType', e.target.value)}
+                                        className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                                      >
+                                        {TAX_OPTIONS.map((opt) => (
+                                          <option key={opt.id} value={opt.id}>{opt.label}</option>
+                                        ))}
+                                      </select>
+                                      <span className="text-slate-300">|</span>
+                                      {DOC_FLAG_OPTIONS.map((docOpt) => {
+                                        const checked = (picked.expectedDocTypes || []).includes(docOpt.id);
+                                        return (
+                                          <label
+                                            key={docOpt.id}
+                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border cursor-pointer transition-colors ${checked
+                                              ? 'bg-indigo-50 border-indigo-300 text-indigo-800 font-semibold'
+                                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                              }`}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              aria-label={`${docOpt.label} ${prod.sku}`}
+                                              checked={checked}
+                                              onChange={(e) => toggleProductDocType(prod, docOpt.id, e.target.checked)}
+                                            />
+                                            <span>{docOpt.label}</span>
+                                          </label>
+                                        );
+                                      })}
+                                      <span className="text-slate-300">|</span>
+                                      <label
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border cursor-pointer transition-colors ${picked.hasWarranty
+                                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
+                                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                          }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          aria-label={`Bảo hành ${prod.sku}`}
+                                          checked={Boolean(picked.hasWarranty)}
+                                          onChange={(e) => updateProductField(prod, 'hasWarranty', e.target.checked)}
+                                        />
+                                        <span>Có bảo hành</span>
+                                      </label>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
 
             <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-600">
@@ -578,100 +815,16 @@ export default function Step1OrderFormModal({
             </div>
           </div>
 
-          {/* Tax & Supplier Documents Checklist */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
-            <div>
-              <label className="block font-semibold text-slate-800 mb-1.5">Thuế Nhà cung cấp</label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { id: 'VAT', label: 'Có thuế (VAT)' },
-                  { id: 'TRUC_TIEP', label: 'Thu trực tiếp' },
-                  { id: 'KHONG_CO', label: 'Không có thuế' }
-                ].map((opt) => {
-                  const active = form.taxType === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setForm((prev) => ({ ...prev, taxType: opt.id }))}
-                      className={`px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${active
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
-                        }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-800 mb-1">
-                Hồ sơ / Giấy tờ NCC cung cấp <span className="font-normal text-slate-500">(tích chọn để theo dõi, không cần tải file ngay)</span>
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { id: 'HD_VAO', label: 'Hóa đơn đầu vào' },
-                  { id: 'CO', label: 'CO' },
-                  { id: 'CQ', label: 'CQ' },
-                  { id: 'GTCNXX', label: 'Giấy CN xuất xưởng' },
-                  { id: 'KHAC', label: 'Giấy tờ khác' }
-                ].map((docOpt) => {
-                  const checked = form.expectedDocTypes.includes(docOpt.id);
-                  return (
-                    <label
-                      key={docOpt.id}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${checked
-                        ? 'bg-indigo-50 border-indigo-300 text-indigo-800 font-semibold'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          const isChecked = e.target.checked;
-                          setForm((prev) => ({
-                            ...prev,
-                            expectedDocTypes: isChecked
-                              ? [...prev.expectedDocTypes, docOpt.id]
-                              : prev.expectedDocTypes.filter((d) => d !== docOpt.id)
-                          }));
-                        }}
-                      />
-                      {docOpt.label}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-800 mb-1">Bảo hành từ Nhà cung cấp</label>
-              <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${form.hasWarranty
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
-                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(form.hasWarranty)}
-                  onChange={(e) => setForm((prev) => ({ ...prev, hasWarranty: e.target.checked }))}
-                />
-                Có bảo hành
-              </label>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-800 mb-1">Ghi chú lô hàng</label>
-              <input
-                type="text"
-                value={form.note}
-                onChange={(e) => setForm({ ...form, note: e.target.value })}
-                placeholder="VD: Tivi có bảo hành nhưng không có CNSX, chăn màn không có bảo hành..."
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
-              />
-            </div>
+          {/* Optional Order Note */}
+          <div>
+            <label className="block font-semibold text-slate-800 mb-1">Ghi chú lô hàng</label>
+            <input
+              type="text"
+              value={form.note}
+              onChange={(e) => setForm({ ...form, note: e.target.value })}
+              placeholder="Ghi chú thêm cho đơn nhập mua (nếu có)..."
+              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+            />
           </div>
         </div>
 

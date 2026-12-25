@@ -37,6 +37,10 @@ export default function SmartFileUploader({
   existingFiles = [],
   concurrency = DEFAULT_UPLOAD_CONCURRENCY,
   compact = true,
+  allowHardCopy = true,
+  hardCopyButtonLabel = '+ Bản cứng (Giấy)',
+  hardCopyLabel = 'Bản cứng (Giấy)',
+  hardCopyButtonClass = 'bg-amber-50 border-amber-300 hover:bg-amber-100 text-amber-800',
   onUploadFile,
   onError
 }) {
@@ -199,6 +203,25 @@ export default function SmartFileUploader({
     setPhase('done');
   };
 
+  const handleAddHardCopy = async () => {
+    if (!onUploadFile || disabled || singleBusy) return;
+    setSingleBusy(true);
+    setInlineNotice('');
+    try {
+      const hardCopyFile = new File([hardCopyLabel], `${hardCopyLabel}.txt`, {
+        type: 'application/x-hard-copy'
+      });
+      Object.defineProperty(hardCopyFile, '__isHardCopy', { value: true });
+      await onUploadFile(hardCopyFile, { relativePath: '', isHardCopy: true });
+    } catch (err) {
+      const msg = err?.message || 'Không thể đánh dấu bản cứng.';
+      setInlineNotice(msg);
+      onError?.(msg);
+    } finally {
+      setSingleBusy(false);
+    }
+  };
+
   const handleStartUpload = () => {
     const chosen = allSelectableEntries.filter((e) => selectedIds.has(e.id));
     if (chosen.length === 0) return;
@@ -309,6 +332,18 @@ export default function SmartFileUploader({
             >
               <FolderUp className="w-3 h-3" />
               {folderButtonLabel}
+            </button>
+          )}
+
+          {allowHardCopy && onUploadFile && (
+            <button
+              type="button"
+              disabled={disabled || singleBusy}
+              onClick={handleAddHardCopy}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${hardCopyButtonClass}`}
+            >
+              <FileText className="w-3 h-3" />
+              {hardCopyButtonLabel}
             </button>
           )}
         </div>

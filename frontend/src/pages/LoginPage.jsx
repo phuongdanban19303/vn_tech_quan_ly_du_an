@@ -120,7 +120,7 @@ export default function LoginPage({ users = [], onLogin, onQuickLogin, backendMo
                 <Layers className="w-4 h-4 text-blue-300" />
               </div>
               <div>
-                <div className="text-xs font-bold text-white">Quy trình Đấu thầu 4 Bước &amp; Cấp hàng 5 Bước</div>
+                <div className="text-xs font-bold text-white">Quy trình Đấu thầu 4 Bước &amp; Cấp hàng 4 Bước</div>
                 <div className="text-[11px] text-slate-300 mt-0.5">
                   Kiểm soát tiến độ theo lô hàng, kho tạm, chi phí ngoài và hạn nội bộ rõ ràng.
                 </div>

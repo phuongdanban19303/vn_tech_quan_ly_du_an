@@ -65,23 +65,13 @@ public class ProjectTasksService {
     );
 
     private static final List<TemplateDef> DEFAULT_EXECUTION_TEMPLATE = List.of(
-            new TemplateDef(PHASE_EXECUTION, "B1", 1, "Rà soát danh mục & định mức hàng hóa hợp đồng",
-                    "Kiểm tra mã hàng, số lượng theo hợp đồng và chuẩn bị định mức đối soát."),
-            new TemplateDef(PHASE_EXECUTION, "B1", 2, "Lập Đơn nhập mua & đặt hàng Nhà cung cấp",
-                    "Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao và địa điểm nhận hàng (TH1/TH2/TH3)."),
-            new TemplateDef(PHASE_EXECUTION, "B1", 3, "Thu thập Hóa đơn đầu vào & CO-CQ / GTCNXX",
-                    "Kiểm tra và tải lên đầy đủ chứng từ đầu vào khi hàng về."),
-            new TemplateDef(PHASE_EXECUTION, "B2", 4, "Điều phối lịch giao nhận đến điểm trường / kho",
-                    "Liên hệ đầu mối nhận hàng tại trường hoặc kho tạm để chốt lịch bàn giao."),
-            new TemplateDef(PHASE_EXECUTION, "B2", 5, "Cập nhật chi phí vận chuyển & Biên bản giao nhận",
-                    "Ghi nhận chi phí phát sinh (nếu có) và tải biên bản giao nhận có xác nhận."),
-            new TemplateDef(PHASE_EXECUTION, "B3", 6, "Kiểm tra phân loại hàng Có lắp đặt / Không lắp đặt",
-                    "Đối chiếu các đơn/lô hàng đã giao xong để chuyển luồng thi công hoặc sang nghiệm thu."),
-            new TemplateDef(PHASE_EXECUTION, "B4", 7, "Phân công đội thợ / nhân công thi công lắp đặt",
-                    "Giao thợ lắp đặt tại các điểm trường, theo dõi tiến độ & ngày thợ cam kết."),
-            new TemplateDef(PHASE_EXECUTION, "B4", 8, "Nghiệm thu lắp đặt & chốt chi phí thi công",
-                    "Xác nhận hoàn thành tại điểm, cập nhật chi phí nhân công / phụ cấp & cam kết thanh toán."),
-            new TemplateDef(PHASE_EXECUTION, "B5", 9, "Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng",
+            new TemplateDef(PHASE_EXECUTION, "B1", 1, "Lập Đơn nhập mua & đặt hàng Nhà cung cấp",
+                    "Chọn mặt hàng, thống nhất đơn giá, ngày NCC giao, chứng từ đầu vào & địa điểm nhận hàng."),
+            new TemplateDef(PHASE_EXECUTION, "B2", 2, "Điều phối giao nhận hàng hóa & Biên bản bàn giao",
+                    "Nhận hàng tại Kho Công ty / Điểm tập kết / Điểm lắp đặt, chuyển tiếp & lưu biên bản bàn giao."),
+            new TemplateDef(PHASE_EXECUTION, "B3", 3, "Tổ chức thi công lắp đặt & theo dõi tiến độ",
+                    "Giao đội thợ lắp đặt các mặt hàng Có LĐ, theo dõi tiến độ & chi phí thi công."),
+            new TemplateDef(PHASE_EXECUTION, "B4", 4, "Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng",
                     "Thu thập đủ hồ sơ ký kết từ các điểm trường và trình Leader duyệt đóng dự án.")
     );
 
@@ -762,8 +752,9 @@ public class ProjectTasksService {
             if ("pending".equals(task.getStatus())) pending++;
             else if ("in_progress".equals(task.getStatus())) inProgress++;
             else if ("completed".equals(task.getStatus())) completed++;
-            boolean isUnclaimed = task.getAssigneeId() == null || task.getAssigneeId().isBlank();
-            boolean isMine = actor.getId().equals(task.getAssigneeId());
+            List<String> taskAssignees = effectiveAssigneeIds(task);
+            boolean isUnclaimed = taskAssignees.isEmpty();
+            boolean isMine = taskAssignees.contains(actor.getId());
             if (isUnclaimed) unclaimed++;
             if (isMine) mine++;
 
@@ -826,7 +817,9 @@ public class ProjectTasksService {
         String stepCode = normalizeStepCode(body.get("stepCode") != null ? asString(body.get("stepCode")) : defaultStep);
         String phase = resolvePhase(stepCode, asString(body.get("phase")));
         String status = normalizeStatus(asString(body.get("status")));
-        String assigneeId = resolveOptionalAssignee(asString(body.get("assigneeId")));
+        List<String> assigneeIds = resolveAssigneeIdsFromBody(body);
+        String assigneeId = assigneeIds.isEmpty() ? null : assigneeIds.get(0);
+        String secondaryAssigneeId = assigneeIds.size() > 1 ? assigneeIds.get(1) : null;
         String dueDate = ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành");
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
 
@@ -843,6 +836,8 @@ public class ProjectTasksService {
         entity.setTitle(title);
         entity.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
         entity.setAssigneeId(assigneeId);
+        entity.setSecondaryAssigneeId(secondaryAssigneeId);
+        entity.setAssigneeIds(assigneeIds);
         entity.setClaimedAt(assigneeId != null ? now : null);
         entity.setDueDate(dueDate);
         entity.setStatus(status);
@@ -855,8 +850,10 @@ public class ProjectTasksService {
         entity.setCreatedAt(now);
 
         ProjectTaskEntity saved = taskRepository.save(entity);
-        if (assigneeId != null && projectId != null) {
-            projectsService.ensureProjectMember(projectId, assigneeId);
+        if (projectId != null) {
+            for (String uid : assigneeIds) {
+                projectsService.ensureProjectMember(projectId, uid);
+            }
         }
         notifyTelegram(saved, authService.getCurrentActor(), "ĐẦU VIỆC DỰ ÁN MỚI");
         notifyAssignedStaff(saved, authService.getCurrentActor());
@@ -867,9 +864,12 @@ public class ProjectTasksService {
         if (body == null) {
             throw DomainException.badRequest(ErrorCode.INVALID_INPUT, "Dữ liệu cập nhật đầu việc không hợp lệ.");
         }
-        authService.assertTaskOwnerOrLeader(current.getAssigneeId());
-
         UserEntity actor = authService.getCurrentActor();
+        List<String> currentAssignees = effectiveAssigneeIds(current);
+        boolean isAnyOwner = actor != null && currentAssignees.contains(actor.getId());
+        if (!isAnyOwner) {
+            authService.assertTaskOwnerOrLeader(current.getAssigneeId());
+        }
         boolean isLeader = actor == null || authService.isLeader(actor);
         String previousAssigneeId = current.getAssigneeId();
         String previousStatus = current.getStatus();
@@ -898,19 +898,55 @@ public class ProjectTasksService {
             if (body.containsKey("dueDate")) {
                 current.setDueDate(ValidationUtils.optionalIsoOrDate(asString(body.get("dueDate")), "Hạn hoàn thành"));
             }
-            if (body.containsKey("assigneeId")) {
-                String nextAssignee = resolveOptionalAssignee(asString(body.get("assigneeId")));
-                if (nextAssignee == null) {
-                    current.setAssigneeId(null);
+            if (body.containsKey("assigneeIds")) {
+                List<String> nextIds = resolveAssigneeIdsList(body.get("assigneeIds"));
+                String nextFirst = nextIds.isEmpty() ? null : nextIds.get(0);
+                if (nextFirst == null) {
                     current.setClaimedAt(null);
-                } else {
-                    if (!nextAssignee.equals(current.getAssigneeId())) {
-                        current.setClaimedAt(now);
+                } else if (!nextFirst.equals(current.getAssigneeId())) {
+                    current.setClaimedAt(now);
+                }
+                current.setAssigneeIds(nextIds);
+                current.setAssigneeId(nextFirst);
+                current.setSecondaryAssigneeId(nextIds.size() > 1 ? nextIds.get(1) : null);
+                if (linkedProjectId != null) {
+                    for (String uid : nextIds) {
+                        projectsService.ensureProjectMember(linkedProjectId, uid);
                     }
-                    current.setAssigneeId(nextAssignee);
-                    if (linkedProjectId != null) {
-                        projectsService.ensureProjectMember(linkedProjectId, nextAssignee);
+                }
+            } else {
+                if (body.containsKey("assigneeId")) {
+                    String nextAssignee = resolveOptionalAssignee(asString(body.get("assigneeId")));
+                    if (nextAssignee == null) {
+                        current.setAssigneeId(null);
+                        current.setClaimedAt(null);
+                    } else {
+                        if (!nextAssignee.equals(current.getAssigneeId())) {
+                            current.setClaimedAt(now);
+                        }
+                        current.setAssigneeId(nextAssignee);
+                        if (linkedProjectId != null) {
+                            projectsService.ensureProjectMember(linkedProjectId, nextAssignee);
+                        }
                     }
+                }
+                if (body.containsKey("secondaryAssigneeId")) {
+                    String nextSecondary = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
+                    if (nextSecondary != null && nextSecondary.equals(current.getAssigneeId())) {
+                        nextSecondary = null;
+                    }
+                    current.setSecondaryAssigneeId(nextSecondary);
+                    if (nextSecondary != null && linkedProjectId != null) {
+                        projectsService.ensureProjectMember(linkedProjectId, nextSecondary);
+                    }
+                }
+                if (body.containsKey("assigneeId") || body.containsKey("secondaryAssigneeId")) {
+                    List<String> synced = new ArrayList<>();
+                    if (current.getAssigneeId() != null && !current.getAssigneeId().isBlank()) synced.add(current.getAssigneeId());
+                    if (current.getSecondaryAssigneeId() != null && !current.getSecondaryAssigneeId().isBlank() && !synced.contains(current.getSecondaryAssigneeId())) {
+                        synced.add(current.getSecondaryAssigneeId());
+                    }
+                    current.setAssigneeIds(synced);
                 }
             }
         } else if (body.containsKey("assigneeId")) {
@@ -1016,9 +1052,16 @@ public class ProjectTasksService {
             Map<String, BidPackageEntity> bidMap,
             Map<String, UserEntity> userMap
     ) {
+        List<String> assigneeIds = effectiveAssigneeIds(task);
+        List<String> assigneeNames = new ArrayList<>();
+        for (String uid : assigneeIds) {
+            UserEntity u = userMap.get(uid);
+            if (u != null) assigneeNames.add(u.getFullName());
+        }
         ProjectEntity project = task.getProjectId() != null ? projectMap.get(task.getProjectId()) : null;
         BidPackageEntity bid = task.getBidPackageId() != null ? bidMap.get(task.getBidPackageId()) : null;
         UserEntity assignee = task.getAssigneeId() != null ? userMap.get(task.getAssigneeId()) : null;
+        UserEntity secondaryAssignee = task.getSecondaryAssigneeId() != null ? userMap.get(task.getSecondaryAssigneeId()) : null;
 
         Map<String, Object> dto = new LinkedHashMap<>();
         dto.put("id", task.getId());
@@ -1035,6 +1078,10 @@ public class ProjectTasksService {
         dto.put("description", task.getDescription());
         dto.put("assigneeId", task.getAssigneeId());
         dto.put("assigneeName", assignee != null ? assignee.getFullName() : null);
+        dto.put("secondaryAssigneeId", task.getSecondaryAssigneeId());
+        dto.put("secondaryAssigneeName", secondaryAssignee != null ? secondaryAssignee.getFullName() : null);
+        dto.put("assigneeIds", assigneeIds);
+        dto.put("assigneeNames", assigneeNames);
         dto.put("claimedAt", task.getClaimedAt());
         dto.put("dueDate", task.getDueDate());
         dto.put("completedAt", task.getCompletedAt());
@@ -1110,6 +1157,49 @@ public class ProjectTasksService {
             return null;
         }
         return usersService.assertActiveUser(rawId.trim(), "Người phụ trách").getId();
+    }
+
+    private List<String> resolveAssigneeIdsList(Object rawListObj) {
+        List<String> result = new ArrayList<>();
+        if (rawListObj instanceof List<?> rawList) {
+            for (Object item : rawList) {
+                String resolved = resolveOptionalAssignee(asString(item));
+                if (resolved != null && !result.contains(resolved)) {
+                    result.add(resolved);
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<String> resolveAssigneeIdsFromBody(Map<String, Object> body) {
+        if (body.get("assigneeIds") instanceof List<?>) {
+            return resolveAssigneeIdsList(body.get("assigneeIds"));
+        }
+        List<String> result = new ArrayList<>();
+        String primary = resolveOptionalAssignee(asString(body.get("assigneeId")));
+        if (primary != null) result.add(primary);
+        String secondary = resolveOptionalAssignee(asString(body.get("secondaryAssigneeId")));
+        if (secondary != null && !result.contains(secondary)) result.add(secondary);
+        return result;
+    }
+
+    private List<String> effectiveAssigneeIds(ProjectTaskEntity t) {
+        List<String> result = new ArrayList<>();
+        if (t.getAssigneeIds() != null) {
+            for (String uid : t.getAssigneeIds()) {
+                if (uid != null && !uid.isBlank() && !result.contains(uid)) {
+                    result.add(uid);
+                }
+            }
+        }
+        if (t.getAssigneeId() != null && !t.getAssigneeId().isBlank() && !result.contains(t.getAssigneeId())) {
+            result.add(0, t.getAssigneeId());
+        }
+        if (t.getSecondaryAssigneeId() != null && !t.getSecondaryAssigneeId().isBlank() && !result.contains(t.getSecondaryAssigneeId())) {
+            result.add(t.getSecondaryAssigneeId());
+        }
+        return result;
     }
 
     @SuppressWarnings("unchecked")
