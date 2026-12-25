@@ -27,9 +27,9 @@ describe('LocationTreeSelect', () => {
     expect(trigger.textContent).toMatch(/Xã Vân Hòa › Trường Tiểu học Vân Hòa › Phân hiệu 2 – TH Vân Hòa › Điểm A \(4 phòng\)/i);
 
     fireEvent.click(trigger);
-    expect(screen.getByText('Khu vực')).toBeInTheDocument();
-    expect(screen.getByText('Trường')).toBeInTheDocument();
-    expect(screen.getByText('Phân hiệu')).toBeInTheDocument();
+    expect(screen.queryByText('Khu vực')).not.toBeInTheDocument();
+    expect(screen.queryByText('Trường')).not.toBeInTheDocument();
+    expect(screen.queryByText('Phân hiệu')).not.toBeInTheDocument();
 
     const searchInput = screen.getByPlaceholderText(/Tìm theo xã, trường, phân hiệu, điểm/i);
     fireEvent.change(searchInput, { target: { value: 'Điểm B' } });

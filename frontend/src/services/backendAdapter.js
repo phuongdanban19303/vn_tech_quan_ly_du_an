@@ -487,10 +487,10 @@ export const backendAdapter = {
       body: { entityType, entityId, fileId, approve }
     });
   },
-  deleteAttachment(entityType, entityId, fileId) {
+  deleteAttachment(entityType, entityId, fileId, docId = null) {
     return apiRequest('/api/attachments', {
       method: 'DELETE',
-      body: { entityType, entityId, fileId }
+      body: { entityType, entityId, fileId, ...(docId ? { docId } : {}) }
     });
   },
 

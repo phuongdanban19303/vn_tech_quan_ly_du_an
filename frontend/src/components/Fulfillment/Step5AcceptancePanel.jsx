@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Upload, CheckCircle2, AlertTriangle, Plus, FileCheck2, FileText, Eye, Lock, NotebookPen, PackageCheck } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Upload, CheckCircle2, AlertTriangle, Plus, FileCheck2, FileText, Eye, Lock, NotebookPen, PackageCheck, Trash2 } from 'lucide-react';
 import {
   ACCEPTANCE_APPROVAL_STATUSES,
   ACCEPTANCE_ROLES
@@ -7,6 +8,7 @@ import {
 import { summarizeStep4AcceptanceGoods } from '../../domain/fulfillment-construction.js';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 
@@ -29,10 +31,12 @@ export default function Step5AcceptancePanel({
   onAddDoc,
   onUploadFile,
   onUpdateDocStatus,
-  onCompleteAcceptance
+  onCompleteAcceptance,
+  headerActionsNode = null
 }) {
   const { openFileViewer } = useFileViewer();
-  const { isLeader, canEditTask, currentUser } = useAuth();
+  const { isLeader, canEditTask, currentUser, onRemoveAttachment } = useAuth();
+  const confirm = useConfirm();
   const [errorMsg, setErrorMsg] = useState('');
   const [newDocName, setNewDocName] = useState('');
   const [showAddDoc, setShowAddDoc] = useState(false);
@@ -102,32 +106,29 @@ export default function Step5AcceptancePanel({
     runSafe(() => onUpdateMeta({ stakeholderNotes: trimmed }));
   };
 
+  const actionButtons = isLeader ? (
+    <button
+      type="button"
+      disabled={isCompleted}
+      onClick={() => runSafe(() => onCompleteAcceptance())}
+      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold ${
+        isCompleted
+          ? 'bg-emerald-100 text-emerald-800 cursor-default'
+          : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
+      }`}
+    >
+      <FileCheck2 className="w-3.5 h-3.5" />
+      {isCompleted ? 'Đã hoàn tất Bàn giao Nghiệm thu' : 'Chốt Hoàn tất Nghiệm thu'}
+    </button>
+  ) : null;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">Bước 4: Bàn giao Nghiệm thu (BGNThu) & Lưu trữ Hồ sơ Tập trung</h3>
-          <p className="text-xs text-slate-500">
-            Tập trung toàn bộ Hợp đồng (tự kế thừa từ Đấu thầu), Biên bản bàn giao đủ chữ ký và bộ CO-CQ/GTCNXX với 3 trạng thái kiểm soát: <strong>Chưa nộp</strong> · <strong>Chưa được duyệt</strong> · <strong>Đã được duyệt</strong>.
-          </p>
-        </div>
-
-        {isLeader && (
-          <button
-            type="button"
-            disabled={isCompleted}
-            onClick={() => runSafe(() => onCompleteAcceptance())}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold ${
-              isCompleted
-                ? 'bg-emerald-100 text-emerald-800 cursor-default'
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
-            }`}
-          >
-            <FileCheck2 className="w-4 h-4" />
-            {isCompleted ? 'Đã hoàn tất Bàn giao Nghiệm thu' : 'Chốt Hoàn tất Nghiệm thu'}
-          </button>
-        )}
-      </div>
+      {actionButtons && (
+        headerActionsNode
+          ? createPortal(actionButtons, headerActionsNode)
+          : <div className="flex flex-wrap items-center justify-end gap-2">{actionButtons}</div>
+      )}
 
       {errorMsg && (
         <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center gap-2">
@@ -334,24 +335,49 @@ export default function Step5AcceptancePanel({
                         <span className="text-slate-400">Chưa có file</span>
                       ) : (
                         <div className="flex flex-col items-start gap-1">
-                          {files.map((f) => (
-                            <button
-                              key={f.id}
-                              type="button"
-                              onClick={() => openFileViewer(f)}
-                              className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 hover:underline font-medium cursor-pointer text-left"
-                              title="Bấm để xem file hồ sơ"
-                            >
-                              <FileText className="w-3 h-3 shrink-0" />
-                              {f.sourceDocName && doc.inheritedFromBidding && (
-                                <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold shrink-0">
-                                  {f.sourceDocName}
-                                </span>
-                              )}
-                              <span>{f.fileName} (v{f.version || 1})</span>
-                              <Eye className="w-3 h-3 opacity-70 shrink-0" />
-                            </button>
-                          ))}
+                          {files.map((f) => {
+                            const canDeleteThisFile = Boolean(
+                              onRemoveAttachment &&
+                              !doc.inheritedFromBidding &&
+                              (isLeader || (canEditDossier && doc.approvalStatus !== ACCEPTANCE_APPROVAL_STATUSES.DA_DUOC_DUYET))
+                            );
+                            return (
+                              <div key={f.id} className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openFileViewer(f)}
+                                  className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 hover:underline font-medium cursor-pointer text-left"
+                                  title="Bấm để xem file hồ sơ"
+                                >
+                                  <FileText className="w-3 h-3 shrink-0" />
+                                  {f.sourceDocName && doc.inheritedFromBidding && (
+                                    <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold shrink-0">
+                                      {f.sourceDocName}
+                                    </span>
+                                  )}
+                                  <span>{f.fileName} (v{f.version || 1})</span>
+                                  <Eye className="w-3 h-3 opacity-70 shrink-0" />
+                                </button>
+                                {canDeleteThisFile && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Xóa file ${f.fileName}`}
+                                    title="Xóa file"
+                                    onClick={async () => {
+                                      const ok = await confirm({
+                                        title: 'Xác nhận xóa file',
+                                        message: `Bạn có chắc chắn muốn xóa file "${f.fileName}"? Thao tác này không thể hoàn tác.`
+                                      });
+                                      if (ok) onRemoveAttachment('acceptance', dossier.projectId || dossier.id, f.id, doc.id);
+                                    }}
+                                    className="text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer shrink-0"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </td>

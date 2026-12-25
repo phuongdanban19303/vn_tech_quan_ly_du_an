@@ -134,7 +134,6 @@ public class NotificationsService {
         for (UserEntity leader : leaders) {
             createAndPush(leader, eventType, title, message, targetType, targetId, projectId, null, false);
         }
-        telegramBotService.sendGroupMessage("📢 " + title + "\n" + message);
     }
 
     @Scheduled(fixedDelay = 300000L, initialDelay = 30000L)
@@ -151,10 +150,10 @@ public class NotificationsService {
             if ("completed".equalsIgnoreCase(dt.getStatus()) || "cancelled".equalsIgnoreCase(dt.getStatus())) {
                 continue;
             }
+            List<UserEntity> assignees = resolveAssignees(dt.getAssigneeId(), dt.getSecondaryAssigneeId(), dt.getAssigneeIds(), usersById);
             evaluateAndDispatchDue(
                     "DAILY", dt.getId(), null, dt.getTitle(), dt.getDueDate(),
-                    dt.getAssigneeId() != null ? usersById.get(dt.getAssigneeId()) : null,
-                    leaders, nowVn, today
+                    assignees, leaders, nowVn, today
             );
         }
 
@@ -162,12 +161,36 @@ public class NotificationsService {
             if ("completed".equalsIgnoreCase(pt.getStatus())) {
                 continue;
             }
+            List<UserEntity> assignees = resolveAssignees(pt.getAssigneeId(), pt.getSecondaryAssigneeId(), pt.getAssigneeIds(), usersById);
             evaluateAndDispatchDue(
                     "PROJECT_TASK", pt.getId(), pt.getProjectId(), pt.getTitle(), pt.getDueDate(),
-                    pt.getAssigneeId() != null ? usersById.get(pt.getAssigneeId()) : null,
-                    leaders, nowVn, today
+                    assignees, leaders, nowVn, today
             );
         }
+    }
+
+    private List<UserEntity> resolveAssignees(
+            String primaryId,
+            String secondaryId,
+            List<String> assigneeIds,
+            Map<String, UserEntity> usersById
+    ) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        if (primaryId != null && !primaryId.isBlank()) ids.add(primaryId.trim());
+        if (secondaryId != null && !secondaryId.isBlank()) ids.add(secondaryId.trim());
+        if (assigneeIds != null) {
+            for (String id : assigneeIds) {
+                if (id != null && !id.isBlank()) ids.add(id.trim());
+            }
+        }
+        List<UserEntity> result = new java.util.ArrayList<>();
+        for (String id : ids) {
+            UserEntity u = usersById.get(id);
+            if (u != null && !Boolean.FALSE.equals(u.getActive())) {
+                result.add(u);
+            }
+        }
+        return result;
     }
 
     private void evaluateAndDispatchDue(
@@ -176,7 +199,7 @@ public class NotificationsService {
             String projectId,
             String title,
             String rawDueDate,
-            UserEntity assignee,
+            List<UserEntity> assignees,
             List<UserEntity> leaders,
             LocalDateTime nowVn,
             LocalDate today
@@ -193,43 +216,41 @@ public class NotificationsService {
 
         if (daysDiff < 0) {
             String dedupeBase = targetType + ":" + targetId + ":OVERDUE:" + datePart;
-            String msg = "\"" + title + "\" đã quá hạn (Hạn: " + datePart + ")"
-                    + (assignee != null ? " — Phụ trách: " + assignee.getFullName() : "");
-            boolean sentGroup = false;
-            for (UserEntity leader : leaders) {
-                if (createAndPush(leader, "OVERDUE", "Công việc đã quá hạn", msg, targetType, targetId, projectId, dedupeBase + ":" + leader.getId(), false)) {
-                    sentGroup = true;
-                }
+            String personalMsg = "\"" + title + "\" đã quá hạn (Hạn: " + datePart + ").";
+            for (UserEntity assignee : assignees) {
+                createAndPush(assignee, "OVERDUE", "Công việc của bạn đã quá hạn", personalMsg, targetType, targetId, projectId,
+                        dedupeBase + ":USER:" + assignee.getId(), true);
             }
-            if (sentGroup) {
-                telegramBotService.sendGroupMessage("⚠️ ĐÃ QUÁ HẠN: " + msg);
+            String assigneeNames = assignees.stream().map(UserEntity::getFullName).collect(java.util.stream.Collectors.joining(" & "));
+            String leaderMsg = "\"" + title + "\" đã quá hạn (Hạn: " + datePart + ")"
+                    + (!assigneeNames.isBlank() ? " — Phụ trách: " + assigneeNames : "");
+            for (UserEntity leader : leaders) {
+                createAndPush(leader, "OVERDUE", "Công việc đã quá hạn", leaderMsg, targetType, targetId, projectId,
+                        dedupeBase + ":" + leader.getId(), false);
             }
             return;
         }
 
-        if (daysDiff == 1 && assignee != null) {
-            createAndPush(assignee, "DUE_1D", "Sắp đến hạn (còn 1 ngày)", "\"" + title + "\" sẽ đến hạn vào ngày mai (" + datePart + ").",
-                    targetType, targetId, projectId, targetType + ":" + targetId + ":DUE_1D:" + datePart + ":" + assignee.getId(), true);
+        if (daysDiff == 1 && !assignees.isEmpty()) {
+            for (UserEntity assignee : assignees) {
+                createAndPush(assignee, "DUE_1D", "Sắp đến hạn (còn 1 ngày)", "\"" + title + "\" sẽ đến hạn vào ngày mai (" + datePart + ").",
+                        targetType, targetId, projectId, targetType + ":" + targetId + ":DUE_1D:" + datePart + ":" + assignee.getId(), true);
+            }
         }
 
         if (daysDiff == 0) {
             LocalDateTime eod = dueDate.atTime(17, 30);
             long minsLeft = ChronoUnit.MINUTES.between(nowVn, eod);
             if (minsLeft > 0 && minsLeft <= 60) {
-                if (assignee != null) {
+                for (UserEntity assignee : assignees) {
                     createAndPush(assignee, "DUE_1H", "Sắp đến hạn (còn 1 giờ)", "\"" + title + "\" còn khoảng " + minsLeft + " phút nữa là hết hạn hôm nay.",
                             targetType, targetId, projectId, targetType + ":" + targetId + ":DUE_1H:" + datePart + ":" + assignee.getId(), true);
                 }
-                boolean sentGroup = false;
-                String leaderMsg = "\"" + title + "\" sắp quá hạn trong chưa đầy 1 giờ" + (assignee != null ? " — Phụ trách: " + assignee.getFullName() : "");
+                String assigneeNames = assignees.stream().map(UserEntity::getFullName).collect(java.util.stream.Collectors.joining(" & "));
+                String leaderMsg = "\"" + title + "\" sắp quá hạn trong chưa đầy 1 giờ" + (!assigneeNames.isBlank() ? " — Phụ trách: " + assigneeNames : "");
                 for (UserEntity leader : leaders) {
-                    if (createAndPush(leader, "DUE_1H", "Công việc sắp quá hạn (1 giờ)", leaderMsg, targetType, targetId, projectId,
-                            targetType + ":" + targetId + ":LEADER_1H:" + datePart + ":" + leader.getId(), false)) {
-                        sentGroup = true;
-                    }
-                }
-                if (sentGroup) {
-                    telegramBotService.sendGroupMessage("⏰ SẮP QUÁ HẠN (<1h): " + leaderMsg);
+                    createAndPush(leader, "DUE_1H", "Công việc sắp quá hạn (1 giờ)", leaderMsg, targetType, targetId, projectId,
+                            targetType + ":" + targetId + ":LEADER_1H:" + datePart + ":" + leader.getId(), false);
                 }
             }
         }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Send, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
 import { formatVnDateTime } from '../../utils/biddingFormatters.js';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
@@ -15,7 +16,9 @@ export default function Step1QuotationPanel({
   onAddFile
 }) {
   const { openFileViewer } = useFileViewer();
+  const { canEditTask, onRemoveAttachment } = useAuth();
   const step1 = pkg.step1;
+  const editable = canEditTask(step1);
   const [form, setForm] = useState({
     assigneeId: step1.assigneeId || users.find((u) => u.active !== false)?.id || '',
     secondaryAssigneeId: step1.secondaryAssigneeId || '',
@@ -142,7 +145,8 @@ export default function Step1QuotationPanel({
         <AttachmentFolderTree
           files={step1.files}
           onOpenFile={openFileViewer}
-          canRemove={false}
+          canRemove={Boolean(editable && onRemoveAttachment)}
+          onRemoveFile={(file) => onRemoveAttachment?.('bid_step1', pkg.id, file.id)}
         />
       </div>
 

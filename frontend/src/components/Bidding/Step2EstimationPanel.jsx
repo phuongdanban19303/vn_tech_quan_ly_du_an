@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
 import { formatVnd } from '../../utils/formatters.js';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
@@ -15,7 +16,9 @@ export default function Step2EstimationPanel({
   onAddFile
 }) {
   const { openFileViewer } = useFileViewer();
+  const { canEditTask, onRemoveAttachment } = useAuth();
   const step2 = pkg.step2;
+  const editable = canEditTask(step2);
   const [form, setForm] = useState({
     assigneeId: step2.assigneeId || users.find((u) => u.active !== false)?.id || '',
     secondaryAssigneeId: step2.secondaryAssigneeId || '',
@@ -163,7 +166,8 @@ export default function Step2EstimationPanel({
         <AttachmentFolderTree
           files={step2.files}
           onOpenFile={openFileViewer}
-          canRemove={false}
+          canRemove={Boolean(editable && onRemoveAttachment)}
+          onRemoveFile={(file) => onRemoveAttachment?.('bid_step2', pkg.id, file.id)}
         />
       </div>
 

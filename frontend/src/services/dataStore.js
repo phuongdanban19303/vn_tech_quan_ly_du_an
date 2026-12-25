@@ -491,6 +491,20 @@ export function createDataStore({ empty = false } = {}) {
             c.id === entityId ? { ...c, paymentCommitmentFiles: (c.paymentCommitmentFiles || []).map(transformFile) } : c
           ))
         };
+      } else if (scope === 'acceptance') {
+        state = {
+          ...state,
+          acceptances: (state.acceptances || []).map((dossier) => {
+            if (dossier.projectId !== entityId && dossier.id !== entityId) return dossier;
+            return {
+              ...dossier,
+              documents: (dossier.documents || []).map((d) => {
+                if (docId && d.id !== docId) return d;
+                return { ...d, files: (d.files || []).filter((f) => f.id !== fileId) };
+              })
+            };
+          })
+        };
       } else if (scope === 'bid_step1' || scope === 'bid_step2' || scope === 'bid_step4') {
         const stepKey = scope === 'bid_step1' ? 'step1' : scope === 'bid_step2' ? 'step2' : 'step4';
         state = {
@@ -512,7 +526,7 @@ export function createDataStore({ empty = false } = {}) {
       return true;
     },
 
-    removeAttachment(scope, entityId, fileId) {
+    removeAttachment(scope, entityId, fileId, docId = null) {
       const actor = getActiveActor();
       const assertCanDelete = (file, ownerAssigneeId) => {
         if (!actor) return;
@@ -551,6 +565,20 @@ export function createDataStore({ empty = false } = {}) {
           constructions: (state.constructions || []).map((c) => (
             c.id === entityId ? { ...c, paymentCommitmentFiles: (c.paymentCommitmentFiles || []).filter((f) => f.id !== fileId) } : c
           ))
+        };
+      } else if (scope === 'acceptance') {
+        state = {
+          ...state,
+          acceptances: (state.acceptances || []).map((dossier) => {
+            if (dossier.projectId !== entityId && dossier.id !== entityId) return dossier;
+            return {
+              ...dossier,
+              documents: (dossier.documents || []).map((d) => {
+                if (docId && d.id !== docId) return d;
+                return { ...d, files: (d.files || []).filter((f) => f.id !== fileId) };
+              })
+            };
+          })
         };
       } else if (scope === 'bid_step1' || scope === 'bid_step2' || scope === 'bid_step4') {
         const stepKey = scope === 'bid_step1' ? 'step1' : scope === 'bid_step2' ? 'step2' : 'step4';

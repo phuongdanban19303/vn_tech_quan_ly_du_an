@@ -59,6 +59,8 @@ public class TelegramBotService {
     private final String botToken;
     private final String botUsername;
     private final String groupChatId;
+    private final String serverAlertChatId;
+    private final String serverAlertUsername;
     private final String dailyDigestCron;
     private final String publicUrl;
 
@@ -76,6 +78,8 @@ public class TelegramBotService {
             @Value("${app.telegram.bot-token:}") String botToken,
             @Value("${app.telegram.bot-username:}") String botUsername,
             @Value("${app.telegram.group-chat-id:}") String groupChatId,
+            @Value("${app.telegram.server-alert-chat-id:}") String serverAlertChatId,
+            @Value("${app.telegram.server-alert-username:phungpd1999}") String serverAlertUsername,
             @Value("${app.telegram.daily-digest-cron:0 0 8 * * MON-SAT}") String dailyDigestCron,
             @Value("${app.public-url:https://vntech.ap.vn}") String publicUrl
     ) {
@@ -92,13 +96,37 @@ public class TelegramBotService {
         this.botToken = botToken != null ? botToken.trim() : "";
         this.botUsername = normalizeUsernameSafe(botUsername);
         this.groupChatId = groupChatId != null ? groupChatId.trim() : "";
+        this.serverAlertChatId = serverAlertChatId != null ? serverAlertChatId.trim() : "";
+        this.serverAlertUsername = normalizeUsernameSafe(serverAlertUsername);
         this.dailyDigestCron = dailyDigestCron != null ? dailyDigestCron.trim() : "0 0 8 * * MON-SAT";
         this.publicUrl = hasText(publicUrl) ? publicUrl.trim() : "https://vntech.ap.vn";
     }
 
+    private String resolveServerAlertChatId() {
+        if (hasText(serverAlertChatId)) {
+            return serverAlertChatId;
+        }
+        if (!hasText(serverAlertUsername)) {
+            return "";
+        }
+        return userRepository.findAll().stream()
+                .filter(u -> !Boolean.FALSE.equals(u.getActive()))
+                .filter(u -> serverAlertUsername.equalsIgnoreCase(normalizeUsernameSafe(u.getTelegramUsername())))
+                .map(UserEntity::getTelegramChatId)
+                .filter(TelegramBotService::hasText)
+                .map(String::trim)
+                .findFirst()
+                .orElse("");
+    }
+
     @EventListener(ApplicationReadyEvent.class)
     public void notifyServerStarted() {
-        if (!isBotReady() || !hasText(groupChatId)) {
+        if (!isBotReady()) {
+            return;
+        }
+        String targetChatId = resolveServerAlertChatId();
+        if (!hasText(targetChatId)) {
+            LOGGER.info("Skipping server-started Telegram alert: no chat_id resolved for server alert recipient (@{}).", serverAlertUsername);
             return;
         }
         try {
@@ -107,7 +135,7 @@ public class TelegramBotService {
                     + "Hệ thống VN Tech đã sẵn sàng — bạn có thể truy cập phần mềm ngay.\n"
                     + "• Địa chỉ: " + publicUrl + "\n"
                     + "• Thời gian bật: " + nowVn + " (giờ VN)";
-            telegramBotClient.sendMessage(botToken, groupChatId, truncateMessage(msg), buildQuickActionKeyboard());
+            telegramBotClient.sendMessage(botToken, targetChatId, truncateMessage(msg), buildQuickActionKeyboard());
         } catch (Exception ex) {
             LOGGER.warn("Failed to send Telegram server-started notification: {}", ex.getMessage());
         }
@@ -115,7 +143,11 @@ public class TelegramBotService {
 
     @PreDestroy
     public void notifyServerStopped() {
-        if (!isBotReady() || !hasText(groupChatId)) {
+        if (!isBotReady()) {
+            return;
+        }
+        String targetChatId = resolveServerAlertChatId();
+        if (!hasText(targetChatId)) {
             return;
         }
         try {
@@ -123,7 +155,7 @@ public class TelegramBotService {
             String msg = "🔴 MÁY CHỦ ĐÃ DỪNG HOẠT ĐỘNG\n"
                     + "Hệ thống VN Tech đang tạm dừng — bạn tạm thời không thể truy cập phần mềm.\n"
                     + "• Thời gian dừng: " + nowVn + " (giờ VN)";
-            telegramBotClient.sendMessage(botToken, groupChatId, truncateMessage(msg));
+            telegramBotClient.sendMessage(botToken, targetChatId, truncateMessage(msg));
         } catch (Exception ex) {
             LOGGER.warn("Failed to send Telegram server-stopped notification: {}", ex.getMessage());
         }
@@ -504,8 +536,10 @@ public class TelegramBotService {
                 sb.append("• Người thao tác: ").append(actor.getFullName());
             }
             String text = truncateMessage(sb.toString());
-            boolean isGroupRelevant = assignee == null || "urgent".equalsIgnoreCase(task.getPriority());
-            if (isGroupRelevant && hasText(groupChatId)) {
+            boolean isUnassigned = assignee == null
+                    && !hasText(task.getSecondaryAssigneeId())
+                    && (task.getAssigneeIds() == null || task.getAssigneeIds().stream().noneMatch(TelegramBotService::hasText));
+            if (isUnassigned && hasText(groupChatId)) {
                 safeSend(groupChatId, text);
             }
         } catch (Exception ex) {
@@ -534,7 +568,10 @@ public class TelegramBotService {
                 sb.append("• Người thao tác: ").append(actor.getFullName());
             }
             String text = truncateMessage(sb.toString());
-            if (assignee == null && hasText(groupChatId)) {
+            boolean isUnassigned = assignee == null
+                    && !hasText(task.getSecondaryAssigneeId())
+                    && (task.getAssigneeIds() == null || task.getAssigneeIds().stream().noneMatch(TelegramBotService::hasText));
+            if (isUnassigned && hasText(groupChatId)) {
                 safeSend(groupChatId, text);
             }
         } catch (Exception ex) {

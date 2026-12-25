@@ -171,7 +171,7 @@ public class DailyTasksService {
         }
 
         boolean canEditMeta = isLeader || actor.getId().equals(current.getCreatedBy());
-        String previousAssigneeId = current.getAssigneeId();
+        List<String> previousAssigneeIds = effectiveAssigneeIds(current);
         String previousStatus = current.getStatus();
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
 
@@ -267,9 +267,12 @@ public class DailyTasksService {
         }
 
         DailyTaskEntity saved = dailyTaskRepository.save(current);
-        if (saved.getAssigneeId() != null && !saved.getAssigneeId().equals(previousAssigneeId)) {
+        List<String> newAssigneeIds = effectiveAssigneeIds(saved).stream()
+                .filter(id -> !previousAssigneeIds.contains(id))
+                .toList();
+        if (!newAssigneeIds.isEmpty()) {
             notifyTelegram(saved, actor, "GIAO / CHUYỂN VIỆC HÀNG NGÀY");
-            notifyAssignedStaff(saved, actor);
+            notifyAssignedStaffList(saved, actor, newAssigneeIds);
         }
         if (saved.getStatus() != null && !saved.getStatus().equals(previousStatus)) {
             notifyStatusToLeaders(saved, actor);
@@ -285,21 +288,28 @@ public class DailyTasksService {
     }
 
     private void notifyAssignedStaff(DailyTaskEntity task, UserEntity actor) {
+        notifyAssignedStaffList(task, actor, effectiveAssigneeIds(task));
+    }
+
+    private void notifyAssignedStaffList(DailyTaskEntity task, UserEntity actor, List<String> targetAssigneeIds) {
         NotificationsService notif = notificationsServiceProvider != null ? notificationsServiceProvider.getIfAvailable() : null;
-        if (notif == null || task.getAssigneeId() == null || task.getAssigneeId().isBlank()) {
+        if (notif == null || targetAssigneeIds == null || targetAssigneeIds.isEmpty()) {
             return;
         }
-        UserEntity assignee = usersService.assertActiveUser(task.getAssigneeId(), "Nhân sự phụ trách");
         String actorName = actor != null ? actor.getFullName() : "Hệ thống";
         String due = task.getDueDate() != null && !task.getDueDate().isBlank() ? " (Hạn: " + task.getDueDate() + ")" : "";
-        notif.notifyStaffTaskAssigned(
-                assignee,
-                "Bạn được giao việc hàng ngày mới",
-                "\"" + task.getTitle() + "\"" + due + " — giao bởi " + actorName,
-                "daily_task",
-                task.getId(),
-                null
-        );
+        for (String uid : targetAssigneeIds) {
+            if (uid == null || uid.isBlank()) continue;
+            UserEntity assignee = usersService.assertActiveUser(uid, "Nhân sự phụ trách");
+            notif.notifyStaffTaskAssigned(
+                    assignee,
+                    "Bạn được giao việc hàng ngày mới",
+                    "\"" + task.getTitle() + "\"" + due + " — giao bởi " + actorName,
+                    "daily_task",
+                    task.getId(),
+                    null
+            );
+        }
     }
 
     private void notifyStatusToLeaders(DailyTaskEntity task, UserEntity actor) {

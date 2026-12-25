@@ -1220,11 +1220,11 @@ export default function App() {
           shouldApprove ? 'Leader đã duyệt và khóa file tài liệu.' : 'Leader đã mở khóa file tài liệu.'
         )
       }
-      onRemoveAttachment={(scope, entityId, fileId) =>
+      onRemoveAttachment={(scope, entityId, fileId, docId = null) =>
         runAction(
           () => (backendMode === 'live'
-            ? backendAdapter.deleteAttachment(scope, entityId, fileId)
-            : store.removeAttachment(scope, entityId, fileId)),
+            ? backendAdapter.deleteAttachment(scope, entityId, fileId, docId)
+            : store.removeAttachment(scope, entityId, fileId, docId)),
           'Đã xóa file tài liệu.'
         )
       }
@@ -1766,7 +1766,11 @@ export default function App() {
             <FulfillmentPage
               project={{ ...activeProject, __jumpStep: fulfillmentJump.step, __jumpStamp: fulfillmentJump.stamp }}
               allocations={projectAllocations}
-              products={state.products}
+              products={(state.products || []).filter((p) => (
+                p && (backendMode === 'live'
+                  ? p.projectId === activeProject.id
+                  : (!p.projectId || p.projectId === activeProject.id))
+              ))}
               partners={state.partners}
               locations={state.locations}
               users={state.users}
@@ -1967,18 +1971,20 @@ export default function App() {
           {effectiveTab === 'products' && (
             <ProductsPage
               products={state.products}
+              projects={accessibleProjects}
+              activeProjectId={activeProject?.id || ''}
               searchQuery={searchQuery}
               onAddProduct={(input) => {
                 if (backendMode === 'live') {
                   return runAction(
                     () => backendAdapter.createProduct(input),
-                    `Đã thêm sản phẩm "${input.name}" vào Danh mục chung.`,
+                    `Đã thêm sản phẩm "${input.name}".`,
                     { sync: 'upsert:products' }
                   );
                 }
                 store.addProduct(input);
                 refresh();
-                notify(`Đã thêm sản phẩm "${input.name}" vào Danh mục chung.`);
+                notify(`Đã thêm sản phẩm "${input.name}".`);
               }}
               onEditProduct={(id, patch) => {
                 if (backendMode === 'live') {
@@ -1996,7 +2002,7 @@ export default function App() {
                 if (backendMode === 'live') {
                   return runAction(
                     () => backendAdapter.bulkCreateProducts(rows),
-                    `Đã import ${rows.length} sản phẩm vào Danh mục chung.`,
+                    `Đã import ${rows.length} sản phẩm.`,
                     { sync: 'upsert:products' }
                   );
                 }

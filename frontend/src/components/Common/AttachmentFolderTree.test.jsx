@@ -38,11 +38,11 @@ describe('AttachmentFolderTree (SPEC-025 F4)', () => {
     expect(onOpenFile).toHaveBeenCalledWith(files[1]);
 
     // Collapse folder PhapLy
-    fireEvent.click(screen.getByRole('button', { name: /PhapLy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'PhapLy' }));
     expect(screen.queryByText('gpkd.pdf')).not.toBeInTheDocument();
 
     // Expand back
-    fireEvent.click(screen.getByRole('button', { name: /PhapLy/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'PhapLy' }));
     expect(screen.getByText('gpkd.pdf')).toBeInTheDocument();
 
     // Remove file requires confirmation modal
@@ -54,5 +54,13 @@ describe('AttachmentFolderTree (SPEC-025 F4)', () => {
     fireEvent.click(screen.getByLabelText('Xóa file gpkd.pdf'));
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xóa' }));
     await waitFor(() => expect(onRemoveFile).toHaveBeenCalledWith(files[1]));
+
+    // Remove entire folder removes all files inside it after confirmation
+    onRemoveFile.mockClear();
+    fireEvent.click(screen.getByLabelText('Xóa thư mục PhapLy'));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xóa' }));
+    await waitFor(() => expect(onRemoveFile).toHaveBeenCalledTimes(2));
+    expect(onRemoveFile).toHaveBeenCalledWith(files[1]);
+    expect(onRemoveFile).toHaveBeenCalledWith(files[2]);
   });
 });

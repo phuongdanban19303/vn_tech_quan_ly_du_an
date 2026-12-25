@@ -50,6 +50,7 @@ export default function FulfillmentPage({
   onImportBom
 }) {
   const [activeStep, setActiveStep] = useState(1);
+  const [headerActionsNode, setHeaderActionsNode] = useState(null);
 
   useEffect(() => {
     if (project?.__jumpStep >= 1 && project?.__jumpStep <= 5) {
@@ -126,140 +127,151 @@ export default function FulfillmentPage({
     }
   ];
 
+  const activeStepMeta = stepsMeta.find((s) => s.num === activeStep) || stepsMeta[0];
+
   return (
-    <div className="space-y-4">
-      {/* Top KPI Strip (Dynamic per active step, above the 4-step stepper) */}
-      {activeStep === 1 && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng giá trị đặt mua (B1)</div>
-            <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">{formatVnd(totalOrderAmountB1)}</div>
+    <div className="space-y-3">
+      {/* Compact Sticky Header: Active step title + Dynamic KPI strip + 4-step stepper */}
+      <div className="sticky top-14 z-20 -mx-4 px-4 sm:-mx-6 sm:px-6 pt-2 pb-2 bg-gradient-to-r from-slate-100 via-blue-50/80 to-slate-100 backdrop-blur border-b border-blue-200/70 shadow-sm space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+              <activeStepMeta.icon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>{activeStepMeta.title}</span>
+            </span>
+            <span className="text-[11px] font-medium text-slate-500">· {activeStepMeta.sub}</span>
           </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng số hàng đã nhập mua</div>
-            <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-              {totalOrderedQtyB1.toLocaleString('vi-VN')} SP · {procurements.length} đơn
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Mặt hàng đã đặt mua</div>
-            <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-              {orderedProductCountB1} mặt hàng
-            </div>
-          </div>
+          <div ref={setHeaderActionsNode} className="flex flex-wrap items-center gap-2 shrink-0" />
         </div>
-      )}
+        {activeStep === 1 && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">Tổng giá trị đặt mua (B1)</span>
+              <span className="text-sm font-bold text-blue-700 tabular-nums shrink-0">{formatVnd(totalOrderAmountB1)}</span>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">Tổng số hàng đã nhập mua</span>
+              <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
+                {totalOrderedQtyB1.toLocaleString('vi-VN')} SP · {procurements.length} đơn
+              </span>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">Mặt hàng đã đặt mua</span>
+              <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
+                {orderedProductCountB1} mặt hàng
+              </span>
+            </div>
+          </div>
+        )}
 
-      {activeStep === 2 && step2Stats && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng số hàng đã nhập mua</div>
-            <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-              {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP · {procurements.length} đơn
+        {activeStep === 2 && step2Stats && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">Đã nhập mua</span>
+              <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
+                {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP · {procurements.length} đơn
+              </span>
+            </div>
+            <div className="bg-white border border-blue-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-600 truncate">Đã giao / Tổng mua</span>
+              <span className="text-sm font-bold text-blue-700 tabular-nums shrink-0">
+                {step2Stats.totalReceivedQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')}
+              </span>
+            </div>
+            <div className="bg-white border border-emerald-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700 truncate">Đã bàn giao điểm lắp</span>
+              <span className="text-sm font-bold text-emerald-700 tabular-nums shrink-0">
+                {step2Stats.totalAtSiteQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')}
+              </span>
+            </div>
+            <div className="bg-white border border-amber-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-700 truncate">Chưa giao điểm lắp</span>
+              <span className="text-sm font-bold text-amber-700 tabular-nums shrink-0">
+                {step2Stats.totalNotAtSiteQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')}
+              </span>
             </div>
           </div>
-          <div className="bg-white border border-blue-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">Đã giao / Tổng mua</div>
-            <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">
-              {step2Stats.totalReceivedQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP
-            </div>
-          </div>
-          <div className="bg-white border border-emerald-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Đã bàn giao điểm lắp / Đã mua</div>
-            <div className="text-lg font-bold text-emerald-700 mt-0.5 tabular-nums">
-              {step2Stats.totalAtSiteQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP
-            </div>
-          </div>
-          <div className="bg-white border border-amber-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Chưa giao đến điểm lắp / Mua</div>
-            <div className="text-lg font-bold text-amber-700 mt-0.5 tabular-nums">
-              {step2Stats.totalNotAtSiteQty.toLocaleString('vi-VN')} / {step2Stats.totalPurchasedQty.toLocaleString('vi-VN')} SP
-            </div>
-          </div>
-        </div>
-      )}
+        )}
 
-      {activeStep === 3 && step3Demand && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl bg-white border border-slate-200 p-3.5">
-            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Tổng cần lắp</div>
-            <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">{step3Demand.totals.totalRequiredQty} SP</div>
-          </div>
-          <div className="rounded-xl bg-white border border-blue-200 p-3.5">
-            <div className="text-[11px] font-semibold text-blue-600 uppercase tracking-wide">Đã giao đội thợ</div>
-            <div className="text-lg font-bold text-blue-700 mt-0.5 tabular-nums">{step3Demand.totals.totalAssignedQty} SP</div>
-          </div>
-          <div className="rounded-xl bg-white border border-amber-200 p-3.5">
-            <div className="text-[11px] font-semibold text-amber-700 uppercase tracking-wide">Chưa giao / Hoàn trả</div>
-            <div className="text-lg font-bold text-amber-700 mt-0.5 tabular-nums">{step3Demand.totals.totalUnassignedQty} SP</div>
-          </div>
-          <div className="rounded-xl bg-white border border-emerald-200 p-3.5">
-            <div className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wide">Đã lắp xong</div>
-            <div className="text-lg font-bold text-emerald-700 mt-0.5 tabular-nums">
-              {step3Demand.totals.totalCompletedQty} SP ({step3Demand.totals.overallProgressPct}%)
+        {activeStep === 3 && step3Demand && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide truncate">Tổng cần lắp</span>
+              <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">{step3Demand.totals.totalRequiredQty} SP</span>
+            </div>
+            <div className="bg-white border border-blue-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-blue-600 uppercase tracking-wide truncate">Đã giao đội thợ</span>
+              <span className="text-sm font-bold text-blue-700 tabular-nums shrink-0">{step3Demand.totals.totalAssignedQty} SP</span>
+            </div>
+            <div className="bg-white border border-amber-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-amber-700 uppercase tracking-wide truncate">Chưa giao / Hoàn trả</span>
+              <span className="text-sm font-bold text-amber-700 tabular-nums shrink-0">{step3Demand.totals.totalUnassignedQty} SP</span>
+            </div>
+            <div className="bg-white border border-emerald-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-emerald-700 uppercase tracking-wide truncate">Đã lắp xong</span>
+              <span className="text-sm font-bold text-emerald-700 tabular-nums shrink-0">
+                {step3Demand.totals.totalCompletedQty} SP ({step3Demand.totals.overallProgressPct}%)
+              </span>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {activeStep === 4 && step4Goods && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="bg-white border border-emerald-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Tổng số hàng đã bàn giao</div>
-            <div className="text-base font-bold text-emerald-700 mt-0.5 tabular-nums">
-              {step4Goods.totals.totalHandedOverQty.toLocaleString('vi-VN')} / {step4Goods.totals.totalOrderedQty.toLocaleString('vi-VN')} SP
+        {activeStep === 4 && step4Goods && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+            <div className="bg-white border border-emerald-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700 truncate">Tổng số hàng đã bàn giao</span>
+              <span className="text-sm font-bold text-emerald-700 tabular-nums shrink-0">
+                {step4Goods.totals.totalHandedOverQty.toLocaleString('vi-VN')} / {step4Goods.totals.totalOrderedQty.toLocaleString('vi-VN')} SP
+              </span>
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-              Có LĐ đã lắp: <strong>{step4Goods.totals.totalInstalledQty.toLocaleString('vi-VN')}</strong> · Không LĐ đã giao: <strong>{step4Goods.totals.totalNonInstallHandedOverQty.toLocaleString('vi-VN')}</strong>
+            <div className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">Hồ sơ bắt buộc đã duyệt</span>
+              <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
+                {step4ApprovedRequired} / {step4RequiredDocs.length} bộ
+              </span>
             </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Hồ sơ bắt buộc đã duyệt</div>
-            <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-              {step4ApprovedRequired} / {step4RequiredDocs.length} bộ
+            <div className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">Phiếu B3 dang dở</span>
+              <span className={`text-sm font-bold tabular-nums shrink-0 ${step4UnfinishedConstructions > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                {step4UnfinishedConstructions} phiếu {step4UnfinishedConstructions === 0 ? '(Sẵn sàng)' : ''}
+              </span>
             </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Phiếu Bước 3 Thi công còn dang dở</div>
-            <div className={`text-base font-bold mt-0.5 tabular-nums ${step4UnfinishedConstructions > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-              {step4UnfinishedConstructions} phiếu {step4UnfinishedConstructions === 0 ? '(Sẵn sàng)' : '(Cần xong trước khi chốt)'}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Đối chiếu chứng từ Bước 1 (CO-CQ / GTCNXX)</div>
-            <div className="text-base font-bold text-blue-700 mt-0.5 tabular-nums">
-              {step4TotalStep1Docs} file từ {procurements.length} đơn hàng nhập ({batchGate?.summary?.deliveredBatches ?? deliveredBatches} đơn hàng đã giao)
+            <div className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">Chứng từ B1 (CO-CQ)</span>
+              <span className="text-sm font-bold text-blue-700 tabular-nums shrink-0">
+                {step4TotalStep1Docs} file · {procurements.length} đơn
+              </span>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* 4-Step Interactive Stepper */}
-      <div className="bg-white border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-4 gap-2">
-        {stepsMeta.map((s) => {
-          const Icon = s.icon;
-          const isActive = activeStep === s.num;
-          return (
-            <button
-              key={s.num}
-              type="button"
-              onClick={() => setActiveStep(s.num)}
-              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
-                isActive
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200'
-              }`}
-            >
-              <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-blue-600'}`} />
-              <div className="min-w-0">
-                <div className="text-xs font-bold truncate">{s.title}</div>
-                <div className={`text-[11px] truncate ${isActive ? 'text-blue-100' : 'text-slate-500'}`}>
+        {/* 4-Step Interactive Stepper (Compact) */}
+        <div className="bg-white border border-slate-200 rounded-lg p-1 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {stepsMeta.map((s) => {
+            const Icon = s.icon;
+            const isActive = activeStep === s.num;
+            return (
+              <button
+                key={s.num}
+                type="button"
+                onClick={() => setActiveStep(s.num)}
+                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-left transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-blue-600'}`} />
+                  <span className="text-xs font-bold truncate">{s.title}</span>
+                </span>
+                <span className={`text-[10px] font-medium shrink-0 tabular-nums ${isActive ? 'text-blue-100' : 'text-slate-500'}`}>
                   {s.sub}
-                </div>
-              </div>
-            </button>
-          );
-        })}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Active Step Panel */}
@@ -267,6 +279,7 @@ export default function FulfillmentPage({
         <Step1ProcurementPanel
           project={project}
           procurements={procurements}
+          deliveries={deliveries}
           allocations={allocations}
           products={products}
           partners={partners}
@@ -278,6 +291,7 @@ export default function FulfillmentPage({
           onAddProcurementFile={onAddProcurementFile}
           onDeleteProcurement={onDeleteProcurement}
           onImportBom={onImportBom}
+          headerActionsNode={headerActionsNode}
         />
       )}
 
@@ -296,6 +310,7 @@ export default function FulfillmentPage({
           onUpdateDelivery={onUpdateDelivery}
           onAddDeliveryFile={onAddDeliveryFile}
           onDeleteDelivery={onDeleteDelivery}
+          headerActionsNode={headerActionsNode}
         />
       )}
 
@@ -315,6 +330,7 @@ export default function FulfillmentPage({
           onUpdateConstruction={onUpdateConstruction}
           onAddCommitmentFile={onAddCommitmentFile}
           onDeleteConstruction={onDeleteConstruction}
+          headerActionsNode={headerActionsNode}
         />
       )}
 
@@ -333,6 +349,7 @@ export default function FulfillmentPage({
           onUploadFile={onUploadAcceptanceFile}
           onUpdateDocStatus={onUpdateAcceptanceDocStatus}
           onCompleteAcceptance={onCompleteAcceptance}
+          headerActionsNode={headerActionsNode}
         />
       )}
     </div>

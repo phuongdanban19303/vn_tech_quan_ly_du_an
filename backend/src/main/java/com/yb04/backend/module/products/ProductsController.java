@@ -25,8 +25,11 @@ public class ProductsController {
     }
 
     @GetMapping
-    public List<ProductEntity> findAll(@RequestParam(required = false) String category) {
-        return productsService.findAll(category);
+    public List<ProductEntity> findAll(
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String projectId
+    ) {
+        return productsService.findAll(category, projectId);
     }
 
     @PostMapping

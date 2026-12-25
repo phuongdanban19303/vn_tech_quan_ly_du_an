@@ -13,6 +13,7 @@ export default function AttachmentFolderTree({
   files = [],
   onOpenFile,
   onRemoveFile,
+  onRemoveFolder,
   canRemove = true
 }) {
   const confirm = useConfirm();
@@ -85,20 +86,46 @@ export default function AttachmentFolderTree({
         const isClosed = collapsed.has(group.folderPath);
         return (
           <div key={group.folderPath} className="rounded-lg border border-indigo-100 bg-indigo-50/30 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => toggleFolder(group.folderPath)}
-              className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-indigo-900 hover:bg-indigo-50 cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-1.5 min-w-0">
+            <div className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-indigo-900 hover:bg-indigo-50">
+              <button
+                type="button"
+                onClick={() => toggleFolder(group.folderPath)}
+                className="flex-1 inline-flex items-center gap-1.5 min-w-0 text-left cursor-pointer"
+              >
                 {isClosed ? <ChevronRight className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
                 <Folder className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                 <span className="truncate">{group.folderPath}</span>
-              </span>
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">
-                {group.items.length} file
-              </span>
-            </button>
+              </button>
+              <div className="inline-flex items-center gap-1.5 shrink-0">
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">
+                  {group.items.length} file
+                </span>
+                {canRemove && (onRemoveFolder || onRemoveFile) && (
+                  <button
+                    type="button"
+                    aria-label={`Xóa thư mục ${group.folderPath}`}
+                    title={`Xóa toàn bộ thư mục "${group.folderPath}"`}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: 'Xác nhận xóa thư mục',
+                        message: `Bạn có chắc chắn muốn xóa thư mục "${group.folderPath}" (${group.items.length} file)? Thao tác này không thể hoàn tác.`
+                      });
+                      if (!ok) return;
+                      if (onRemoveFolder) {
+                        onRemoveFolder(group.folderPath, group.items);
+                      } else if (onRemoveFile) {
+                        for (const f of group.items) {
+                          await onRemoveFile(f);
+                        }
+                      }
+                    }}
+                    className="text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
 
             {!isClosed && (
               <div className="p-2 flex flex-wrap gap-1.5 bg-white border-t border-indigo-100">

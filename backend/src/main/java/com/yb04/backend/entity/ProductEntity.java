@@ -12,8 +12,11 @@ public class ProductEntity {
     @Column(length = 64)
     private String id;
 
-    @Column(nullable = false, unique = true, length = 64)
+    @Column(nullable = false, length = 64)
     private String sku;
+
+    @Column(name = "project_id", length = 64)
+    private String projectId;
 
     @Column(nullable = false)
     private String name;
@@ -50,6 +53,8 @@ public class ProductEntity {
     public void setId(String id) { this.id = id; }
     public String getSku() { return sku; }
     public void setSku(String sku) { this.sku = sku; }
+    public String getProjectId() { return projectId; }
+    public void setProjectId(String projectId) { this.projectId = projectId; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
     public String getCategory() { return category; }

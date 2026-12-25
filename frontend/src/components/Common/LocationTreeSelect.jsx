@@ -2,14 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Check, Search, MapPin } from 'lucide-react';
 import { getLocationPath } from '../../domain/partners-locations.js';
 
-const LEVEL_META = {
-  AREA: { label: 'Khu vực', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
-  SCHOOL: { label: 'Trường', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  BRANCH: { label: 'Phân hiệu', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
-  FACILITY: { label: 'Cơ sở', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  ROOM: { label: 'Phòng', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200' }
-};
-
 export default function LocationTreeSelect({
   locations = [],
   value = '',
@@ -135,7 +127,6 @@ export default function LocationTreeSelect({
       const isCollapsed = !isSearching && collapsedIds.has(node.id);
       const isSelected = value === node.id;
       const isDisabled = leafOnly && hasChildren;
-      const meta = LEVEL_META[node.levelType] || LEVEL_META.FACILITY;
 
       return (
         <div key={node.id} className={depth > 0 ? 'pl-3.5 ml-2 border-l border-slate-200' : ''}>
@@ -174,9 +165,6 @@ export default function LocationTreeSelect({
                 </span>
               )}
 
-              <span className={`px-1.5 py-0.5 rounded border text-[10px] font-medium shrink-0 ${meta.badge}`}>
-                {meta.label}
-              </span>
               <span className="truncate">{node.name}</span>
             </div>
 
@@ -191,8 +179,6 @@ export default function LocationTreeSelect({
     });
   };
 
-  const selectedMeta = selectedNode ? LEVEL_META[selectedNode.levelType] : null;
-
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -205,16 +191,9 @@ export default function LocationTreeSelect({
         <div className="flex items-center gap-1.5 min-w-0">
           <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           {selectedNode ? (
-            <>
-              {selectedMeta && (
-                <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${selectedMeta.badge}`}>
-                  {selectedMeta.label}
-                </span>
-              )}
-              <span className="truncate font-medium text-slate-900">
-                {selectedPath.map((n) => n.name).join(' › ')}
-              </span>
-            </>
+            <span className="truncate font-medium text-slate-900">
+              {selectedPath.map((n) => n.name).join(' › ')}
+            </span>
           ) : (
             <span className="truncate text-slate-500">{placeholder}</span>
           )}

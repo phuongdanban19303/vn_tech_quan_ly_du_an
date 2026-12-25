@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Building2,
@@ -95,6 +96,7 @@ function getDestinationMeta(batch, locMap) {
 export default function Step1ProcurementPanel({
   project,
   procurements = [],
+  deliveries = [],
   allocations = [],
   products = [],
   partners = [],
@@ -105,9 +107,10 @@ export default function Step1ProcurementPanel({
   onUpdateProcurement,
   onAddProcurementFile,
   onDeleteProcurement,
-  onImportBom
+  onImportBom,
+  headerActionsNode = null
 }) {
-  const { isLeader, canEditTask, currentUser } = useAuth();
+  const { isLeader, canEditTask, currentUser, onRemoveAttachment } = useAuth();
   const confirm = useConfirm();
   const [viewMode, setViewMode] = useState('orders'); // orders | by_product
   const [assigneeFilter, setAssigneeFilter] = useState('all');
@@ -362,37 +365,34 @@ export default function Step1ProcurementPanel({
     }
   };
 
+  const actionButtons = (
+    <div className="flex flex-wrap items-center gap-2">
+      {onBulkImportProcurements && (
+        <button
+          type="button"
+          onClick={() => setShowImportOrders(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5" />
+          Import Excel
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={handleOpenCreate}
+        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+      >
+        <Plus className="w-3.5 h-3.5" />
+        Tạo đơn nhập mua
+      </button>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
-      {/* Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">
-            Bước 1: Đơn nhập mua (Chọn từ Danh mục SP, Đơn giá · Thành tiền &amp; 3 TH Bàn giao)
-          </h3>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {onBulkImportProcurements && (
-            <button
-              type="button"
-              onClick={() => setShowImportOrders(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Import Excel
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Tạo đơn nhập mua
-          </button>
-        </div>
-      </div>
+      {headerActionsNode
+        ? createPortal(actionButtons, headerActionsNode)
+        : <div className="flex flex-wrap items-center justify-end gap-2">{actionButtons}</div>}
 
       {errorMsg && (
         <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center gap-2">
@@ -401,17 +401,16 @@ export default function Step1ProcurementPanel({
         </div>
       )}
 
-      {/* 2 View Switcher Tabs */}
-      <div className="bg-white border border-slate-200 rounded-xl p-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* 2 View Switcher Tabs + Assignee Chips on the same row */}
+      <div className="bg-white border border-slate-200 rounded-xl p-2 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setViewMode('orders')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              viewMode === 'orders'
-                ? 'bg-blue-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${viewMode === 'orders'
+              ? 'bg-blue-600 text-white'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
           >
             <Users className="w-3.5 h-3.5" />
             Theo Người phụ trách &amp; Đơn ({procurements.length})
@@ -419,52 +418,39 @@ export default function Step1ProcurementPanel({
           <button
             type="button"
             onClick={() => setViewMode('by_product')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              viewMode === 'by_product'
-                ? 'bg-blue-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${viewMode === 'by_product'
+              ? 'bg-blue-600 text-white'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
           >
             <Layers className="w-3.5 h-3.5" />
             Tổng hợp theo Mặt hàng ({productSummary.length})
           </button>
         </div>
+
+        {viewMode === 'orders' && assigneeSummary.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {assigneeSummary.map((row) => (
+              <button
+                key={row.assigneeId}
+                type="button"
+                onClick={() => setAssigneeFilter((prev) => (prev === row.assigneeId ? 'all' : row.assigneeId))}
+                className={`px-2.5 py-1 rounded-lg border font-medium cursor-pointer ${assigneeFilter === row.assigneeId
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50'
+                  }`}
+              >
+                <strong>{row.assigneeName}</strong>: {row.orderCount} đơn · {row.totalUnits} SP ·{' '}
+                <span className="tabular-nums">{formatVnd(row.totalAmount)}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* VIEW 1: BY ASSIGNEE & PURCHASE ORDERS */}
       {viewMode === 'orders' && (
         <div className="space-y-3">
-          {/* Assignee Quick Filter Chips */}
-          {assigneeSummary.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setAssigneeFilter('all')}
-                className={`px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${
-                  assigneeFilter === 'all'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                Tất cả ({procurements.length} đơn · {formatVnd(totalProjectOrderAmount)})
-              </button>
-              {assigneeSummary.map((row) => (
-                <button
-                  key={row.assigneeId}
-                  type="button"
-                  onClick={() => setAssigneeFilter(row.assigneeId)}
-                  className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer ${
-                    assigneeFilter === row.assigneeId
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
-                  }`}
-                >
-                  <strong>{row.assigneeName}</strong>: {row.orderCount} đơn · {row.totalUnits} SP ·{' '}
-                  <span className="tabular-nums">{formatVnd(row.totalAmount)}</span>
-                </button>
-              ))}
-            </div>
-          )}
 
           {visibleOrders.length === 0 ? (
             <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
@@ -517,11 +503,10 @@ export default function Step1ProcurementPanel({
                         </span>
                         {!isLeader && (
                           <span
-                            className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
-                              editable
-                                ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                : 'bg-slate-100 text-slate-600 border-slate-200'
-                            }`}
+                            className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${editable
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}
                           >
                             {editable ? 'Việc của bạn' : 'Chỉ xem'}
                           </span>
@@ -550,7 +535,7 @@ export default function Step1ProcurementPanel({
                           </span>
                         </span>
                         <span className="inline-flex items-center gap-1.5">
-                          <strong>Phụ trách:</strong>
+                          <strong>Phụ trách mua hàng </strong>
                           {isLeader ? (
                             <select
                               aria-label={`Phụ trách đơn ${batch.code}`}
@@ -623,15 +608,67 @@ export default function Step1ProcurementPanel({
                             <Trash2 className="w-3 h-3" /> Xóa
                           </button>
                         )}
-                        {editable && batch.status === PROCUREMENT_STATUSES.ORDERED && (
-                          <button
-                            type="button"
-                            onClick={() => handleStatusChange(batch, PROCUREMENT_STATUSES.IN_TRANSIT)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold cursor-pointer"
-                          >
-                            <Truck className="w-3.5 h-3.5" /> Đang về
-                          </button>
-                        )}
+                        {(() => {
+                          const deliveredMatches = (deliveries || []).filter(
+                            (del) => del && del.procurementBatchId === batch.id && del.status === 'delivered'
+                          );
+                          const deliveredInStep2 = deliveredMatches.length > 0;
+                          if (deliveredInStep2 || batch.status === PROCUREMENT_STATUSES.RECEIVED) {
+                            const receiverNames = Array.from(
+                              new Set(
+                                deliveredMatches
+                                  .map((del) => userMap.get(del.assigneeId)?.fullName || '')
+                                  .filter(Boolean)
+                              )
+                            );
+                            return (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                {receiverNames.length > 0
+                                  ? `Đã nhận hàng  (${receiverNames.join(' & ')})`
+                                  : 'Đã nhận hàng'}
+                              </span>
+                            );
+                          }
+                          let label = 'Đang về';
+                          let cls = 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200';
+                          if (batch.supplierPromisedAt) {
+                            const dateStr = String(batch.supplierPromisedAt).slice(0, 10);
+                            const [y, m, d] = dateStr.split('-').map(Number);
+                            if (y && m && d) {
+                              const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+                              const todayUtc = Date.UTC(nowVn.getUTCFullYear(), nowVn.getUTCMonth(), nowVn.getUTCDate());
+                              const targetUtc = Date.UTC(y, m - 1, d);
+                              const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
+                              if (diffDays === 0) {
+                                label = 'Hàng sẽ về hôm nay';
+                                cls = 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200';
+                              } else if (diffDays > 0) {
+                                label = `Hàng sẽ về sau ${diffDays} ngày`;
+                                cls = 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200';
+                              } else {
+                                label = `Quá hẹn ${Math.abs(diffDays)} ngày`;
+                                cls = 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200';
+                              }
+                            }
+                          }
+                          if (!editable) {
+                            return (
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold ${cls}`}>
+                                <Truck className="w-3.5 h-3.5" /> {label}
+                              </span>
+                            );
+                          }
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => batch.status === PROCUREMENT_STATUSES.ORDERED && handleStatusChange(batch, PROCUREMENT_STATUSES.IN_TRANSIT)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${cls}`}
+                            >
+                              <Truck className="w-3.5 h-3.5" /> {label}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -753,9 +790,8 @@ export default function Step1ProcurementPanel({
                           return (
                             <div
                               key={docType}
-                              className={`rounded-lg border p-2.5 text-xs flex items-center justify-between gap-2 ${
-                                hasDoc ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50/50 border-amber-200'
-                              }`}
+                              className={`rounded-lg border p-2.5 text-xs flex items-center justify-between gap-2 ${hasDoc ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50/50 border-amber-200'
+                                }`}
                             >
                               <div className="min-w-0">
                                 <div className="font-semibold text-slate-800">{DOC_LABELS[docType]}</div>
@@ -771,6 +807,23 @@ export default function Step1ProcurementPanel({
                                           >
                                             <CheckCircle2 className="w-3 h-3 shrink-0" />
                                             Đã nhận
+                                            {canUploadThis && onRemoveAttachment && (
+                                              <button
+                                                type="button"
+                                                aria-label="Xóa đánh dấu Đã nhận"
+                                                title="Bỏ đánh dấu Đã nhận"
+                                                onClick={async () => {
+                                                  const ok = await confirm({
+                                                    title: 'Bỏ đánh dấu Đã nhận',
+                                                    message: 'Bạn có chắc chắn muốn bỏ đánh dấu "Đã nhận"?'
+                                                  });
+                                                  if (ok) onRemoveAttachment('procurement', batch.id, f.id);
+                                                }}
+                                                className="ml-0.5 text-emerald-700 hover:text-rose-600 cursor-pointer"
+                                              >
+                                                <X className="w-3 h-3" />
+                                              </button>
+                                            )}
                                           </span>
                                         );
                                       }
@@ -842,11 +895,10 @@ export default function Step1ProcurementPanel({
                   key={f.id}
                   type="button"
                   onClick={() => setProductStatusFilter(f.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                    productStatusFilter === f.id
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${productStatusFilter === f.id
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
                 >
                   {f.label}
                 </button>
