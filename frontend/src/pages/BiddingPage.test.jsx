@@ -201,7 +201,7 @@ describe('T8: BiddingPage Danh sách gói thầu, cột Trạng thái bấm xem 
     });
   });
 
-  it('SPEC-015 F3: tạo gói thầu tự sinh 8 đầu việc 2 giai đoạn trong tab Kế hoạch & Giao việc và điều hướng về Bước 1 ĐT', () => {
+  it('ẩn tab phụ Kế hoạch & Giao việc (Toàn trình) và chỉ hiển thị Quy trình Đấu thầu 4 Bước gọn gàng', () => {
     render(<BiddingHarness />);
 
     fireEvent.click(screen.getByRole('button', { name: /Tạo thư mục Gói thầu mới/i }));
@@ -213,45 +213,8 @@ describe('T8: BiddingPage Danh sách gói thầu, cột Trạng thái bấm xem 
     });
     fireEvent.click(screen.getByRole('button', { name: /^Tạo gói thầu$/i }));
 
-    fireEvent.click(screen.getByRole('button', { name: /Kế hoạch & Giao việc \(Toàn trình\)/i }));
-    expect(screen.getByText(/Thu thập bảng kê hàng hóa & gửi báo giá Chủ đầu tư/i)).toBeInTheDocument();
-    expect(screen.getByText(/Hoàn thiện bộ hồ sơ Bàn giao Nghiệm thu tổng/i)).toBeInTheDocument();
-    expect(screen.getByText(/8 đầu việc|Tất cả \(8\)/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Mở ĐT B1/i }));
-    expect(screen.getByRole('button', { name: /^Đã gửi báo giá$/i })).toBeInTheDocument();
-  });
-
-  it('SPEC-016 F4: tạo gói thầu cho phép bỏ chọn/thêm việc ngay và bấm Tạo & Mở giao việc', () => {
-    render(<BiddingHarness />);
-
-    fireEvent.click(screen.getByRole('button', { name: /Tạo thư mục Gói thầu mới/i }));
-    fireEvent.change(screen.getByPlaceholderText(/VD: BID-202612-004/i), {
-      target: { value: 'BID-CUSTOM-16' }
-    });
-    fireEvent.change(screen.getByPlaceholderText(/VD: Gói thầu Phúc Lộc/i), {
-      target: { value: 'Gói thầu Khởi tạo việc' }
-    });
-
-    // Mặc định có 8 việc -> bấm Bỏ chọn về 0 việc, sau đó bấm "+ Thêm việc ngay"
-    expect(screen.getByText(/Kế hoạch Đầu việc khởi tạo ngay \(8 việc\)/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Bỏ chọn$/i }));
-    expect(screen.getByText(/Kế hoạch Đầu việc khởi tạo ngay \(0 việc\)/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /\+ Thêm việc ngay/i }));
-    fireEvent.change(screen.getByPlaceholderText(/Nhập tên công việc cần giao/i), {
-      target: { value: 'Khảo sát nhu cầu thiết bị ngay' }
-    });
-    fireEvent.change(screen.getByLabelText(/Giao phụ trách Khảo sát nhu cầu thiết bị ngay/i), {
-      target: { value: 'user-2' }
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Tạo & Mở giao việc/i }));
-
-    // Tự mở ngay tab Kế hoạch & Giao việc của gói thầu mới với đúng 1 công việc vừa tạo
-    expect(screen.getByText('Khảo sát nhu cầu thiết bị ngay')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Tất cả \(1\)$/i })).toBeInTheDocument();
-    expect(screen.getAllByText(/\(1\)/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('button', { name: /Kế hoạch & Giao việc \(Toàn trình\)/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Quy trình Đấu thầu \(4 Bước\)/i)).toBeInTheDocument();
   });
 
   it('SPEC-017 F3: hỗ trợ initialStep & jumpStamp để mở thẳng đúng Bước Đấu thầu khi trỏ từ công việc', () => {

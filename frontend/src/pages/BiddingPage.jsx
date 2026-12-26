@@ -147,61 +147,15 @@ export default function BiddingPage({
         </span>
       </div>
 
-      {/* Sub-navigation: Quy trình Đấu thầu 4 Bước vs Kế hoạch & Giao việc Toàn trình */}
+      {/* Quy trình Đấu thầu 4 Bước */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveSubView('steps')}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-            activeSubView === 'steps'
-              ? 'bg-slate-900 text-white'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
+        <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white">
           <Layers className="w-3.5 h-3.5" />
           Quy trình Đấu thầu (4 Bước)
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveSubView('tasks')}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-            activeSubView === 'tasks'
-              ? 'bg-slate-900 text-white'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          <ListTodo className="w-3.5 h-3.5" />
-          Kế hoạch &amp; Giao việc (Toàn trình)
-          {scopedBidTasks.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">
-              {scopedBidTasks.length}
-            </span>
-          )}
-        </button>
+        </div>
       </div>
 
-      {activeSubView === 'tasks' ? (
-        <ProjectTasksPage
-          bidPackage={selectedPkg}
-          tasks={scopedBidTasks}
-          users={users}
-          onCreateTask={(input) => onCreateBidTask?.(selectedPkg.id, input)}
-          onApplyTemplate={(mode) => onApplyBidTaskTemplate?.(selectedPkg.id, mode)}
-          onUpdateTask={(taskId, patch) => onUpdateBidTask?.(selectedPkg.id, taskId, patch)}
-          onClaimTask={(taskId) => onClaimBidTask?.(selectedPkg.id, taskId)}
-          onDeleteTask={(taskId) => onDeleteBidTask?.(selectedPkg.id, taskId)}
-          onJumpToBiddingStep={(stepNum) => {
-            setActiveSubView('steps');
-            setActiveStep(stepNum);
-          }}
-          onJumpToFulfillmentStep={
-            selectedPkg.linkedProjectId && onOpenLinkedProject
-              ? () => onOpenLinkedProject(selectedPkg.linkedProjectId)
-              : undefined
-          }
-        />
-      ) : (
-        <>
+      <>
           {/* Stepper 4 bước */}
           <BidStepperHeader
             pkg={selectedPkg}
@@ -266,7 +220,6 @@ export default function BiddingPage({
             />
           )}
         </>
-      )}
     </div>
   );
 }

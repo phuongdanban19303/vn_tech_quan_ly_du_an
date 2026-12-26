@@ -257,12 +257,24 @@ export default function App() {
       if (tab === 'tasks') {
         setWorkspaceLoading(true);
         try {
-          const [ws, bids] = await Promise.all([
+          const [ws, bids, fulfillmentWs] = await Promise.all([
             backendAdapter.fetchWorkspaceTasks(),
-            backendAdapter.fetchBidPackages()
+            backendAdapter.fetchBidPackages(),
+            projectId ? backendAdapter.fetchFulfillmentWorkspace(projectId).catch(() => null) : Promise.resolve(null)
           ]);
           setWorkspaceTasksData(ws);
-          store.mergeSlice({ bidPackages: bids });
+          store.mergeSlice({
+            bidPackages: bids,
+            ...(fulfillmentWs ? {
+              projectId,
+              procurements: fulfillmentWs.procurements,
+              deliveries: fulfillmentWs.deliveries,
+              constructions: fulfillmentWs.constructions,
+              acceptance: fulfillmentWs.acceptance,
+              locations: fulfillmentWs.locations,
+              partners: fulfillmentWs.partners
+            } : {})
+          });
           refresh();
         } finally {
           setWorkspaceLoading(false);
@@ -1200,7 +1212,11 @@ export default function App() {
       setActiveTab(preferredTab);
       return;
     }
-    setActiveTab('tasks');
+    if (!entity.isExecutionUnlocked && entity.bidPackageId) {
+      setActiveTab('bidding');
+      return;
+    }
+    setActiveTab(entity.projectId ? 'fulfillment' : 'bidding');
   };
 
   const exitEntityContext = () => {
@@ -1359,7 +1375,7 @@ export default function App() {
                       onClick={() => openEntityContext(resolvedActiveEntity, 'tasks')}
                       className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
                     >
-                      Mở Kế hoạch &amp; Giao việc
+                      Mở Theo dõi công việc
                     </button>
                   </div>
 
@@ -1453,10 +1469,25 @@ export default function App() {
             return (
               <ProjectTasksPage
                 project={resolvedActiveEntity?.linkedProject || null}
-                bidPackage={resolvedActiveEntity && !resolvedActiveEntity.projectId ? resolvedActiveEntity.linkedBid : null}
+                bidPackage={
+                  (resolvedActiveEntity?.bidPackageId
+                    ? (state.bidPackages || []).find((b) => b.id === resolvedActiveEntity.bidPackageId)
+                    : null) ||
+                  (resolvedActiveEntity?.linkedProject?.sourceBidPackageId
+                    ? (state.bidPackages || []).find((b) => b.id === resolvedActiveEntity.linkedProject.sourceBidPackageId)
+                    : null) ||
+                  resolvedActiveEntity?.linkedBid ||
+                  null
+                }
                 executionUnlocked={resolvedActiveEntity ? resolvedActiveEntity.isExecutionUnlocked : true}
                 projects={unifiedWorkspaceProjects}
                 bidPackages={unifiedWorkspaceBids}
+                procurements={projectProcurements}
+                deliveries={projectDeliveries}
+                constructions={projectConstructions}
+                acceptance={projectAcceptance}
+                locations={state.locations || []}
+                partners={state.partners || []}
                 initialEntityFilter={tasksInitialEntityFilter}
                 loading={workspaceLoading}
                 tasks={resolvedActiveEntity ? filterProjectScopedTasks(unifiedWorkspaceTasks, resolvedActiveEntity) : unifiedWorkspaceTasks}
@@ -1771,6 +1802,7 @@ export default function App() {
                   ? p.projectId === activeProject.id
                   : (!p.projectId || p.projectId === activeProject.id))
               ))}
+              allProducts={state.products || []}
               partners={state.partners}
               locations={state.locations}
               users={state.users}

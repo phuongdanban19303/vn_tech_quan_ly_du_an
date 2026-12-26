@@ -7,7 +7,7 @@ import { ToastProvider } from '../contexts/ToastContext.jsx';
 import ProjectTasksPage from './ProjectTasksPage.jsx';
 
 const USERS = [
-  { id: 'u-admin', fullName: 'Admin', systemRole: 'LEADER', active: true },
+  { id: 'u-admin', fullName: 'Duy Phương', systemRole: 'LEADER', active: true },
   { id: 'u-staff', fullName: 'Nhân viên A', systemRole: 'STAFF', active: true }
 ];
 
@@ -15,6 +15,7 @@ const BID = {
   id: 'bid-1',
   code: 'BID-001',
   displayName: 'Gói thầu Ba Vì',
+  step1: { status: 'completed', assigneeId: 'u-admin' },
   step4: { signStatus: 'cho_ky' }
 };
 
@@ -54,6 +55,7 @@ function renderWithUser(user, props = {}) {
             onUpdateTask={vi.fn()}
             onClaimTask={vi.fn()}
             onDeleteTask={vi.fn()}
+            onJumpToBiddingStep={vi.fn()}
             {...props}
           />
         </FileViewerProvider>
@@ -62,28 +64,21 @@ function renderWithUser(user, props = {}) {
   );
 }
 
-describe('SPEC-026 F4: ProjectTasksPage 2 columns & soft lock GĐ2', () => {
-  it('hiển thị 2 cột song song (GĐ1 Đấu thầu | GĐ2 Triển khai) và Admin vẫn gán người chuẩn bị trước ở GĐ2', () => {
+describe('ProjectTasksPage — Theo dõi công việc 2 Giai đoạn', () => {
+  it('hiển thị tiêu đề Theo dõi công việc, trạng thái thực tế + nhân sự trong bước và bỏ các nút Thực hiện/Huỷ/Điền TT/Xong/Nhận việc', () => {
     renderWithUser(USERS[0]);
 
+    expect(screen.getByText(/Theo dõi công việc/i)).toBeInTheDocument();
     expect(screen.getByText(/GĐ1: Đấu thầu/i)).toBeInTheDocument();
     expect(screen.getByText(/GĐ2: Triển khai/i)).toBeInTheDocument();
-    expect(screen.getByText(/khóa mềm/i)).toBeInTheDocument();
-    expect(screen.getByText('Gửi báo giá')).toBeInTheDocument();
-    expect(screen.getByText('Lập đơn nhập mua')).toBeInTheDocument();
+    expect(screen.getByText('Duy Phương')).toBeInTheDocument();
+    expect(screen.getByText('Báo giá & tìm NCC')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Đi đến bước này/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: /Thêm đầu việc/i })).toBeInTheDocument();
 
-    // Admin still gets enabled assignee select in GĐ2!
-    const selects = screen.getAllByRole('combobox');
-    expect(selects.length).toBeGreaterThanOrEqual(2);
-    expect(selects[1]).not.toBeDisabled();
-  });
-
-  it('với Nhân viên khi GĐ2 khóa mềm: khóa nút Nhận việc ở GĐ2 nhưng vẫn cho nhận ở GĐ1', () => {
-    renderWithUser(USERS[1]);
-
-    const claimButtons = screen.getAllByRole('button', { name: /^Nhận việc$/i });
-    expect(claimButtons).toHaveLength(2);
-    expect(claimButtons[0]).not.toBeDisabled();
-    expect(claimButtons[1]).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Nhận việc$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Thực hiện$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Điền TT$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Huỷ$/i })).not.toBeInTheDocument();
   });
 });

@@ -133,7 +133,7 @@ export default function Sidebar({
     if (!activeEntity) return [];
     const items = [];
     items.push({ id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard });
-    items.push({ id: 'tasks', label: 'Kế hoạch & Giao việc', icon: ListTodo });
+    items.push({ id: 'tasks', label: 'Theo dõi công việc', icon: ListTodo });
     if (activeEntity.bidPackageId) {
       items.push({ id: 'bidding', label: 'GĐ1: Đấu thầu (4 bước)', icon: Gavel });
     }

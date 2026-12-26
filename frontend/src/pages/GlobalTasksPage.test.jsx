@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { AuthProvider } from '../contexts/AuthContext.jsx';
 import GlobalTasksPage from './GlobalTasksPage.jsx';
 
@@ -38,9 +38,8 @@ const TASKS = [
   }
 ];
 
-describe('SPEC-015 F3: GlobalTasksPage — Bảng việc chung 2 giai đoạn', () => {
-  it('hiển thị việc Đấu thầu & Triển khai, cho nhận việc, lọc giai đoạn và mở gói thầu / dự án', async () => {
-    const onClaimTask = vi.fn().mockResolvedValue({});
+describe('GlobalTasksPage — Theo dõi công việc 2 giai đoạn', () => {
+  it('hiển thị việc Đấu thầu & Triển khai, lọc giai đoạn, mở gói thầu / dự án và không còn nút Nhận việc/Thực hiện', () => {
     const onOpenBidPackage = vi.fn();
     const onOpenProject = vi.fn();
 
@@ -51,7 +50,6 @@ describe('SPEC-015 F3: GlobalTasksPage — Bảng việc chung 2 giai đoạn', 
           bidPackages={BIDS}
           projectTasks={TASKS}
           users={USERS}
-          onClaimTask={onClaimTask}
           onUpdateTask={vi.fn()}
           onOpenBidPackage={onOpenBidPackage}
           onOpenProject={onOpenProject}
@@ -59,11 +57,10 @@ describe('SPEC-015 F3: GlobalTasksPage — Bảng việc chung 2 giai đoạn', 
       </AuthProvider>
     );
 
+    expect(screen.getByText(/Theo dõi công việc/i)).toBeInTheDocument();
     expect(screen.getByText('Lập bảng báo giá Sơn Tây')).toBeInTheDocument();
     expect(screen.getByText('Nhập mua Tivi 65 inch')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /^Nhận việc$/ }));
-    await waitFor(() => expect(onClaimTask).toHaveBeenCalledWith(expect.objectContaining({ id: 'gt-1' })));
+    expect(screen.queryByRole('button', { name: /^Nhận việc$/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Mở Gói thầu/i }));
     expect(onOpenBidPackage).toHaveBeenCalledWith('b1');
