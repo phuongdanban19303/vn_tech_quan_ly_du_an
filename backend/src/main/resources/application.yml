@@ -60,7 +60,7 @@ app:
     bot-username: ${TELEGRAM_BOT_USERNAME:}
     group-chat-id: ${TELEGRAM_GROUP_CHAT_ID:}
     server-alert-chat-id: ${TELEGRAM_SERVER_ALERT_CHAT_ID:}
-    server-alert-username: ${TELEGRAM_SERVER_ALERT_USERNAME:phungpd1999}
+    server-alert-username: ${TELEGRAM_SERVER_ALERT_USERNAME:phuongpd1999}
     daily-digest-cron: ${TELEGRAM_DAILY_DIGEST_CRON:0 0 8 * * MON-SAT}
     poll-timeout-seconds: ${TELEGRAM_POLL_TIMEOUT_SECONDS:25}
     ai:
