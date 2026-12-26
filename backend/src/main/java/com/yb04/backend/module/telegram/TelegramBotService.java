@@ -15,6 +15,7 @@ import com.yb04.backend.repository.ProjectRepository;
 import com.yb04.backend.repository.ProjectTaskRepository;
 import com.yb04.backend.repository.UserRepository;
 import jakarta.annotation.PreDestroy;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
@@ -725,12 +726,12 @@ public class TelegramBotService {
                     + "). Hãy cập nhật @username Telegram trong mục Nhân sự và nhắn /start riêng cho Bot.";
         }
         List<DailyTaskEntity> myDaily = dailyTaskRepository.findAllByOrderByCreatedAtDesc().stream()
-                .filter(t -> matchedUser.getId().equals(t.getAssigneeId()))
+                .filter(t -> isAssignedToUser(t.getAssigneeId(), t.getSecondaryAssigneeId(), t.getAssigneeIds(), matchedUser.getId()))
                 .filter(t -> "backlog".equalsIgnoreCase(t.getStatus()) || "in_progress".equalsIgnoreCase(t.getStatus()))
                 .limit(TOP_LIMIT)
                 .toList();
         List<ProjectTaskEntity> myProject = projectTaskRepository.findAll().stream()
-                .filter(t -> matchedUser.getId().equals(t.getAssigneeId()))
+                .filter(t -> isAssignedToUser(t.getAssigneeId(), t.getSecondaryAssigneeId(), t.getAssigneeIds(), matchedUser.getId()))
                 .filter(t -> !"completed".equalsIgnoreCase(t.getStatus()))
                 .limit(TOP_LIMIT)
                 .toList();
@@ -767,19 +768,55 @@ public class TelegramBotService {
         return sb.toString().trim();
     }
 
+    private static boolean isAssignedToUser(String primaryId, String secondaryId, List<String> allIds, String userId) {
+        if (!hasText(userId)) {
+            return false;
+        }
+        if (userId.equals(primaryId) || userId.equals(secondaryId)) {
+            return true;
+        }
+        return allIds != null && allIds.contains(userId);
+    }
+
+    private static boolean isDueOnVnDate(String rawDueDate, String todayVn) {
+        if (!hasText(rawDueDate) || !hasText(todayVn)) {
+            return false;
+        }
+        String trimmed = rawDueDate.trim();
+        try {
+            OffsetDateTime odt = OffsetDateTime.parse(trimmed);
+            return odt.atZoneSameInstant(ValidationUtils.VN_ZONE_OFFSET).toLocalDate().toString().equals(todayVn);
+        } catch (Exception ignored) {
+            return trimmed.startsWith(todayVn);
+        }
+    }
+
+    private static boolean isOverdueAt(String rawDueDate, Instant nowInstant, String todayVn) {
+        if (!hasText(rawDueDate)) {
+            return false;
+        }
+        String trimmed = rawDueDate.trim();
+        try {
+            return OffsetDateTime.parse(trimmed).toInstant().isBefore(nowInstant);
+        } catch (Exception ignored) {
+            return hasText(todayVn) && trimmed.compareTo(todayVn) < 0;
+        }
+    }
+
     private String buildOverdueReply() {
+        Instant nowInstant = Instant.now();
         String todayVn = LocalDate.now(ValidationUtils.VN_ZONE_OFFSET).toString();
         Map<String, UserEntity> userMap = loadUserMap();
 
         List<DailyTaskEntity> overdueDaily = dailyTaskRepository.findAllByOrderByCreatedAtDesc().stream()
                 .filter(t -> "backlog".equalsIgnoreCase(t.getStatus()) || "in_progress".equalsIgnoreCase(t.getStatus()))
-                .filter(t -> hasText(t.getDueDate()) && t.getDueDate().compareTo(todayVn) < 0)
+                .filter(t -> isOverdueAt(t.getDueDate(), nowInstant, todayVn))
                 .limit(TOP_LIMIT)
                 .toList();
 
         List<ProjectTaskEntity> overdueProject = projectTaskRepository.findAll().stream()
                 .filter(t -> !"completed".equalsIgnoreCase(t.getStatus()))
-                .filter(t -> hasText(t.getDueDate()) && t.getDueDate().compareTo(todayVn) < 0)
+                .filter(t -> isOverdueAt(t.getDueDate(), nowInstant, todayVn))
                 .limit(TOP_LIMIT)
                 .toList();
 
@@ -818,13 +855,13 @@ public class TelegramBotService {
 
         List<DailyTaskEntity> todayDaily = dailyTaskRepository.findAllByOrderByCreatedAtDesc().stream()
                 .filter(t -> "backlog".equalsIgnoreCase(t.getStatus()) || "in_progress".equalsIgnoreCase(t.getStatus()))
-                .filter(t -> todayVn.equals(t.getDueDate()) || todayVn.equals(t.getCreatedDate()))
+                .filter(t -> isDueOnVnDate(t.getDueDate(), todayVn))
                 .limit(TOP_LIMIT)
                 .toList();
 
         List<ProjectTaskEntity> todayProject = projectTaskRepository.findAll().stream()
                 .filter(t -> !"completed".equalsIgnoreCase(t.getStatus()))
-                .filter(t -> hasText(t.getDueDate()) && t.getDueDate().startsWith(todayVn))
+                .filter(t -> isDueOnVnDate(t.getDueDate(), todayVn))
                 .limit(TOP_LIMIT)
                 .toList();
 
