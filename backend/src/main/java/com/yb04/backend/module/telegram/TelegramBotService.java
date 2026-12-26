@@ -79,7 +79,7 @@ public class TelegramBotService {
             @Value("${app.telegram.bot-username:}") String botUsername,
             @Value("${app.telegram.group-chat-id:}") String groupChatId,
             @Value("${app.telegram.server-alert-chat-id:}") String serverAlertChatId,
-            @Value("${app.telegram.server-alert-username:phungpd1999}") String serverAlertUsername,
+            @Value("${app.telegram.server-alert-username:phuongpd1999}") String serverAlertUsername,
             @Value("${app.telegram.daily-digest-cron:0 0 8 * * MON-SAT}") String dailyDigestCron,
             @Value("${app.public-url:https://vntech.ap.vn}") String publicUrl
     ) {

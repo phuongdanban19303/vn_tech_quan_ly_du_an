@@ -24,3 +24,7 @@ scrape_configs:
         target_label: "compose_project"
     pipeline_stages:
       - docker: {}
+      - drop:
+          expression: '.*"(GET|HEAD|OPTIONS) [^"]* HTTP/[0-9.]+".*'
+      - drop:
+          expression: '.*AUDIT method=(GET|HEAD|OPTIONS) .*'
