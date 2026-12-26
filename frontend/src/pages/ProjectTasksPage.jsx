@@ -19,8 +19,10 @@ import {
   RefreshCw,
   Sparkles,
   Trash2,
+  Users,
   X
 } from 'lucide-react';
+import { buildStepTrackingMap, isLegacySeededTask } from '../domain/step-tracking.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useToast } from '../contexts/ToastContext.jsx';
@@ -85,6 +87,12 @@ export default function ProjectTasksPage({
   executionUnlocked = true,
   projects = [],
   bidPackages = [],
+  procurements = [],
+  deliveries = [],
+  constructions = [],
+  acceptance = null,
+  locations = [],
+  partners = [],
   initialEntityFilter = 'ALL',
   loading = false,
   tasks = [],
@@ -111,6 +119,22 @@ export default function ProjectTasksPage({
   const isBidContext = Boolean(bidPackage && !project);
   const isUnifiedWorkspace = !project && !bidPackage;
   const defaultCreateStep = (isBidContext || isUnifiedWorkspace) ? PROJECT_TASK_STEPS.DT_B1 : PROJECT_TASK_STEPS.B1;
+
+  const stepTrackingMap = useMemo(
+    () =>
+      buildStepTrackingMap({
+        bidPackage,
+        project,
+        procurements,
+        deliveries,
+        constructions,
+        acceptance,
+        locations,
+        users,
+        partners
+      }),
+    [bidPackage, project, procurements, deliveries, constructions, acceptance, locations, users, partners]
+  );
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const bidMap = useMemo(() => new Map(bidPackages.map((b) => [b.id, b])), [bidPackages]);
@@ -277,17 +301,29 @@ export default function ProjectTasksPage({
   const groupedByStep = useMemo(() => {
     const map = new Map(STEP_ORDER.map((s) => [s, []]));
     for (const task of pagination.pageItems) {
+      if (isLegacySeededTask(task)) continue;
       const key = map.has(task.stepCode) ? task.stepCode : PROJECT_TASK_STEPS.CHUNG;
       map.get(key).push(task);
     }
     return STEP_ORDER
-      .map((stepCode) => ({
-        stepCode,
-        label: PROJECT_TASK_STEP_LABELS[stepCode] || stepCode,
-        items: map.get(stepCode).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-      }))
-      .filter((g) => g.items.length > 0);
-  }, [pagination.pageItems]);
+      .map((stepCode) => {
+        const items = map.get(stepCode).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+        const realItems = stepTrackingMap[stepCode]?.realItems || [];
+        return {
+          stepCode,
+          label: PROJECT_TASK_STEP_LABELS[stepCode] || stepCode,
+          items,
+          realItems
+        };
+      })
+      .filter((g) => {
+        const isPre = isBiddingStepCode(g.stepCode);
+        if (phaseFilter === 'PRE_PROJECT' && !isPre) return false;
+        if (phaseFilter === 'EXECUTION' && isPre) return false;
+        if (g.stepCode === PROJECT_TASK_STEPS.CHUNG) return g.items.length > 0;
+        return g.realItems.length > 0 || g.items.length > 0;
+      });
+  }, [pagination.pageItems, stepTrackingMap, phaseFilter]);
 
   const runSafe = async (fn) => {
     setErrorMsg('');
@@ -495,13 +531,13 @@ export default function ProjectTasksPage({
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <ListTodo className="w-4 h-4 text-blue-600" />
               {isUnifiedWorkspace
-                ? 'Kế hoạch & Giao việc Toàn trình (Đấu thầu & Triển khai)'
+                ? 'Theo dõi công việc (Đấu thầu & Triển khai)'
                 : isBidContext
-                  ? `Kế hoạch Đầu việc Toàn trình (${bidPackage?.code || 'ĐT'}) — Đấu thầu & Triển khai`
-                  : `Kế hoạch Đầu việc tập trung (${project?.code || 'DA'}) — Khung Toàn trình & Tự nhận việc`}
+                  ? `Theo dõi công việc (${bidPackage?.code || 'ĐT'}) — Đấu thầu & Triển khai`
+                  : `Theo dõi công việc (${project?.code || 'DA'}) — Đấu thầu & Triển khai`}
             </h2>
             <p className="text-xs text-slate-500">
-              Lập kế hoạch &amp; giao đầu việc ngay từ khâu Đấu thầu đến Triển khai. Leader thêm/sửa/giao/xóa; Nhân viên tự bấm <strong>Nhận việc</strong> trên các việc mở và điền kết quả.
+              Hiển thị trạng thái thực tế của từng bước trong 2 giai đoạn và nhân sự đang phụ trách công việc tại mỗi bước. Có thể bấm <strong>+ Thêm đầu việc</strong> để ghi chú bổ sung.
             </p>
           </div>
 
@@ -542,44 +578,7 @@ export default function ProjectTasksPage({
           </div>
         </div>
 
-        {/* Main 2-Tab Navigation */}
-        <div role="tablist" aria-label="Chế độ xem công việc" className="flex items-center gap-6 border-b border-slate-200 -mx-4 px-4">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'steps'}
-            onClick={() => setViewMode('steps')}
-            className={`inline-flex items-center gap-2 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
-              viewMode === 'steps'
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <LayoutList className="w-4 h-4" />
-            Tất cả công việc
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
-                viewMode === 'steps' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {filteredTasks.length}
-            </span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'kanban'}
-            onClick={() => setViewMode('kanban')}
-            className={`inline-flex items-center gap-2 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
-              viewMode === 'kanban'
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <Kanban className="w-4 h-4" />
-            Bảng Kanban
-          </button>
-        </div>
+        {/* Removed Kanban tab & template seed button — Theo dõi công việc shows real step status & items */}
 
         {/* Filter Chips */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
@@ -711,6 +710,12 @@ export default function ProjectTasksPage({
             const stepNum = stepNumMatch ? Number(stepNumMatch[1]) : null;
             const isPreGroup = Boolean(dtNum);
             const groupSoftLocked = isSoftLockedG2 && !isPreGroup;
+            const liveStepInfo = stepTrackingMap[group.stepCode] || null;
+            const liveToneCls = liveStepInfo?.status?.tone === 'emerald'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : liveStepInfo?.status?.tone === 'blue'
+                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                : 'bg-slate-100 text-slate-600 border-slate-200';
 
             return (
               <div key={group.stepCode} className={`bg-white border rounded-xl overflow-hidden shadow-xs ${groupSoftLocked ? 'border-amber-200/90' : 'border-slate-200'}`}>
@@ -720,6 +725,11 @@ export default function ProjectTasksPage({
                       {group.stepCode}
                     </span>
                     <span className="text-xs font-bold text-slate-900 truncate">{group.label}</span>
+                    {liveStepInfo?.status && (
+                      <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${liveToneCls}`}>
+                        {liveStepInfo.status.label}
+                      </span>
+                    )}
                     <span className="text-[11px] text-slate-500 shrink-0">({group.items.length})</span>
                   </div>
                   {dtNum && onJumpToBiddingStep && (selectedScope || !isUnifiedWorkspace || group.items.some((x) => x.bidPackageId)) && (
@@ -732,7 +742,7 @@ export default function ProjectTasksPage({
                       )}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold cursor-pointer shrink-0"
                     >
-                      Mở ĐT B{dtNum}
+                      Đi đến bước này
                       <ArrowRight className="w-3 h-3" />
                     </button>
                   )}
@@ -746,13 +756,66 @@ export default function ProjectTasksPage({
                       )}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-700 text-[11px] font-semibold cursor-pointer shrink-0"
                     >
-                      Mở {group.stepCode}
+                      Đi đến bước này
                       <ArrowRight className="w-3 h-3" />
                     </button>
                   )}
                 </div>
 
+                {liveStepInfo && (
+                  <div className="px-3.5 py-2 bg-slate-50/50 border-b border-slate-100 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-semibold text-slate-600">
+                      <Users className="w-3 h-3 text-slate-500" />
+                      Nhân sự trong bước:
+                    </span>
+                    {liveStepInfo.participants.length > 0 ? (
+                      liveStepInfo.participants.map((p, pIdx) => (
+                        <span
+                          key={`${group.stepCode}-p-${pIdx}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700"
+                        >
+                          <strong>{p.name}</strong>
+                          <span className="text-slate-400">·</span>
+                          <span>{p.role}</span>
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-slate-400 italic">Chưa có nhân sự tham gia bước này</span>
+                    )}
+                  </div>
+                )}
+
                 <div className="divide-y divide-slate-100">
+                  {(group.realItems || []).map((rItem) => {
+                    const rTone = rItem.status?.tone === 'emerald'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : rItem.status?.tone === 'blue'
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200';
+                    return (
+                      <div key={rItem.id} className="p-3 space-y-1 bg-white hover:bg-slate-50/70">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            {rItem.code && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px] font-bold text-slate-700">
+                                {rItem.code}
+                              </span>
+                            )}
+                            <span className="text-xs font-bold text-slate-900">{rItem.title}</span>
+                          </div>
+                          {rItem.status && (
+                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold shrink-0 ${rTone}`}>
+                              {rItem.status.label}
+                            </span>
+                          )}
+                        </div>
+                        {rItem.meta && (
+                          <p className="text-[11px] text-slate-600 leading-relaxed">{rItem.meta}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+
                   {group.items.map((task) => {
                     const st = STATUS_META[task.status] || STATUS_META.pending;
                     const assignee = task.assigneeId ? userMap.get(task.assigneeId) : null;
@@ -843,129 +906,29 @@ export default function ProjectTasksPage({
                           )}
                         </div>
 
-                        {/* Compact Action Controls */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100/80">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {isLeader ? (
-                              <select
-                                aria-label={`Phân công ${task.title}`}
-                                value={task.assigneeId || ''}
-                                onChange={(e) => runSafe(() => (
-                                  isUnifiedWorkspace
-                                    ? onUpdateTask(task.id, { assigneeId: e.target.value || null }, task)
-                                    : onUpdateTask(task.id, { assigneeId: e.target.value || null })
-                                ))}
-                                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 max-w-[190px]"
-                              >
-                                <option value="">-- Chờ nhận việc --</option>
-                                {activeUsers.map((u) => (
-                                  <option key={u.id} value={u.id}>{renderUserLabel(u)}</option>
-                                ))}
-                              </select>
-                            ) : assignee ? (
-                              <span className="text-[11px] text-slate-700 font-medium px-2 py-0.5 rounded bg-slate-100">
-                                Người thực hiện:{' '}
-                                {(task.stepCode === 'DT_B1' || task.stepCode === 'DT_B2')
-                                  ? getTaskAssignees(task)
-                                      .map((uid, i) => {
-                                        const u = userMap.get(uid);
-                                        if (u) return renderUserLabel(u);
-                                        return i === 0 ? (task.assigneeName || uid) : i === 1 ? (task.secondaryAssigneeName || uid) : uid;
-                                      })
-                                      .join(' & ')
-                                  : renderUserLabel(assignee)}
-                              </span>
-                            ) : null}
-
-                            {isUnifiedWorkspace && task.bidPackageId && !task.projectId && onOpenBidPackage && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenBidPackage(task.bidPackageId)}
-                                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer"
-                              >
-                                Mở Gói thầu <ArrowUpRight className="w-3 h-3" />
-                              </button>
-                            )}
-                            {isUnifiedWorkspace && task.projectId && onOpenProject && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenProject(task.projectId)}
-                                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer"
-                              >
-                                Mở Dự án <ArrowUpRight className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            {isUnclaimed ? (
-                              onClaimTask && (
+                        {/* Compact Read-Only Tracking Footer (only navigation + leader delete) */}
+                        {(isUnifiedWorkspace || (isLeader && onDeleteTask)) && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100/80">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {isUnifiedWorkspace && task.bidPackageId && !task.projectId && onOpenBidPackage && (
                                 <button
                                   type="button"
-                                  disabled={staffLocked}
-                                  title={staffLocked ? 'Chờ GĐ1 ký hợp đồng để mở khóa nhận việc' : 'Nhận việc'}
-                                  onClick={() => runSafe(() => (isUnifiedWorkspace ? onClaimTask(task.id, task) : onClaimTask(task.id)))}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                                  onClick={() => onOpenBidPackage(task.bidPackageId)}
+                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer"
                                 >
-                                  <Hand className="w-3 h-3" />
-                                  Nhận việc
+                                  Mở Gói thầu <ArrowUpRight className="w-3 h-3" />
                                 </button>
-                              )
-                            ) : (
-                              <>
-                                {task.stepCode !== PROJECT_TASK_STEPS.CHUNG && !staffLocked && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleExecuteTask(task)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold cursor-pointer"
-                                  >
-                                    Thực hiện
-                                    <ArrowRight className="w-3 h-3" />
-                                  </button>
-                                )}
-
-                                {editable && !staffLocked && task.status !== PROJECT_TASK_STATUSES.COMPLETED && (
-                                  <button
-                                    type="button"
-                                    onClick={() => runSafe(() => (
-                                      isUnifiedWorkspace
-                                        ? onUpdateTask(task.id, { assigneeId: null, status: PROJECT_TASK_STATUSES.PENDING }, task)
-                                        : onUpdateTask(task.id, { assigneeId: null, status: PROJECT_TASK_STATUSES.PENDING })
-                                    ))}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
-                                  >
-                                    <X className="w-3 h-3" />
-                                    Huỷ
-                                  </button>
-                                )}
-
-                                {editable && !staffLocked && task.status !== PROJECT_TASK_STATUSES.PENDING && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEdit(task)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold cursor-pointer"
-                                  >
-                                    <Pencil className="w-3 h-3" />
-                                    Điền TT
-                                  </button>
-                                )}
-
-                                {editable && !staffLocked && task.status === PROJECT_TASK_STATUSES.IN_PROGRESS && (
-                                  <button
-                                    type="button"
-                                    onClick={() => runSafe(() => (
-                                      isUnifiedWorkspace
-                                        ? onUpdateTask(task.id, { status: PROJECT_TASK_STATUSES.COMPLETED }, task)
-                                        : onUpdateTask(task.id, { status: PROJECT_TASK_STATUSES.COMPLETED })
-                                    ))}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
-                                  >
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    Xong
-                                  </button>
-                                )}
-                              </>
-                            )}
+                              )}
+                              {isUnifiedWorkspace && task.projectId && onOpenProject && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenProject(task.projectId)}
+                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer"
+                                >
+                                  Mở Dự án <ArrowUpRight className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
 
                             {isLeader && onDeleteTask && (
                               <button
@@ -985,7 +948,7 @@ export default function ProjectTasksPage({
                               </button>
                             )}
                           </div>
-                        </div>
+                        )}
                       </div>
                     );
                   })}
@@ -995,26 +958,8 @@ export default function ProjectTasksPage({
           };
 
           if (!isUnifiedWorkspace) {
-            const preGroups = [];
-            const execGroups = [];
-            const stepGroupMap = new Map();
-            for (const task of filteredTasks) {
-              const code = task.stepCode || PROJECT_TASK_STEPS.CHUNG;
-              if (!stepGroupMap.has(code)) {
-                stepGroupMap.set(code, {
-                  stepCode: code,
-                  label: PROJECT_TASK_STEP_LABELS[code] || code,
-                  items: []
-                });
-              }
-              stepGroupMap.get(code).items.push(task);
-            }
-            for (const code of STEP_ORDER) {
-              const grp = stepGroupMap.get(code);
-              if (!grp) continue;
-              if (isBiddingStepCode(code)) preGroups.push(grp);
-              else execGroups.push(grp);
-            }
+            const preGroups = groupedByStep.filter((g) => isBiddingStepCode(g.stepCode));
+            const execGroups = groupedByStep.filter((g) => !isBiddingStepCode(g.stepCode));
 
             return (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -1028,7 +973,7 @@ export default function ProjectTasksPage({
                       <div>
                         <h3 className="text-xs font-bold text-indigo-950">GĐ1: Đấu thầu (DT_B1–DT_B4)</h3>
                         <p className="text-[11px] text-indigo-700/80">
-                          {preGroups.reduce((s, g) => s + g.items.length, 0)} đầu việc
+                          {preGroups.reduce((s, g) => s + (g.realItems?.length || 0) + g.items.length, 0)} mục theo dõi
                         </p>
                       </div>
                     </div>
@@ -1056,7 +1001,7 @@ export default function ProjectTasksPage({
                           GĐ2: Triển khai (B1–B4)
                         </h3>
                         <p className={`text-[11px] ${isSoftLockedG2 ? 'text-amber-800' : 'text-sky-700/80'}`}>
-                          {execGroups.reduce((s, g) => s + g.items.length, 0)} đầu việc
+                          {execGroups.reduce((s, g) => s + (g.realItems?.length || 0) + g.items.length, 0)} mục theo dõi
                         </p>
                       </div>
                     </div>

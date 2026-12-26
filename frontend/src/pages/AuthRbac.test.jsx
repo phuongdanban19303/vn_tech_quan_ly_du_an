@@ -26,9 +26,9 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     expect(screen.queryByRole('button', { name: /Khôi phục mẫu YB04/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Đăng xuất/i })).toBeInTheDocument();
 
-    // SPEC-026: Bấm vào 1 dự án mới sổ Sidebar con (có Kế hoạch & Giao việc)
+    // SPEC-026: Bấm vào 1 dự án mới sổ Sidebar con (có Theo dõi công việc)
     fireEvent.click(screen.getByRole('button', { name: /YB04/i }));
-    expect(screen.getAllByRole('button', { name: /Kế hoạch & Giao việc/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Theo dõi công việc/i })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Bảng việc chung/i })).not.toBeInTheDocument();
 
     // Quay lại chế độ ngoài cùng để kiểm tra nhóm Công việc Hàng ngày
@@ -66,12 +66,12 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     expect(screen.getByRole('button', { name: /Tạo mới Dự án/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /YB04/i }));
 
-    // SPEC-026: Trong ngữ cảnh dự án có đúng 1 nút Kế hoạch & Giao việc và nút Đổi nhanh dự án
-    const taskNavButtons = screen.getAllByRole('button', { name: /Kế hoạch & Giao việc/i });
+    // SPEC-026: Trong ngữ cảnh dự án có đúng 1 nút Theo dõi công việc và nút Đổi nhanh dự án
+    const taskNavButtons = screen.getAllByRole('button', { name: /Theo dõi công việc/i });
     expect(taskNavButtons).toHaveLength(1);
     fireEvent.click(taskNavButtons[0]);
-    expect(screen.getByText(/GĐ1: Đấu thầu/i)).toBeInTheDocument();
-    expect(screen.getByText(/GĐ2: Triển khai/i)).toBeInTheDocument();
+    expect(screen.getByText(/GĐ1: Đấu thầu \(DT_B1–DT_B4\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/GĐ2: Triển khai \(B1–B4\)/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Thêm đầu việc/i })).toBeInTheDocument();
 
     const projectButton = screen.getByRole('button', { name: /Đổi nhanh dự án/i });

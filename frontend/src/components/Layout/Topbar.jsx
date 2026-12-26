@@ -11,7 +11,7 @@ const TAB_TITLES = {
   daily_overview: 'Tổng quan công việc hàng ngày',
   daily_documents: 'Quản lý Tài liệu Công việc Hàng ngày',
   dashboard: 'Tổng quan Dự án',
-  tasks: 'Kế hoạch & Giao việc (Đấu thầu & Triển khai)',
+  tasks: 'Theo dõi công việc (Đấu thầu & Triển khai)',
   documents: 'Quản lý Tài liệu & Hồ sơ Dự án',
   fulfillment: 'Quy trình Cấp hàng & Thi công (4 Bước)',
   locations: 'Cây Địa điểm Triển khai',

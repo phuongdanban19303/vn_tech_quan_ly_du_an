@@ -20,6 +20,7 @@ export default function FulfillmentPage({
   project,
   allocations = [],
   products = [],
+  allProducts = [],
   partners,
   locations,
   users,
@@ -282,6 +283,7 @@ export default function FulfillmentPage({
           deliveries={deliveries}
           allocations={allocations}
           products={products}
+          allProducts={allProducts}
           partners={partners}
           locations={locations}
           users={users}
@@ -302,6 +304,7 @@ export default function FulfillmentPage({
           deliveries={deliveries}
           allocations={allocations}
           products={products}
+          allProducts={allProducts}
           partners={partners}
           locations={locations}
           users={users}
@@ -322,6 +325,7 @@ export default function FulfillmentPage({
           deliveries={deliveries}
           allocations={allocations}
           products={products}
+          allProducts={allProducts}
           partners={partners}
           locations={locations}
           users={users}

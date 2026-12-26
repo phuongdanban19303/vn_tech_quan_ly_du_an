@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "docx": "^9.21.0",
     "lucide-react": "^0.468.0",
     "quan-ly-du-an-yen-bai-04": "file:..",
     "react": "^18.3.1",

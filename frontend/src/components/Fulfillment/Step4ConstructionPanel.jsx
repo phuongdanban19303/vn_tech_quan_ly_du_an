@@ -14,8 +14,10 @@ import {
   Layers,
   ClipboardList,
   NotebookPen,
-  Trash2
+  Trash2,
+  FileText
 } from 'lucide-react';
+import { exportConstructionHandoverDocx } from '../../domain/handover-word-export.js';
 import {
   CONSTRUCTION_STATUSES,
   buildConstructionDemandSummary,
@@ -47,6 +49,7 @@ export default function Step4ConstructionPanel({
   deliveries = [],
   allocations = [],
   products = [],
+  allProducts = [],
   partners = [],
   locations = [],
   users = [],
@@ -105,6 +108,7 @@ export default function Step4ConstructionPanel({
   const [failReason, setFailReason] = useState('');
   const [failCompletedMap, setFailCompletedMap] = useState({});
   const [selectedItemMap, setSelectedItemMap] = useState({});
+  const [exportingTaskId, setExportingTaskId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const [form, setForm] = useState({
@@ -709,8 +713,38 @@ export default function Step4ConstructionPanel({
                         <span>Tổng CP thi công:</span>
                         <span className="tabular-nums text-blue-700">{formatVnd(task.totalConstructionCost || 0)}</span>
                       </div>
-                      {onDeleteConstruction && (isLeader || (task.createdBy && task.createdBy === currentUser?.id)) && (
-                        <div className="pt-1.5 flex justify-end">
+                      <div className="pt-1.5 flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          disabled={exportingTaskId === task.id}
+                          onClick={async () => {
+                            try {
+                              setExportingTaskId(task.id);
+                              setErrorMsg('');
+                              await exportConstructionHandoverDocx({
+                                project,
+                                task,
+                                linkedBatch: linkedDel || linkedProc || null,
+                                locations,
+                                users,
+                                partners,
+                                products,
+                                allProducts,
+                                allocations
+                              });
+                            } catch (err) {
+                              setErrorMsg(err?.message || 'Không thể xuất biên bản bàn giao.');
+                            } finally {
+                              setExportingTaskId(null);
+                            }
+                          }}
+                          aria-label={`Xuất biên bản bàn giao ${task.code}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          {exportingTaskId === task.id ? 'Đang xuất...' : 'Xuất biên bản bàn giao'}
+                        </button>
+                        {onDeleteConstruction && (isLeader || (task.createdBy && task.createdBy === currentUser?.id)) && (
                           <button
                             type="button"
                             onClick={async () => {
@@ -726,8 +760,8 @@ export default function Step4ConstructionPanel({
                             <Trash2 className="w-3.5 h-3.5" />
                             Xóa phiếu
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </div>
 
