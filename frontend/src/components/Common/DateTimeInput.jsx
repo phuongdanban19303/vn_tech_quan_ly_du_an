@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Clock, X } from 'lucide-react';
 import {
   END_OF_DAY_HM,
@@ -6,10 +6,6 @@ import {
   nowDatetimeLocalVn,
   toDatetimeLocalVnWithDefault
 } from '../../utils/dateTimeDefaults.js';
-
-const HOURS = Array.from({ length: 24 }, (_, idx) => String(idx).padStart(2, '0'));
-const MINUTES = Array.from({ length: 60 }, (_, idx) => String(idx).padStart(2, '0'));
-const ITEM_HEIGHT = 32;
 
 function splitDatetimeLocal(value) {
   const normalized = toDatetimeLocalVnWithDefault(value, false);
@@ -23,90 +19,39 @@ function splitDatetimeLocal(value) {
   };
 }
 
-function WheelColumn({ items, selectedValue, onSelect, label }) {
-  const listRef = useRef(null);
-  const timerRef = useRef(null);
-  const ignoreScrollRef = useRef(false);
+function parseManualTime(rawText, fallbackHm) {
+  const cleaned = String(rawText || '').trim();
+  if (!cleaned) return fallbackHm;
 
-  useEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const idx = Math.max(0, items.indexOf(selectedValue));
-    ignoreScrollRef.current = true;
-    el.scrollTop = idx * ITEM_HEIGHT;
-    const t = setTimeout(() => {
-      ignoreScrollRef.current = false;
-    }, 60);
-    return () => clearTimeout(t);
-  }, [selectedValue, items]);
+  const colonMatch = cleaned.match(/^(\d{1,2})\s*:\s*(\d{1,2})$/);
+  if (colonMatch) {
+    const h = Math.min(23, Math.max(0, Number(colonMatch[1])));
+    const m = Math.min(59, Math.max(0, Number(colonMatch[2])));
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
 
-  const handleScroll = () => {
-    if (ignoreScrollRef.current) return;
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      const el = listRef.current;
-      if (!el) return;
-      const idx = Math.min(items.length - 1, Math.max(0, Math.round(el.scrollTop / ITEM_HEIGHT)));
-      const nextVal = items[idx];
-      if (nextVal && nextVal !== selectedValue) {
-        onSelect(nextVal);
-      }
-    }, 70);
-  };
-
-  const handleItemClick = (val, idx) => {
-    const el = listRef.current;
-    if (el) {
-      if (typeof el.scrollTo === 'function') {
-        el.scrollTo({ top: idx * ITEM_HEIGHT, behavior: 'smooth' });
-      } else {
-        el.scrollTop = idx * ITEM_HEIGHT;
-      }
-    }
-    onSelect(val);
-  };
-
-  return (
-    <div className="flex flex-col items-center">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
-        {label}
-      </div>
-      <div className="relative h-40 w-14 overflow-hidden">
-        <div className="pointer-events-none absolute inset-x-0 top-16 h-8 rounded-lg bg-white/15 border border-white/20" />
-        <div
-          ref={listRef}
-          onScroll={handleScroll}
-          role="listbox"
-          aria-label={label}
-          className="h-full overflow-y-auto snap-y snap-mandatory py-16 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {items.map((item, idx) => {
-            const active = item === selectedValue;
-            return (
-              <button
-                key={item}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onClick={() => handleItemClick(item, idx)}
-                className={`w-full h-8 snap-center flex items-center justify-center font-mono text-sm transition-colors cursor-pointer ${
-                  active ? 'text-white font-bold text-base' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {item}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
+  const digits = cleaned.replace(/\D/g, '');
+  if (digits.length === 4) {
+    const h = Math.min(23, Math.max(0, Number(digits.slice(0, 2))));
+    const m = Math.min(59, Math.max(0, Number(digits.slice(2, 4))));
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+  if (digits.length === 3) {
+    const h = Math.min(23, Math.max(0, Number(digits.slice(0, 1))));
+    const m = Math.min(59, Math.max(0, Number(digits.slice(1, 3))));
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+  if (digits.length === 1 || digits.length === 2) {
+    const h = Math.min(23, Math.max(0, Number(digits)));
+    return `${String(h).padStart(2, '0')}:00`;
+  }
+  return fallbackHm;
 }
 
 /**
- * Date + iPhone-style 24h Wheel Time Picker outputting `YYYY-MM-DDTHH:mm`.
- * - `defaultTime="now"`: displays and defaults to current Vietnam time (HH:mm).
- * - `defaultTime="endOfDay"`: displays and defaults to 23:59 (end of day).
+ * Date + direct manual 24h HH:mm input outputting `YYYY-MM-DDTHH:mm`.
+ * - `defaultTime="now"`: defaults to current Vietnam time (HH:mm).
+ * - `defaultTime="endOfDay"`: defaults to 23:59 (end of day).
  */
 export default function DateTimeInput({
   value = '',
@@ -118,31 +63,14 @@ export default function DateTimeInput({
   ariaLabel = '',
   className = ''
 }) {
-  const [wheelOpen, setWheelOpen] = useState(false);
-  const wrapperRef = useRef(null);
-
   const fallbackHm = defaultTime === 'endOfDay' ? END_OF_DAY_HM : currentTimeHmVn();
   const { datePart, hourPart, minutePart } = splitDatetimeLocal(value);
-  const displayHour = hourPart || fallbackHm.slice(0, 2);
-  const displayMinute = minutePart || fallbackHm.slice(3, 5);
+  const resolvedHm = (hourPart && minutePart) ? `${hourPart}:${minutePart}` : fallbackHm;
+  const [timeDraft, setTimeDraft] = useState(resolvedHm);
 
   useEffect(() => {
-    if (!wheelOpen) return undefined;
-    const handleOutside = (e) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
-        setWheelOpen(false);
-      }
-    };
-    const handleEsc = (e) => {
-      if (e.key === 'Escape') setWheelOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleEsc);
-    };
-  }, [wheelOpen]);
+    setTimeDraft(resolvedHm);
+  }, [resolvedHm]);
 
   const handleDateChange = (e) => {
     const nextDate = e.target.value;
@@ -154,104 +82,87 @@ export default function DateTimeInput({
     onChange?.(`${nextDate}T${timePart}`);
   };
 
-  const commitTime = (nextHour, nextMinute) => {
+  const commitTime = (nextHm) => {
+    const normalizedHm = parseManualTime(nextHm, fallbackHm);
+    setTimeDraft(normalizedHm);
     const baseDate = datePart || nowDatetimeLocalVn().slice(0, 10);
-    onChange?.(`${baseDate}T${nextHour}:${nextMinute}`);
+    onChange?.(`${baseDate}T${normalizedHm}`);
+  };
+
+  const handleTimeInputChange = (e) => {
+    const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+    if (digits.length === 0) {
+      setTimeDraft('');
+      return;
+    }
+    if (digits.length <= 2) {
+      setTimeDraft(digits);
+      return;
+    }
+    const formatted = `${digits.slice(0, 2)}:${digits.slice(2)}`;
+    if (digits.length === 4) {
+      const h = Math.min(23, Math.max(0, Number(digits.slice(0, 2))));
+      const m = Math.min(59, Math.max(0, Number(digits.slice(2, 4))));
+      const clamped = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      setTimeDraft(clamped);
+      const baseDate = datePart || nowDatetimeLocalVn().slice(0, 10);
+      onChange?.(`${baseDate}T${clamped}`);
+      return;
+    }
+    setTimeDraft(formatted);
   };
 
   return (
-    <div ref={wrapperRef} className="relative">
-      <div
-        className={`inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white ${
-          disabled ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : ''
-        } ${compact ? 'px-1.5 py-1 text-xs' : 'w-full justify-between px-2.5 py-1.5 text-xs'} ${className}`}
-      >
+    <div
+      className={`inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white ${
+        disabled ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : ''
+      } ${compact ? 'px-1.5 py-1 text-xs' : 'w-full justify-between px-2.5 py-1.5 text-xs'} ${className}`}
+    >
+      <input
+        type="date"
+        required={required}
+        disabled={disabled}
+        aria-label={ariaLabel || undefined}
+        value={datePart}
+        onChange={handleDateChange}
+        className="bg-transparent text-slate-900 focus:outline-none min-w-0 flex-1 cursor-pointer disabled:cursor-not-allowed"
+      />
+
+      <div className="flex items-center gap-1 shrink-0 pl-1.5 border-l border-slate-200">
+        {!compact && <Clock className="w-3 h-3 text-slate-400 shrink-0" />}
         <input
-          type="date"
-          required={required}
+          type="text"
+          inputMode="numeric"
+          maxLength={5}
+          placeholder="HH:mm"
           disabled={disabled}
-          aria-label={ariaLabel || undefined}
-          value={datePart}
-          onChange={handleDateChange}
-          className="bg-transparent text-slate-900 focus:outline-none min-w-0 flex-1 cursor-pointer disabled:cursor-not-allowed"
+          aria-label={ariaLabel ? `${ariaLabel} - Giờ` : 'Giờ'}
+          title="Nhập giờ theo định dạng 24h (VD: 09:30 hoặc 1630)"
+          value={timeDraft}
+          onFocus={(e) => e.target.select()}
+          onChange={handleTimeInputChange}
+          onBlur={() => commitTime(timeDraft)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitTime(timeDraft);
+            }
+          }}
+          className="w-12 rounded bg-slate-50 focus:bg-white border border-transparent focus:border-blue-400 px-1 py-0.5 text-center font-mono text-xs font-semibold text-slate-800 focus:outline-none disabled:cursor-not-allowed"
         />
 
-        <div className="flex items-center gap-1 shrink-0 pl-1.5 border-l border-slate-200">
+        {!required && !disabled && datePart && (
           <button
             type="button"
-            disabled={disabled}
-            onClick={() => setWheelOpen((prev) => !prev)}
-            aria-label={ariaLabel ? `${ariaLabel} - Chọn giờ` : 'Chọn giờ'}
-            title="Chọn giờ (vuốt / cuộn)"
-            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-xs transition cursor-pointer disabled:cursor-not-allowed ${
-              wheelOpen
-                ? 'bg-blue-600 text-white'
-                : datePart
-                  ? 'bg-slate-100 hover:bg-blue-50 text-slate-800 font-semibold'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-500'
-            }`}
+            onClick={() => onChange?.('')}
+            title="Xóa ngày giờ"
+            aria-label={ariaLabel ? `Xóa ${ariaLabel}` : 'Xóa ngày giờ'}
+            className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
           >
-            {!compact && <Clock className="w-3 h-3 shrink-0" />}
-            <span>{displayHour}:{displayMinute}</span>
+            <X className="w-3 h-3" />
           </button>
-
-          {!required && !disabled && datePart && (
-            <button
-              type="button"
-              onClick={() => onChange?.('')}
-              title="Xóa ngày giờ"
-              aria-label={ariaLabel ? `Xóa ${ariaLabel}` : 'Xóa ngày giờ'}
-              className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-        </div>
+        )}
       </div>
-
-      {wheelOpen && !disabled && (
-        <div
-          role="dialog"
-          aria-label={ariaLabel ? `Bảng chọn giờ ${ariaLabel}` : 'Bảng chọn giờ'}
-          className="absolute right-0 mt-1.5 z-50 w-48 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 p-3 space-y-2.5"
-        >
-          <div className="flex items-center justify-center gap-2">
-            <WheelColumn
-              label="Giờ"
-              items={HOURS}
-              selectedValue={displayHour}
-              onSelect={(h) => commitTime(h, displayMinute)}
-            />
-            <span className="text-lg font-bold text-slate-400 pt-4">:</span>
-            <WheelColumn
-              label="Phút"
-              items={MINUTES}
-              selectedValue={displayMinute}
-              onSelect={(m) => commitTime(displayHour, m)}
-            />
-          </div>
-
-          <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px]">
-            <button
-              type="button"
-              onClick={() => {
-                const [h, m] = fallbackHm.split(':');
-                commitTime(h, m);
-              }}
-              className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-            >
-              {defaultTime === 'endOfDay' ? 'Cuối ngày (23:59)' : 'Hiện tại'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setWheelOpen(false)}
-              className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold cursor-pointer"
-            >
-              Xong
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

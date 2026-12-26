@@ -21,6 +21,7 @@ import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
 import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
+import { formatVnDateTime } from '../utils/biddingFormatters.js';
 
 const DAILY_STATUS_META = {
   backlog: { label: 'Tồn đọng', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -294,11 +295,11 @@ export default function DailyDocumentsPage({
                       </td>
 
                       <td className="py-2.5 px-3 text-[11px] text-slate-600 tabular-nums space-y-0.5">
-                        <div>Tải: {attachment.uploadedAt ? String(attachment.uploadedAt).slice(0, 10) : (task.createdDate || '—')}</div>
+                        <div>Tải: {formatVnDateTime(attachment.uploadedAt || task.createdDate)}</div>
                         {task.dueDate && (
                           <div className="inline-flex items-center gap-1 text-slate-500">
                             <CalendarClock className="w-3 h-3" />
-                            Hạn: {task.dueDate}
+                            Hạn: {formatVnDateTime(task.dueDate)}
                           </div>
                         )}
                       </td>

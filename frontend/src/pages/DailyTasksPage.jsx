@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Archive,
   Calendar,
   CheckCircle2,
+  Clock,
+  Copy,
   FilePlus2,
   Hand,
   Kanban,
@@ -23,6 +25,7 @@ import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
 import DateTimeInput from '../components/Common/DateTimeInput.jsx';
+import { formatVnDateTime } from '../utils/biddingFormatters.js';
 import {
   endOfDayDatetimeLocalVn,
   fromDatetimeLocalToIsoVn,
@@ -36,12 +39,14 @@ import {
   DAILY_TASK_STATUS_LABELS,
   canEditDailyTask,
   getDailyTaskDeadlineBadge,
-  getTodayIsoVn
+  getTodayIsoVn,
+  matchesDailyTaskDateRange
 } from '../domain/daily-tasks.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
 import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../components/Common/AttachmentFolderTree.jsx';
 import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
+import DailyTaskDateFilter from '../components/DailyTasks/DailyTaskDateFilter.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
 
@@ -76,9 +81,14 @@ export default function DailyTasksPage({
   const [scopeFilter, setScopeFilter] = useState('all'); // all | open | mine
   const [priorityFilter, setPriorityFilter] = useState('all'); // all | urgent | medium
   const [assigneeFilter, setAssigneeFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState({ mode: 'all', field: 'dueDate', from: '', to: '' });
   const [errorMsg, setErrorMsg] = useState('');
 
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createNotice, setCreateNotice] = useState('');
+  const [creating, setCreating] = useState(false);
+  const createFormRef = useRef(null);
+  const createTitleInputRef = useRef(null);
   const [createForm, setCreateForm] = useState({
     title: '',
     description: '',
@@ -118,6 +128,32 @@ export default function DailyTasksPage({
     return out;
   };
 
+  const handleSubTabChange = (nextTab) => {
+    setActiveSubTab(nextTab);
+    if (nextTab !== 'backlog' && nextTab !== 'in_progress' && scopeFilter === 'overdue') {
+      setScopeFilter('all');
+    }
+  };
+
+  const isTaskOverdue = (task) => {
+    if (!task || !task.dueDate) return false;
+    if (task.status === DAILY_TASK_STATUSES.COMPLETED || task.status === DAILY_TASK_STATUSES.CANCELLED) {
+      return false;
+    }
+    const badge = getDailyTaskDeadlineBadge(task.dueDate, task.status, todayIso);
+    if (badge && String(badge.label || '').startsWith('Quá hạn')) return true;
+    const dueMs = Date.parse(task.dueDate);
+    if (Number.isFinite(dueMs) && String(task.dueDate).includes('T')) {
+      return dueMs < Date.now();
+    }
+    return false;
+  };
+
+  const dateFilteredTasks = useMemo(
+    () => tasks.filter((t) => t && matchesDailyTaskDateRange(t, dateFilter)),
+    [tasks, dateFilter]
+  );
+
   const counts = useMemo(() => {
     let backlog = 0;
     let inProgress = 0;
@@ -125,24 +161,49 @@ export default function DailyTasksPage({
     let cancelled = 0;
     let open = 0;
     let mine = 0;
-    for (const t of tasks) {
+    let urgent = 0;
+    let overdue = 0;
+    let backlogOverdue = 0;
+    let inProgressOverdue = 0;
+    for (const t of dateFilteredTasks) {
       if (!t) continue;
       if (t.status === DAILY_TASK_STATUSES.BACKLOG) backlog += 1;
       else if (t.status === DAILY_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
       else if (t.status === DAILY_TASK_STATUSES.COMPLETED) completed += 1;
       else if (t.status === DAILY_TASK_STATUSES.CANCELLED) cancelled += 1;
+      if (t.priority === DAILY_TASK_PRIORITIES.URGENT) urgent += 1;
+      const taskOverdue = isTaskOverdue(t);
+      if (taskOverdue) {
+        overdue += 1;
+        if (t.status === DAILY_TASK_STATUSES.BACKLOG) backlogOverdue += 1;
+        else if (t.status === DAILY_TASK_STATUSES.IN_PROGRESS) inProgressOverdue += 1;
+      }
       const assignees = getTaskAssignees(t);
       if (assignees.length === 0) open += 1;
       if (currentUser && assignees.includes(currentUser.id)) mine += 1;
     }
-    return { total: tasks.length, backlog, inProgress, completed, cancelled, open, mine };
-  }, [tasks, currentUser]);
+    return {
+      total: dateFilteredTasks.length,
+      backlog,
+      inProgress,
+      completed,
+      cancelled,
+      open,
+      mine,
+      urgent,
+      overdue,
+      backlogOverdue,
+      inProgressOverdue
+    };
+  }, [dateFilteredTasks, currentUser, todayIso]);
 
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return tasks.filter((t) => {
+    return dateFilteredTasks.filter((t) => {
       if (!t) return false;
       if (activeSubTab === 'backlog' && t.status !== DAILY_TASK_STATUSES.BACKLOG) return false;
+      if (activeSubTab === 'urgent' && t.priority !== DAILY_TASK_PRIORITIES.URGENT) return false;
+      if (activeSubTab === 'overdue' && !isTaskOverdue(t)) return false;
       if (activeSubTab === 'in_progress' && t.status !== DAILY_TASK_STATUSES.IN_PROGRESS) return false;
       if (activeSubTab === 'completed' && t.status !== DAILY_TASK_STATUSES.COMPLETED) return false;
       if (
@@ -152,6 +213,7 @@ export default function DailyTasksPage({
       ) return false;
       if (scopeFilter === 'open' && t.assigneeId) return false;
       if (scopeFilter === 'mine' && (!currentUser || t.assigneeId !== currentUser.id)) return false;
+      if ((activeSubTab === 'backlog' || activeSubTab === 'in_progress') && scopeFilter === 'overdue' && !isTaskOverdue(t)) return false;
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
       if (assigneeFilter !== 'all' && t.assigneeId !== assigneeFilter) return false;
       if (q) {
@@ -161,11 +223,11 @@ export default function DailyTasksPage({
       }
       return true;
     });
-  }, [tasks, activeSubTab, scopeFilter, priorityFilter, assigneeFilter, searchQuery, currentUser, userMap]);
+  }, [dateFilteredTasks, activeSubTab, scopeFilter, priorityFilter, assigneeFilter, searchQuery, currentUser, userMap]);
 
   const pagination = usePagination(filteredTasks, {
     defaultPageSize: 10,
-    resetKey: `${activeSubTab}|${scopeFilter}|${priorityFilter}|${assigneeFilter}|${searchQuery}`
+    resetKey: `${activeSubTab}|${scopeFilter}|${priorityFilter}|${assigneeFilter}|${dateFilter.mode}|${dateFilter.field}|${dateFilter.from}|${dateFilter.to}|${searchQuery}`
   });
 
   const runSafe = async (fn) => {
@@ -179,6 +241,7 @@ export default function DailyTasksPage({
 
   const openCreateWithStatus = (defaultStatus = DAILY_TASK_STATUSES.BACKLOG) => {
     setErrorMsg('');
+    setCreateNotice('');
     setCreateForm({
       title: '',
       description: '',
@@ -230,23 +293,49 @@ export default function DailyTasksPage({
     }
   };
 
+  const submitCreateTask = async ({ cloneAfterSave = false } = {}) => {
+    if (creating) return;
+    if (createFormRef.current && !createFormRef.current.reportValidity()) return;
+    const savedTitle = createForm.title.trim();
+    if (!savedTitle) return;
+
+    setCreating(true);
+    setCreateNotice('');
+    try {
+      await runSafe(async () => {
+        const nextIds = Array.isArray(createForm.assigneeIds) ? createForm.assigneeIds : [];
+        await onCreateTask({
+          title: createForm.title,
+          description: createForm.description,
+          assigneeId: nextIds[0] || createForm.assigneeId || null,
+          secondaryAssigneeId: nextIds[1] || createForm.secondaryAssigneeId || null,
+          assigneeIds: nextIds,
+          priority: createForm.priority,
+          status: createForm.status,
+          createdDate: fromDatetimeLocalToIsoVn(createForm.createdDate),
+          dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
+        });
+        if (cloneAfterSave) {
+          setCreateForm((prev) => ({
+            ...prev,
+            title: '',
+            description: ''
+          }));
+          setCreateNotice(`Đã lưu "${savedTitle}". Nhập tên mới để tạo tiếp.`);
+          requestAnimationFrame(() => createTitleInputRef.current?.focus());
+          return;
+        }
+        setCreateNotice('');
+        setShowCreateModal(false);
+      });
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const handleSaveCreate = async (e) => {
     e.preventDefault();
-    await runSafe(async () => {
-      const nextIds = Array.isArray(createForm.assigneeIds) ? createForm.assigneeIds : [];
-      await onCreateTask({
-        title: createForm.title,
-        description: createForm.description,
-        assigneeId: nextIds[0] || createForm.assigneeId || null,
-        secondaryAssigneeId: nextIds[1] || createForm.secondaryAssigneeId || null,
-        assigneeIds: nextIds,
-        priority: createForm.priority,
-        status: createForm.status,
-        createdDate: fromDatetimeLocalToIsoVn(createForm.createdDate),
-        dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
-      });
-      setShowCreateModal(false);
-    });
+    await submitCreateTask({ cloneAfterSave: false });
   };
 
   const handleSaveEdit = async (e) => {
@@ -284,51 +373,53 @@ export default function DailyTasksPage({
 
   return (
     <div className="space-y-4">
-      {/* KPI Strip (Clickable Filters) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Sticky Header: Compact KPI Strip + Tabs + Filters */}
+      <div className="sticky top-[65px] z-10 -mx-4 px-4 sm:-mx-6 sm:px-6 pt-1 pb-2.5 bg-slate-50/95 backdrop-blur-sm border-b border-slate-200/80 space-y-2.5">
+        {/* KPI Strip (Clickable Filters) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         <button
           type="button"
-          onClick={() => setActiveSubTab('all')}
-          className={`text-left bg-white border rounded-xl p-3.5 cursor-pointer transition hover:shadow-sm ${
+          onClick={() => handleSubTabChange('all')}
+          className={`flex items-center justify-between gap-2 text-left bg-white border rounded-xl px-3 py-2 cursor-pointer transition hover:shadow-sm ${
             activeSubTab === 'all' ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'
           }`}
         >
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng việc hàng ngày</div>
-          <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">{counts.total} việc</div>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tổng việc hàng ngày</span>
+          <span className="text-sm font-bold text-slate-900 tabular-nums">{counts.total} việc</span>
         </button>
         <button
           type="button"
-          onClick={() => setActiveSubTab('backlog')}
-          className={`text-left bg-white border rounded-xl p-3.5 cursor-pointer transition hover:shadow-sm ${
+          onClick={() => handleSubTabChange('backlog')}
+          className={`flex items-center justify-between gap-2 text-left bg-white border rounded-xl px-3 py-2 cursor-pointer transition hover:shadow-sm ${
             activeSubTab === 'backlog' ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'
           }`}
         >
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Đang tồn đọng</div>
-          <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">{counts.backlog} việc</div>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Đang tồn đọng</span>
+          <span className="text-sm font-bold text-slate-900 tabular-nums">{counts.backlog} việc</span>
         </button>
         <button
           type="button"
-          onClick={() => setActiveSubTab('in_progress')}
-          className={`text-left border bg-amber-50/40 rounded-xl p-3.5 cursor-pointer transition hover:shadow-sm ${
+          onClick={() => handleSubTabChange('in_progress')}
+          className={`flex items-center justify-between gap-2 text-left border bg-amber-50/40 rounded-xl px-3 py-2 cursor-pointer transition hover:shadow-sm ${
             activeSubTab === 'in_progress' ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-amber-200'
           }`}
         >
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Đang thực hiện</div>
-          <div className="text-lg font-bold text-amber-800 mt-0.5 tabular-nums">{counts.inProgress} việc</div>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Đang thực hiện</span>
+          <span className="text-sm font-bold text-amber-800 tabular-nums">{counts.inProgress} việc</span>
         </button>
         <button
           type="button"
-          onClick={() => setActiveSubTab('done_or_cancelled')}
-          className={`text-left border bg-emerald-50/40 rounded-xl p-3.5 cursor-pointer transition hover:shadow-sm ${
+          onClick={() => handleSubTabChange('done_or_cancelled')}
+          className={`flex items-center justify-between gap-2 text-left border bg-emerald-50/40 rounded-xl px-3 py-2 cursor-pointer transition hover:shadow-sm ${
             activeSubTab === 'done_or_cancelled' || activeSubTab === 'completed'
               ? 'border-emerald-500 ring-2 ring-emerald-500/20'
               : 'border-emerald-200'
           }`}
         >
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Hoàn thành / Hủy</div>
-          <div className="text-lg font-bold text-emerald-800 mt-0.5 tabular-nums">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Hoàn thành / Hủy</span>
+          <span className="text-sm font-bold text-emerald-800 tabular-nums">
             {counts.completed} xong · {counts.cancelled} hủy
-          </div>
+          </span>
         </button>
       </div>
 
@@ -374,7 +465,7 @@ export default function DailyTasksPage({
               type="button"
               role="tab"
               aria-selected={activeSubTab === 'all'}
-              onClick={() => setActiveSubTab('all')}
+              onClick={() => handleSubTabChange('all')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeSubTab === 'all'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200'
@@ -388,8 +479,23 @@ export default function DailyTasksPage({
             <button
               type="button"
               role="tab"
+              aria-selected={activeSubTab === 'urgent'}
+              onClick={() => handleSubTabChange('urgent')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeSubTab === 'urgent'
+                  ? 'bg-rose-50 text-rose-700 border border-rose-300'
+                  : 'text-rose-700 hover:bg-rose-50 border border-transparent'
+              }`}
+            >
+              <AlertCircle className="w-3.5 h-3.5" />
+              Khẩn cấp
+              <span className="px-1.5 py-0.5 rounded bg-white/80 text-rose-700 text-[10px] border border-rose-200">{counts.urgent}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeSubTab === 'backlog'}
-              onClick={() => setActiveSubTab('backlog')}
+              onClick={() => handleSubTabChange('backlog')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeSubTab === 'backlog'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200'
@@ -403,8 +509,23 @@ export default function DailyTasksPage({
             <button
               type="button"
               role="tab"
+              aria-selected={activeSubTab === 'in_progress'}
+              onClick={() => handleSubTabChange('in_progress')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeSubTab === 'in_progress'
+                  ? 'bg-amber-50 text-amber-700 border border-amber-300'
+                  : 'text-amber-700 hover:bg-amber-50 border border-transparent'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              Đang làm
+              <span className="px-1.5 py-0.5 rounded bg-white/80 text-amber-700 text-[10px] border border-amber-200">{counts.inProgress}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeSubTab === 'completed'}
-              onClick={() => setActiveSubTab('completed')}
+              onClick={() => handleSubTabChange('completed')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeSubTab === 'completed'
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -418,8 +539,23 @@ export default function DailyTasksPage({
             <button
               type="button"
               role="tab"
+              aria-selected={activeSubTab === 'overdue'}
+              onClick={() => handleSubTabChange('overdue')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeSubTab === 'overdue'
+                  ? 'bg-rose-50 text-rose-700 border border-rose-300'
+                  : 'text-rose-700 hover:bg-rose-50 border border-transparent'
+              }`}
+            >
+              <AlertCircle className="w-3.5 h-3.5" />
+              Quá hạn
+              <span className="px-1.5 py-0.5 rounded bg-white/80 text-rose-700 text-[10px] border border-rose-200">{counts.overdue}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeSubTab === 'kanban'}
-              onClick={() => setActiveSubTab(activeSubTab === 'kanban' ? 'all' : 'kanban')}
+              onClick={() => handleSubTabChange(activeSubTab === 'kanban' ? 'all' : 'kanban')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
                 activeSubTab === 'kanban'
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -462,6 +598,17 @@ export default function DailyTasksPage({
             >
               Việc của tôi ({counts.mine})
             </button>
+            {(activeSubTab === 'backlog' || activeSubTab === 'in_progress') && (
+              <button
+                type="button"
+                onClick={() => setScopeFilter(scopeFilter === 'overdue' ? 'all' : 'overdue')}
+                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition ${
+                  scopeFilter === 'overdue' ? 'bg-rose-600 text-white shadow-sm' : 'text-rose-700 hover:bg-rose-50'
+                }`}
+              >
+                Quá hạn ({activeSubTab === 'backlog' ? counts.backlogOverdue : counts.inProgressOverdue})
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -487,8 +634,19 @@ export default function DailyTasksPage({
                 <option key={u.id} value={u.id}>{u.fullName}</option>
               ))}
             </select>
+
+            <DailyTaskDateFilter
+              mode={dateFilter.mode}
+              dateField={dateFilter.field}
+              dateFrom={dateFilter.from}
+              dateTo={dateFilter.to}
+              todayIso={todayIso}
+              onChange={({ mode, from, to }) => setDateFilter((prev) => ({ ...prev, mode, from, to }))}
+              onDateFieldChange={(field) => setDateFilter((prev) => ({ ...prev, field }))}
+            />
           </div>
         </div>
+      </div>
       </div>
 
       {errorMsg && (
@@ -556,15 +714,20 @@ export default function DailyTasksPage({
                     </span>
                   </div>
 
-                  {task.description && <p className="text-xs text-slate-600">{task.description}</p>}
+                  {task.description && (
+                    <p className="text-xs text-slate-600 inline-flex items-start gap-1.5">
+                      <Pencil className="w-3 h-3 text-slate-400 shrink-0 mt-0.5" />
+                      <span>{task.description}</span>
+                    </p>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500 pt-0.5">
                     <span className="inline-flex items-center gap-1">
-                      <Calendar className="w-3 h-3" /> Tạo: {task.createdDate}
+                      <Calendar className="w-3 h-3" /> Tạo: {formatVnDateTime(task.createdDate)}
                     </span>
                     {task.dueDate && (
                       <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
-                        Hạn: {task.dueDate}
+                        Hạn: {formatVnDateTime(task.dueDate)}
                       </span>
                     )}
                     {deadlineBadge && (
@@ -678,16 +841,30 @@ export default function DailyTasksPage({
       {/* Modal: Create Daily Task */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={handleSaveCreate} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
+          <form ref={createFormRef} onSubmit={handleSaveCreate} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Thêm Công việc Hàng ngày</h3>
-              <button type="button" onClick={() => setShowCreateModal(false)} className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateNotice('');
+                  setShowCreateModal(false);
+                }}
+                className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {createNotice && (
+              <div role="status" className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                <span>{createNotice}</span>
+              </div>
+            )}
             <div className="text-xs">
               <label className="block font-semibold text-slate-700 mb-1">Tên công việc <span className="text-rose-500">*</span></label>
               <input
+                ref={createTitleInputRef}
                 type="text"
                 required
                 value={createForm.title}
@@ -699,6 +876,7 @@ export default function DailyTasksPage({
             <div className="text-xs">
               <label className="block font-semibold text-slate-700 mb-1">Mô tả / Yêu cầu</label>
               <textarea
+                aria-label="Mô tả / Yêu cầu"
                 rows={2}
                 value={createForm.description}
                 onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
@@ -767,9 +945,35 @@ export default function DailyTasksPage({
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowCreateModal(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu việc</button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                disabled={creating}
+                onClick={() => submitCreateTask({ cloneAfterSave: true })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                Lưu việc và nhân bản
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateNotice('');
+                    setShowCreateModal(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Lưu việc
+                </button>
+              </div>
             </div>
           </form>
         </div>

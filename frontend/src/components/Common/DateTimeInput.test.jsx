@@ -1,9 +1,9 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import DateTimeInput from './DateTimeInput.jsx';
 
-describe('DateTimeInput (Wheel Picker + Auto End-of-Day)', () => {
+describe('DateTimeInput (Direct Manual HH:mm Input + Auto End-of-Day)', () => {
   it('mặc định hiển thị 23:59 khi defaultTime="endOfDay" và tự gán 23:59 khi chọn ngày', () => {
     const onChange = vi.fn();
     render(
@@ -15,12 +15,12 @@ describe('DateTimeInput (Wheel Picker + Auto End-of-Day)', () => {
       />
     );
 
-    expect(screen.getByRole('button', { name: 'Hạn hoàn thành - Chọn giờ' })).toHaveTextContent('23:59');
+    expect(screen.getByLabelText('Hạn hoàn thành - Giờ')).toHaveValue('23:59');
     fireEvent.change(screen.getByLabelText('Hạn hoàn thành'), { target: { value: '2026-12-28' } });
     expect(onChange).toHaveBeenLastCalledWith('2026-12-28T23:59');
   });
 
-  it('mặc định hiển thị giờ thời gian thực khi defaultTime="now" và cho phép mở wheel chọn giờ', () => {
+  it('cho phép gõ tay trực tiếp giờ HH:mm hoặc 4 số (1630 -> 16:30) mà không mở bảng cuộn', () => {
     const onChange = vi.fn();
     render(
       <DateTimeInput
@@ -31,22 +31,19 @@ describe('DateTimeInput (Wheel Picker + Auto End-of-Day)', () => {
       />
     );
 
-    const timeBtn = screen.getByRole('button', { name: 'Ngày bắt đầu - Chọn giờ' });
-    expect(timeBtn).toHaveTextContent('09:41');
-
-    fireEvent.click(timeBtn);
-    expect(screen.getByRole('dialog', { name: 'Bảng chọn giờ Ngày bắt đầu' })).toBeInTheDocument();
-
-    const hourBox = screen.getByRole('listbox', { name: 'Giờ' });
-    const minBox = screen.getByRole('listbox', { name: 'Phút' });
-
-    fireEvent.click(within(hourBox).getByRole('option', { name: '14' }));
-    expect(onChange).toHaveBeenLastCalledWith('2026-12-24T14:41');
-
-    fireEvent.click(within(minBox).getByRole('option', { name: '55' }));
-    expect(onChange).toHaveBeenLastCalledWith('2026-12-24T09:55');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Xong' }));
+    const timeInput = screen.getByLabelText('Ngày bắt đầu - Giờ');
+    expect(timeInput).toHaveValue('09:41');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.change(timeInput, { target: { value: '14:55' } });
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-24T14:55');
+
+    fireEvent.change(timeInput, { target: { value: '1212' } });
+    expect(timeInput).toHaveValue('12:12');
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-24T12:12');
+
+    fireEvent.change(timeInput, { target: { value: '2100' } });
+    expect(timeInput).toHaveValue('21:00');
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-24T21:00');
   });
 });

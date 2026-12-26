@@ -17,11 +17,15 @@ import {
   DAILY_TASK_STATUSES,
   DAILY_TASK_STATUS_LABELS,
   getDailyTaskDeadlineBadge,
-  getTodayIsoVn
+  getTodayIsoVn,
+  matchesDailyTaskDateRange,
+  toVnDateKey
 } from '../domain/daily-tasks.js';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
 import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
+import DailyTaskDateFilter from '../components/DailyTasks/DailyTaskDateFilter.jsx';
+import { formatVnDateTime } from '../utils/biddingFormatters.js';
 
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
@@ -61,6 +65,7 @@ export default function MyDailyTasksPage({
   const [initYear, initMonth] = todayIso.split('-').map(Number);
 
   const [activeTab, setActiveTab] = useState('list'); // list | calendar
+  const [dateFilter, setDateFilter] = useState({ mode: 'all', field: 'dueDate', from: '', to: '' });
   const [calYear, setCalYear] = useState(initYear || 2026);
   const [calMonth, setCalMonth] = useState(initMonth || 12);
   const [editingTask, setEditingTask] = useState(null);
@@ -84,9 +89,14 @@ export default function MyDailyTasksPage({
     return map;
   }, [currentUser]);
 
-  const pagination = usePagination(myTasks, {
+  const filteredMyTasks = useMemo(
+    () => myTasks.filter((t) => matchesDailyTaskDateRange(t, dateFilter)),
+    [myTasks, dateFilter]
+  );
+
+  const pagination = usePagination(filteredMyTasks, {
     defaultPageSize: 10,
-    resetKey: currentUser?.id || ''
+    resetKey: `${currentUser?.id || ''}|${dateFilter.mode}|${dateFilter.field}|${dateFilter.from}|${dateFilter.to}`
   });
 
   const stats = useMemo(() => {
@@ -96,9 +106,10 @@ export default function MyDailyTasksPage({
     for (const t of myTasks) {
       if (t.status === DAILY_TASK_STATUSES.IN_PROGRESS) inProgress += 1;
       if (t.status === DAILY_TASK_STATUSES.COMPLETED) completed += 1;
+      const dueKey = toVnDateKey(t.dueDate);
       if (
-        t.dueDate &&
-        t.dueDate < todayIso &&
+        dueKey &&
+        dueKey < todayIso &&
         t.status !== DAILY_TASK_STATUSES.COMPLETED &&
         t.status !== DAILY_TASK_STATUSES.CANCELLED
       ) {
@@ -112,14 +123,14 @@ export default function MyDailyTasksPage({
 
   const tasksByDate = useMemo(() => {
     const map = new Map();
-    for (const t of myTasks) {
-      const key = t.dueDate || t.createdDate;
+    for (const t of filteredMyTasks) {
+      const key = toVnDateKey(t.dueDate) || toVnDateKey(t.createdDate || t.createdAt);
       if (!key) continue;
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(t);
     }
     return map;
-  }, [myTasks]);
+  }, [filteredMyTasks]);
 
   const shiftMonth = (delta) => {
     const d = new Date(Date.UTC(calYear, calMonth - 1 + delta, 1));
@@ -157,57 +168,69 @@ export default function MyDailyTasksPage({
           </p>
         </div>
 
-        {/* 3 Tabs: Danh sách | Bảng công việc | Lịch */}
-        <div role="tablist" aria-label="Chế độ xem việc của tôi" className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'list'}
-            onClick={() => setActiveTab('list')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              activeTab === 'list'
-                ? 'bg-white border-slate-300 text-slate-900 shadow-xs'
-                : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-            Danh sách
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'kanban'}
-            onClick={() => setActiveTab('kanban')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              activeTab === 'kanban'
-                ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
-                : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Kanban className="w-3.5 h-3.5" />
-            Bảng công việc
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'calendar'}
-            onClick={() => setActiveTab('calendar')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              activeTab === 'calendar'
-                ? 'bg-white border-slate-300 text-slate-900 shadow-xs'
-                : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <CalendarIcon className="w-3.5 h-3.5" />
-            Lịch
-          </button>
+        {/* 3 Tabs: Danh sách | Bảng công việc | Lịch + Compact Date Range Picker */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div role="tablist" aria-label="Chế độ xem việc của tôi" className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'list'}
+              onClick={() => setActiveTab('list')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                activeTab === 'list'
+                  ? 'bg-white border-slate-300 text-slate-900 shadow-xs'
+                  : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              Danh sách
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'kanban'}
+              onClick={() => setActiveTab('kanban')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                activeTab === 'kanban'
+                  ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
+                  : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Kanban className="w-3.5 h-3.5" />
+              Bảng công việc
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'calendar'}
+              onClick={() => setActiveTab('calendar')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                activeTab === 'calendar'
+                  ? 'bg-white border-slate-300 text-slate-900 shadow-xs'
+                  : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <CalendarIcon className="w-3.5 h-3.5" />
+              Lịch
+            </button>
+          </div>
+
+          <DailyTaskDateFilter
+            mode={dateFilter.mode}
+            dateField={dateFilter.field}
+            dateFrom={dateFilter.from}
+            dateTo={dateFilter.to}
+            todayIso={todayIso}
+            onChange={({ mode, from, to }) => setDateFilter((prev) => ({ ...prev, mode, from, to }))}
+            onDateFieldChange={(field) => setDateFilter((prev) => ({ ...prev, field }))}
+          />
         </div>
       </div>
 
       {/* Body */}
       {activeTab === 'kanban' ? (
         <DailyTaskKanbanBoard
-          tasks={myTasks}
+          tasks={filteredMyTasks}
           userMap={userMap}
           currentUser={currentUser}
           onInspectOrEdit={openTaskModal}
@@ -216,12 +239,16 @@ export default function MyDailyTasksPage({
           onQuickAdd={null}
         />
       ) : activeTab === 'list' ? (
-        myTasks.length === 0 ? (
+        filteredMyTasks.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-2">
             <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto text-slate-500">
               <UserCheck className="w-5 h-5" />
             </div>
-            <p className="text-xs font-medium text-slate-600">Bạn không có việc hàng ngày nào đang được giao.</p>
+            <p className="text-xs font-medium text-slate-600">
+              {myTasks.length === 0
+                ? 'Bạn không có việc hàng ngày nào đang được giao.'
+                : 'Không có công việc phù hợp với bộ lọc ngày đã chọn.'}
+            </p>
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -265,10 +292,10 @@ export default function MyDailyTasksPage({
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2.5 pt-0.5">
-                      <span>Ngày tạo: {task.createdDate}</span>
+                      <span>Ngày tạo: {formatVnDateTime(task.createdDate)}</span>
                       {task.dueDate && (
                         <span className="inline-flex items-center gap-1 font-semibold text-slate-800 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
-                          Hạn kết thúc: {task.dueDate}
+                          Hạn kết thúc: {formatVnDateTime(task.dueDate)}
                         </span>
                       )}
                       {deadlineBadge && (
