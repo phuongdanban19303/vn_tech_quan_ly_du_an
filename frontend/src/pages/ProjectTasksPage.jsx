@@ -30,6 +30,7 @@ import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { SYSTEM_ROLE_LABELS, isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
 import DateTimeInput from '../components/Common/DateTimeInput.jsx';
+import { formatVnDateTime } from '../utils/biddingFormatters.js';
 import {
   endOfDayDatetimeLocalVn,
   fromDatetimeLocalToIsoVn,
@@ -856,7 +857,7 @@ export default function ProjectTasksPage({
                             )}
                             {task.dueDate && (
                               <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                                <Clock className="w-3 h-3" /> {task.dueDate}
+                                <Clock className="w-3 h-3" /> {formatVnDateTime(task.dueDate)}
                               </span>
                             )}
                           </div>

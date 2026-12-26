@@ -50,6 +50,52 @@ export function getTodayIsoVn(nowInput = null) {
   return vnTime.toISOString().slice(0, 10);
 }
 
+/**
+ * Convert an ISO timestamp or YYYY-MM-DD string to a YYYY-MM-DD key in Vietnam timezone (+07:00).
+ * Returns empty string if input is empty or invalid.
+ */
+export function toVnDateKey(isoOrDate) {
+  if (!isoOrDate) return '';
+  const str = String(isoOrDate).trim();
+  if (!str) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const vnTime = new Date(parsed.getTime() + 7 * 60 * 60 * 1000);
+  return vnTime.toISOString().slice(0, 10);
+}
+
+/**
+ * Shift a YYYY-MM-DD date string by deltaDays (e.g. -1 for yesterday).
+ */
+export function shiftIsoDateVn(baseIso, deltaDays = 0) {
+  const key = toVnDateKey(baseIso) || getTodayIsoVn();
+  const baseMs = Date.parse(`${key}T00:00:00Z`);
+  if (!Number.isFinite(baseMs)) return getTodayIsoVn();
+  return new Date(baseMs + deltaDays * 86400000).toISOString().slice(0, 10);
+}
+
+/**
+ * Check whether a Daily Task falls within the inclusive [from, to] YYYY-MM-DD range
+ * based on the selected date field ('dueDate' or 'createdDate').
+ */
+export function matchesDailyTaskDateRange(task, { field = 'dueDate', from = '', to = '' } = {}) {
+  const cleanFrom = from ? String(from).trim().slice(0, 10) : '';
+  const cleanTo = to ? String(to).trim().slice(0, 10) : '';
+  if (!cleanFrom && !cleanTo) return true;
+  if (!task || typeof task !== 'object') return false;
+
+  const rawValue = field === 'createdDate'
+    ? (task.createdDate || task.createdAt)
+    : task.dueDate;
+  const key = toVnDateKey(rawValue);
+  if (!key) return false;
+
+  if (cleanFrom && key < cleanFrom) return false;
+  if (cleanTo && key > cleanTo) return false;
+  return true;
+}
+
 function validatePriority(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === '') {
     return DAILY_TASK_PRIORITIES.MEDIUM;
@@ -117,7 +163,7 @@ function assertDateOrder(createdDate, dueDate) {
   }
 }
 
-function collectDailyTaskAssignees(task) {
+export function collectDailyTaskAssignees(task) {
   const out = [];
   if (Array.isArray(task?.assigneeIds)) {
     for (const id of task.assigneeIds) {
@@ -393,34 +439,37 @@ export function buildDailyTasksOverview(tasks = [], users = [], options = {}) {
     tasksByStatus[st].push(t);
   }
 
-  // Personnel Progress (exclude cancelled or keep totalTasks across all assigned tasks)
+  // Personnel Progress (count task for every assigned user)
   const progMap = new Map();
   for (const t of sortedByCreatedAt) {
-    if (!t.assigneeId) continue;
-    const u = userMap.get(t.assigneeId);
-    if (!progMap.has(t.assigneeId)) {
-      progMap.set(t.assigneeId, {
-        userId: t.assigneeId,
-        fullName: u?.fullName || t.assigneeName || t.assigneeId,
-        department: u?.department || '',
-        totalTasks: 0,
-        completedTasks: 0,
-        overdueCount: 0,
-        tasks: []
-      });
-    }
-    const entry = progMap.get(t.assigneeId);
-    entry.totalTasks += 1;
-    if (t.status === DAILY_TASK_STATUSES.COMPLETED) entry.completedTasks += 1;
-    if (
+    const assignees = collectDailyTaskAssignees(t);
+    if (assignees.length === 0) continue;
+    const isCompleted = t.status === DAILY_TASK_STATUSES.COMPLETED;
+    const isOverdue = Boolean(
       t.dueDate &&
-      t.dueDate < todayIso &&
+      toLocalDateString(t.dueDate) < todayIso &&
       t.status !== DAILY_TASK_STATUSES.COMPLETED &&
       t.status !== DAILY_TASK_STATUSES.CANCELLED
-    ) {
-      entry.overdueCount += 1;
+    );
+    for (const uid of assignees) {
+      const u = userMap.get(uid);
+      if (!progMap.has(uid)) {
+        progMap.set(uid, {
+          userId: uid,
+          fullName: u?.fullName || (uid === t.assigneeId ? t.assigneeName : '') || uid,
+          department: u?.department || '',
+          totalTasks: 0,
+          completedTasks: 0,
+          overdueCount: 0,
+          tasks: []
+        });
+      }
+      const entry = progMap.get(uid);
+      entry.totalTasks += 1;
+      if (isCompleted) entry.completedTasks += 1;
+      if (isOverdue) entry.overdueCount += 1;
+      entry.tasks.push(t);
     }
-    entry.tasks.push(t);
   }
 
   const personnelProgress = Array.from(progMap.values())
@@ -435,31 +484,39 @@ export function buildDailyTasksOverview(tasks = [], users = [], options = {}) {
   const periodTasks = sortedByCreatedAt.filter((t) => {
     if (workloadScope === 'in_progress' && t.status !== DAILY_TASK_STATUSES.IN_PROGRESS) return false;
     if (!rangeStart || !rangeEnd) return true;
-    const refDate = t.createdDate || toLocalDateString(t.createdAt);
+    const refDate = toLocalDateString(t.createdDate || t.createdAt);
     return refDate >= rangeStart && refDate <= rangeEnd;
   });
 
   const workloadMap = new Map();
+  let totalWorkloadShares = 0;
   for (const t of periodTasks) {
-    const key = t.assigneeId || '__unassigned__';
-    const u = t.assigneeId ? userMap.get(t.assigneeId) : null;
-    if (!workloadMap.has(key)) {
-      workloadMap.set(key, {
-        userId: key,
-        fullName: t.assigneeId ? (u?.fullName || t.assigneeName || t.assigneeId) : 'Chưa giao',
-        taskCount: 0
-      });
+    const assignees = collectDailyTaskAssignees(t);
+    const keys = assignees.length > 0 ? assignees : ['__unassigned__'];
+    for (const key of keys) {
+      const isUnassigned = key === '__unassigned__';
+      const u = isUnassigned ? null : userMap.get(key);
+      if (!workloadMap.has(key)) {
+        workloadMap.set(key, {
+          userId: key,
+          fullName: isUnassigned
+            ? 'Chưa giao'
+            : (u?.fullName || (key === t.assigneeId ? t.assigneeName : '') || key),
+          taskCount: 0
+        });
+      }
+      workloadMap.get(key).taskCount += 1;
+      totalWorkloadShares += 1;
     }
-    workloadMap.get(key).taskCount += 1;
   }
 
   const totalPeriod = periodTasks.length;
   const workloadItems = Array.from(workloadMap.values())
     .map((w) => ({
       ...w,
-      percentage: totalPeriod > 0 ? Math.round((w.taskCount * 1000) / totalPeriod) / 10 : 0
+      percentage: totalWorkloadShares > 0 ? Math.round((w.taskCount * 1000) / totalWorkloadShares) / 10 : 0
     }))
-    .sort((a, b) => b.taskCount - a.taskCount);
+    .sort((a, b) => b.taskCount - a.taskCount || a.fullName.localeCompare(b.fullName, 'vi'));
 
   return {
     statusSummary: {
@@ -473,6 +530,7 @@ export function buildDailyTasksOverview(tasks = [], users = [], options = {}) {
       rangeStart,
       rangeEnd,
       totalTasks: totalPeriod,
+      totalShares: totalWorkloadShares,
       items: workloadItems
     }
   };

@@ -65,4 +65,39 @@ describe('SPEC-018 F4: DailyOverviewPage — Tổng quan Công việc Hàng ngà
     fireEvent.click(screen.getByRole('button', { name: /^Tháng$/i }));
     expect(screen.getByText('2026-12-01')).toBeInTheDocument();
   });
+
+  it('tính và hiển thị đủ tất cả nhân sự cho công việc giao nhiều người (tiến độ, biểu đồ tròn, danh sách trạng thái)', () => {
+    const multiTasks = [
+      {
+        id: 'm1',
+        title: 'Họp đồng bộ liên phòng ban',
+        assigneeId: 'u1',
+        secondaryAssigneeId: 'u2',
+        assigneeIds: ['u1', 'u2'],
+        priority: 'urgent',
+        status: 'in_progress',
+        createdDate: '2026-12-20',
+        dueDate: '2026-12-25',
+        createdAt: '2026-12-20T08:00:00+07:00',
+        assigneeName: 'Minh Leader'
+      }
+    ];
+
+    render(<DailyOverviewPage tasks={multiTasks} users={USERS} />);
+
+    // 1. Tiến độ theo Nhân sự: cả u1 và u2 đều có 0/1 xong và xổ ra thấy đúng đầu việc
+    expect(screen.getAllByText('0/1 xong')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: /Hương NV/i }));
+    expect(screen.getByTestId('personnel-tasks-u2')).toHaveTextContent('Họp đồng bộ liên phòng ban');
+
+    // 2. Drilldown trạng thái: hiển thị đủ cả 2 tên người thực hiện
+    fireEvent.click(screen.getAllByRole('button', { name: /Đang làm/i })[0]);
+    const drilldown = screen.getByTestId('daily-status-drilldown');
+    expect(drilldown).toHaveTextContent('Minh Leader, Hương NV');
+
+    // 3. Biểu đồ khối lượng tròn (chọn Tất cả ở bộ lọc kỳ): mỗi người 50%, tổng vẫn là 1 đầu việc
+    const allButtons = screen.getAllByRole('button', { name: /^Tất cả$/i });
+    fireEvent.click(allButtons[allButtons.length - 1]);
+    expect(screen.getAllByText('50%')).toHaveLength(2);
+  });
 });

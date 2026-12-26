@@ -31,6 +31,7 @@ import {
 import { PROJECT_TASK_STEP_LABELS, PROJECT_TASK_STEPS } from '../domain/project-tasks.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
 import { filterProjectScopedDocs } from '../utils/workspaceContext.js';
+import { formatVnDateTime } from '../utils/biddingFormatters.js';
 import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
@@ -586,7 +587,7 @@ export default function ProjectDocumentsPage({
               <div className="font-semibold text-slate-900">{uploadTargetDoc.doc.title}</div>
               {uploadTargetDoc.isOverdue && (
                 <div className="text-rose-600 font-semibold mt-1">
-                  Đang bị quá hạn {uploadTargetDoc.overdueDays} ngày (Hạn: {uploadTargetDoc.doc.dueDate})
+                  Đang bị quá hạn {uploadTargetDoc.overdueDays} ngày (Hạn: {formatVnDateTime(uploadTargetDoc.doc.dueDate)})
                 </div>
               )}
             </div>

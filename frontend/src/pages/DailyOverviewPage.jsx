@@ -12,8 +12,10 @@ import {
   DAILY_TASK_STATUSES,
   DAILY_TASK_STATUS_LABELS,
   buildDailyTasksOverview,
+  collectDailyTaskAssignees,
   getTodayIsoVn
 } from '../domain/daily-tasks.js';
+import { formatVnDateTime } from '../utils/biddingFormatters.js';
 
 const STATUS_CARDS = [
   { id: DAILY_TASK_STATUSES.BACKLOG, label: 'Tồn đọng', dotCls: 'bg-slate-400', barCls: 'bg-slate-400', ringCls: 'border-slate-400 bg-slate-50/70' },
@@ -44,14 +46,30 @@ export default function DailyOverviewPage({
   const totalTasks = statusSummary.total || 0;
   const activeStatusTasks = selectedStatus ? (statusSummary.tasksByStatus[selectedStatus] || []) : [];
 
+  const userMap = useMemo(
+    () => new Map((Array.isArray(users) ? users : []).filter(Boolean).map((u) => [u.id, u])),
+    [users]
+  );
+
+  const formatTaskAssignees = (task) => {
+    const ids = collectDailyTaskAssignees(task);
+    if (ids.length === 0) return task?.assigneeName || '';
+    return ids
+      .map((id) => userMap.get(id)?.fullName || (id === task?.assigneeId ? task?.assigneeName : '') || id)
+      .filter(Boolean)
+      .join(', ');
+  };
+
   const pieGradient = useMemo(() => {
-    if (!workloadPie.items.length || workloadPie.totalTasks === 0) {
+    const totalShares = workloadPie.totalShares
+      || workloadPie.items.reduce((sum, item) => sum + item.taskCount, 0);
+    if (!workloadPie.items.length || totalShares === 0) {
       return 'conic-gradient(#e2e8f0 0deg 360deg)';
     }
     let acc = 0;
     const stops = workloadPie.items.map((item, idx) => {
       const start = acc;
-      const deg = (item.taskCount / workloadPie.totalTasks) * 360;
+      const deg = (item.taskCount / totalShares) * 360;
       acc += deg;
       const color = PIE_COLORS[idx % PIE_COLORS.length];
       return `${color} ${start.toFixed(1)}deg ${acc.toFixed(1)}deg`;
@@ -151,8 +169,10 @@ export default function DailyOverviewPage({
                       </span>
                     </div>
                     <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                      <span>Tạo: {t.createdDate || String(t.createdAt || '').slice(0, 10)}</span>
-                      {t.assigneeName && <span className="font-medium text-slate-700">{t.assigneeName}</span>}
+                      <span>Tạo: {formatVnDateTime(t.createdDate || t.createdAt)}</span>
+                      {formatTaskAssignees(t) && (
+                        <span className="font-medium text-slate-700">{formatTaskAssignees(t)}</span>
+                      )}
                     </div>
                   </div>
                 ))}
