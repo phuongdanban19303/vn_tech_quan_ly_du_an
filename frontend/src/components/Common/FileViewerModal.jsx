@@ -9,44 +9,6 @@ import {
 import { readDocxBlocksFromArrayBuffer } from '../../utils/docxReader.js';
 import { hasNonEmptyRows, readXlsxWorkbookFromArrayBuffer } from '../../utils/xlsxReader.js';
 
-function DocxParagraph({ block, inTable = false }) {
-  const headingClass =
-    block.headingLevel === 1
-      ? 'text-lg font-bold text-slate-900 pt-2'
-      : block.headingLevel === 2
-        ? 'text-base font-bold text-slate-900 pt-1.5'
-        : block.headingLevel >= 3
-          ? 'text-sm font-bold text-slate-800 pt-1'
-          : inTable
-            ? 'text-xs leading-snug text-slate-800'
-            : 'text-sm text-slate-800';
-
-  const alignStyle = block.align && block.align !== 'left' ? { textAlign: block.align } : undefined;
-
-  return (
-    <p
-      style={alignStyle}
-      className={`${headingClass} ${block.isListItem ? 'pl-4 relative' : ''} whitespace-pre-wrap`}
-    >
-      {block.isListItem && <span className="absolute left-1 text-slate-500">•</span>}
-      {block.runs.map((run, rIdx) => {
-        const runStyle = {};
-        if (run.color) runStyle.color = run.color;
-        if (run.fontSizePt) runStyle.fontSize = `${Math.min(Math.max(run.fontSizePt, 10), 22)}px`;
-        return (
-          <span
-            key={rIdx}
-            style={Object.keys(runStyle).length > 0 ? runStyle : undefined}
-            className={`${run.bold ? 'font-bold' : ''} ${run.italic ? 'italic' : ''} ${run.underline ? 'underline' : ''}`}
-          >
-            {run.text}
-          </span>
-        );
-      })}
-    </p>
-  );
-}
-
 export default function FileViewerModal({ file, users = [], onClose }) {
   const [textContent, setTextContent] = useState('');
   const [docxBlocks, setDocxBlocks] = useState(null);

@@ -22,3 +22,6 @@ Thumbs.db
 
 # Excel temporary lock files
 ~$*.xlsx
+
+# Large archive files (GitHub 100MB limit)
+*.rar
