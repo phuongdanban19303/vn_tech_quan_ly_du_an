@@ -1040,10 +1040,19 @@ export default function Step4ConstructionPanel({
       })()}
 
       {/* Modal Create Construction */}
-      {showCreate && (
+      {showCreate && (() => {
+        const availableRows = (demandSummary.mergedProducts || []).filter((r) => r.unassignedQty > 0);
+        const hasAvailableRows = availableRows.length > 0;
+        const q = productSearch.trim().toLowerCase();
+        const visibleRows = q
+          ? availableRows.filter((r) => (r.productName || '').toLowerCase().includes(q) || (r.orderCodes || []).join(',').toLowerCase().includes(q))
+          : availableRows;
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={handleCreate} className="w-full max-w-xl bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+          <form onSubmit={handleCreate} className={`w-full ${hasAvailableRows ? 'max-w-6xl' : 'max-w-3xl'} bg-white rounded-xl p-5 space-y-4 shadow-xl border border-slate-200 max-h-[92vh] overflow-y-auto`}>
             <h3 className="text-base font-bold text-slate-900">Tạo phiếu Thi công / Giao đội thợ (Bước 3)</h3>
+            <div className={`grid grid-cols-1 ${hasAvailableRows ? 'lg:grid-cols-12 gap-5 items-start' : 'gap-3'}`}>
+              <div className={hasAvailableRows ? 'lg:col-span-6 space-y-3' : 'space-y-3'}>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Mã phiếu <span className="text-rose-500">*</span></label>
@@ -1056,99 +1065,6 @@ export default function Step4ConstructionPanel({
                 </select>
               </div>
             </div>
-
-            {(demandSummary.mergedProducts || []).some((r) => r.unassignedQty > 0) && (() => {
-              const availableRows = (demandSummary.mergedProducts || []).filter((r) => r.unassignedQty > 0);
-              const q = productSearch.trim().toLowerCase();
-              const visibleRows = q
-                ? availableRows.filter((r) => (r.productName || '').toLowerCase().includes(q) || (r.orderCodes || []).join(',').toLowerCase().includes(q))
-                : availableRows;
-              return (
-                <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900">
-                      Chọn các sản phẩm &amp; chia SL giao cho đội thợ này <span className="text-rose-500">*</span>
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const allMap = {};
-                          for (const r of availableRows) {
-                            allMap[r.key] = { checked: true, qty: selectedItemMap[r.key]?.qty || r.unassignedQty };
-                          }
-                          setSelectedItemMap(allMap);
-                        }}
-                        className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                      >
-                        Chọn tất cả ({availableRows.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedItemMap({})}
-                        className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
-                      >
-                        Bỏ chọn
-                      </button>
-                    </div>
-                  </div>
-                  {availableRows.length > 5 && (
-                    <input
-                      type="text"
-                      value={productSearch}
-                      onChange={(e) => setProductSearch(e.target.value)}
-                      placeholder="Tìm nhanh sản phẩm..."
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  )}
-                  <div className="space-y-1.5 max-h-52 overflow-y-auto">
-                    {visibleRows.map((row) => {
-                      const entry = selectedItemMap[row.key] || { checked: false, qty: row.unassignedQty };
-                      return (
-                        <div key={row.key} className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
-                          <label className="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
-                            <input
-                              type="checkbox"
-                              className="shrink-0"
-                              checked={Boolean(entry.checked)}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                setSelectedItemMap((prev) => ({
-                                  ...prev,
-                                  [row.key]: { checked, qty: prev[row.key]?.qty || row.unassignedQty }
-                                }));
-                              }}
-                            />
-                            <span className="font-semibold text-slate-900 truncate">{row.productName}</span>
-                            <span className="text-[11px] text-amber-700 shrink-0 whitespace-nowrap">(Còn {row.unassignedQty}/{row.requiredQty})</span>
-                          </label>
-                          {entry.checked && (
-                            <label className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-[11px] text-slate-600">SL giao:</span>
-                              <input
-                                type="number"
-                                min="1"
-                                max={row.unassignedQty}
-                                aria-label={`SL giao ${row.productName}`}
-                                value={entry.qty}
-                                onChange={(e) => {
-                                  const nextQty = Math.max(1, Math.min(row.unassignedQty, Number(e.target.value || 1)));
-                                  setSelectedItemMap((prev) => ({
-                                    ...prev,
-                                    [row.key]: { ...entry, qty: nextQty }
-                                  }));
-                                }}
-                                className="w-16 rounded border border-blue-300 px-1.5 py-0.5 text-xs text-right tabular-nums"
-                              />
-                            </label>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phiếu / hạng mục thi công</label>
@@ -1211,13 +1127,104 @@ export default function Step4ConstructionPanel({
                 <input type="number" min="0" value={form.allowanceAmount} onChange={(e) => setForm({ ...form, allowanceAmount: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums" />
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+              </div>
+
+              {hasAvailableRows && (
+                <div className="lg:col-span-6">
+                  <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">
+                        Chọn các sản phẩm &amp; chia SL giao cho đội thợ này <span className="text-rose-500">*</span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allMap = {};
+                            for (const r of availableRows) {
+                              allMap[r.key] = { checked: true, qty: selectedItemMap[r.key]?.qty || r.unassignedQty };
+                            }
+                            setSelectedItemMap(allMap);
+                          }}
+                          className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Chọn tất cả ({availableRows.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedItemMap({})}
+                          className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Bỏ chọn
+                        </button>
+                      </div>
+                    </div>
+                    {availableRows.length > 5 && (
+                      <input
+                        type="text"
+                        value={productSearch}
+                        onChange={(e) => setProductSearch(e.target.value)}
+                        placeholder="Tìm nhanh sản phẩm..."
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    )}
+                    <div className="space-y-1.5 max-h-[400px] overflow-y-auto">
+                      {visibleRows.map((row) => {
+                        const entry = selectedItemMap[row.key] || { checked: false, qty: row.unassignedQty };
+                        return (
+                          <div key={row.key} className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
+                            <label className="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
+                              <input
+                                type="checkbox"
+                                className="shrink-0"
+                                checked={Boolean(entry.checked)}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setSelectedItemMap((prev) => ({
+                                    ...prev,
+                                    [row.key]: { checked, qty: prev[row.key]?.qty || row.unassignedQty }
+                                  }));
+                                }}
+                              />
+                              <span className="font-semibold text-slate-900 truncate">{row.productName}</span>
+                              <span className="text-[11px] text-amber-700 shrink-0 whitespace-nowrap">(Còn {row.unassignedQty}/{row.requiredQty})</span>
+                            </label>
+                            {entry.checked && (
+                              <label className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[11px] text-slate-600">SL giao:</span>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max={row.unassignedQty}
+                                  aria-label={`SL giao ${row.productName}`}
+                                  value={entry.qty}
+                                  onChange={(e) => {
+                                    const nextQty = Math.max(1, Math.min(row.unassignedQty, Number(e.target.value || 1)));
+                                    setSelectedItemMap((prev) => ({
+                                      ...prev,
+                                      [row.key]: { ...entry, qty: nextQty }
+                                    }));
+                                  }}
+                                  className="w-16 rounded border border-blue-300 px-1.5 py-0.5 text-xs text-right tabular-nums"
+                                />
+                              </label>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button type="button" onClick={() => setShowCreate(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
               <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu phiếu thi công</button>
             </div>
           </form>
         </div>
-      )}
+        );
+      })()}
 
       {/* Modal Issue Reason & Partial Completed Qty for Không làm được */}
       {failModalTask && (

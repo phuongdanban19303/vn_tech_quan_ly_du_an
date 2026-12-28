@@ -352,7 +352,7 @@ export default function Step1OrderFormModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh]"
+        className="w-full max-w-7xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh]"
       >
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div>
@@ -381,6 +381,8 @@ export default function Step1OrderFormModal({
             </div>
           )}
 
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-5 space-y-3.5">
           {/* Row 1: General PO Info */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
@@ -560,8 +562,21 @@ export default function Step1OrderFormModal({
             </div>
           </div>
 
+          {/* Optional Order Note */}
+          <div>
+            <label className="block font-semibold text-slate-800 mb-1">Ghi chú lô hàng</label>
+            <input
+              type="text"
+              value={form.note}
+              onChange={(e) => setForm({ ...form, note: e.target.value })}
+              placeholder="Ghi chú thêm cho đơn nhập mua (nếu có)..."
+              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+            />
+          </div>
+            </div>
+
           {/* 159-Item Product Picker + Direct Excel Import (collapsed until clicked) */}
-          <div className="rounded-xl border border-slate-200 overflow-hidden">
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 overflow-hidden">
             <div className="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
@@ -659,7 +674,7 @@ export default function Step1OrderFormModal({
                   </div>
                 </div>
 
-                <div className="max-h-64 overflow-y-auto">
+                <div className="max-h-[430px] overflow-y-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
                       <tr>
@@ -814,17 +829,6 @@ export default function Step1OrderFormModal({
               </span>
             </div>
           </div>
-
-          {/* Optional Order Note */}
-          <div>
-            <label className="block font-semibold text-slate-800 mb-1">Ghi chú lô hàng</label>
-            <input
-              type="text"
-              value={form.note}
-              onChange={(e) => setForm({ ...form, note: e.target.value })}
-              placeholder="Ghi chú thêm cho đơn nhập mua (nếu có)..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
-            />
           </div>
         </div>
 

@@ -561,7 +561,7 @@ export default function Step1ProcurementPanel({
                         )}
                         {isLate && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">
-                            <Clock className="w-3 h-3" /> Trễ hẹn NCC
+                            <Clock className="w-3 h-3" /> NCC Trễ hẹn
                           </span>
                         )}
                       </div>
@@ -631,106 +631,106 @@ export default function Step1ProcurementPanel({
                         <div className="text-sm font-bold text-blue-900 tabular-nums">{formatVnd(batchAmount)}</div>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setTreeBatch(batch)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer"
-                    >
-                      <GitFork className="w-3 h-3" /> Mở sơ đồ
-                    </button>
-                    {isLeader && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(batch)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
-                      >
-                        <Pencil className="w-3 h-3" /> Sửa đơn
-                      </button>
-                    )}
-                    {onDeleteProcurement && (isLeader || (batch.createdBy && batch.createdBy === currentUser?.id)) && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await confirm({
-                            title: 'Xác nhận xóa đơn nhập mua',
-                            message: `Bạn có chắc chắn muốn xóa đơn "${batch.batchName || batch.code}"?`
-                          });
-                          if (ok) await onDeleteProcurement(batch.id);
-                        }}
-                        aria-label={`Xóa đơn ${batch.code}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" /> Xóa
-                      </button>
-                    )}
-                    {(() => {
-                      const deliveredMatches = (deliveries || []).filter(
-                        (del) => del && del.procurementBatchId === batch.id && del.status === 'delivered'
-                      );
-                      const deliveredInStep2 = deliveredMatches.length > 0;
-                      if (deliveredInStep2 || batch.status === PROCUREMENT_STATUSES.RECEIVED) {
-                        const receiverNames = Array.from(
-                          new Set(
-                            deliveredMatches
-                              .map((del) => userMap.get(del.assigneeId)?.fullName || '')
-                              .filter(Boolean)
-                          )
-                        );
-                        return (
-                          <div className="inline-flex flex-col items-end gap-0.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">
-                            <span className="inline-flex items-center gap-1 font-semibold">
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              Đã nhận hàng
-                            </span>
-                            {receiverNames.length > 0 && (
-                              <div className="text-[11px] font-medium text-emerald-800 leading-tight text-right">
-                                {receiverNames.map((name) => (
-                                  <div key={name}>{name}</div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-                      let label = 'Đang về';
-                      let cls = 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200';
-                      if (batch.supplierPromisedAt) {
-                        const dateStr = String(batch.supplierPromisedAt).slice(0, 10);
-                        const [y, m, d] = dateStr.split('-').map(Number);
-                        if (y && m && d) {
-                          const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
-                          const todayUtc = Date.UTC(nowVn.getUTCFullYear(), nowVn.getUTCMonth(), nowVn.getUTCDate());
-                          const targetUtc = Date.UTC(y, m - 1, d);
-                          const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
-                          if (diffDays === 0) {
-                            label = 'Hàng sẽ về hôm nay';
-                            cls = 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200';
-                          } else if (diffDays > 0) {
-                            label = `Hàng sẽ về sau ${diffDays} ngày`;
-                            cls = 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200';
-                          } else {
-                            label = `Quá hẹn ${Math.abs(diffDays)} ngày`;
-                            cls = 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200';
-                          }
-                        }
-                      }
-                      if (!editable) {
-                        return (
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold ${cls}`}>
-                            <Truck className="w-3.5 h-3.5" /> {label}
-                          </span>
-                        );
-                      }
-                      return (
                         <button
                           type="button"
-                          onClick={() => batch.status === PROCUREMENT_STATUSES.ORDERED && handleStatusChange(batch, PROCUREMENT_STATUSES.IN_TRANSIT)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${cls}`}
+                          onClick={() => setTreeBatch(batch)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer"
                         >
-                          <Truck className="w-3.5 h-3.5" /> {label}
+                          <GitFork className="w-3 h-3" /> Mở sơ đồ
                         </button>
-                      );
-                    })()}
+                        {isLeader && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(batch)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" /> Sửa đơn
+                          </button>
+                        )}
+                        {onDeleteProcurement && (isLeader || (batch.createdBy && batch.createdBy === currentUser?.id)) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: 'Xác nhận xóa đơn nhập mua',
+                                message: `Bạn có chắc chắn muốn xóa đơn "${batch.batchName || batch.code}"?`
+                              });
+                              if (ok) await onDeleteProcurement(batch.id);
+                            }}
+                            aria-label={`Xóa đơn ${batch.code}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Xóa
+                          </button>
+                        )}
+                        {(() => {
+                          const deliveredMatches = (deliveries || []).filter(
+                            (del) => del && del.procurementBatchId === batch.id && del.status === 'delivered'
+                          );
+                          const deliveredInStep2 = deliveredMatches.length > 0;
+                          if (deliveredInStep2 || batch.status === PROCUREMENT_STATUSES.RECEIVED) {
+                            const receiverNames = Array.from(
+                              new Set(
+                                deliveredMatches
+                                  .map((del) => userMap.get(del.assigneeId)?.fullName || '')
+                                  .filter(Boolean)
+                              )
+                            );
+                            return (
+                              <div className="inline-flex flex-col items-end gap-0.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">
+                                <span className="inline-flex items-center gap-1 font-semibold">
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  Đã nhận hàng
+                                </span>
+                                {receiverNames.length > 0 && (
+                                  <div className="text-[11px] font-medium text-emerald-800 leading-tight text-right">
+                                    {receiverNames.map((name) => (
+                                      <div key={name}>{name}</div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          }
+                          let label = 'Đang về';
+                          let cls = 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200';
+                          if (batch.supplierPromisedAt) {
+                            const dateStr = String(batch.supplierPromisedAt).slice(0, 10);
+                            const [y, m, d] = dateStr.split('-').map(Number);
+                            if (y && m && d) {
+                              const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+                              const todayUtc = Date.UTC(nowVn.getUTCFullYear(), nowVn.getUTCMonth(), nowVn.getUTCDate());
+                              const targetUtc = Date.UTC(y, m - 1, d);
+                              const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
+                              if (diffDays === 0) {
+                                label = 'Hàng sẽ về hôm nay';
+                                cls = 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200';
+                              } else if (diffDays > 0) {
+                                label = `Hàng sẽ về sau ${diffDays} ngày`;
+                                cls = 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200';
+                              } else {
+                                label = `Quá hẹn ${Math.abs(diffDays)} ngày`;
+                                cls = 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200';
+                              }
+                            }
+                          }
+                          if (!editable) {
+                            return (
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold ${cls}`}>
+                                <Truck className="w-3.5 h-3.5" /> {label}
+                              </span>
+                            );
+                          }
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => batch.status === PROCUREMENT_STATUSES.ORDERED && handleStatusChange(batch, PROCUREMENT_STATUSES.IN_TRANSIT)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${cls}`}
+                            >
+                              <Truck className="w-3.5 h-3.5" /> {label}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>

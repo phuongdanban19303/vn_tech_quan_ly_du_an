@@ -1958,10 +1958,12 @@ export default function Step2DeliveryPanel({
 
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={handleCreate} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+          <form onSubmit={handleCreate} className={`w-full ${itemSplits.length > 0 ? 'max-w-6xl' : 'max-w-3xl'} bg-white rounded-xl p-5 space-y-4 shadow-xl border border-slate-200 max-h-[92vh] overflow-y-auto`}>
             <h3 className="text-base font-bold text-slate-900">
               {editingDelivery ? `Cập nhật đợt Giao nhận [${editingDelivery.code}]` : 'Tạo đợt Giao nhận mới (Bước 2)'}
             </h3>
+            <div className={`grid grid-cols-1 ${itemSplits.length > 0 ? 'lg:grid-cols-12 gap-5 items-start' : 'gap-3'}`}>
+              <div className={itemSplits.length > 0 ? 'lg:col-span-6 space-y-3' : 'space-y-3'}>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Mã đợt giao nhận <span className="text-rose-500">*</span></label>
@@ -2209,206 +2211,6 @@ export default function Step2DeliveryPanel({
               );
             })()}
 
-            {itemSplits.length > 0 && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3">
-                {/* 3-Column Product Delivery Quantity Picker */}
-                <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-                  <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-slate-800">
-                      Danh sách sản phẩm trong đơn ({itemSplits.length} mặt hàng)
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setItemSplits((prev) =>
-                          prev.map((row) => ({
-                            ...row,
-                            totalDeliveredQty: row.remainingQty,
-                            siteReceivedQty: row.remainingQty,
-                            offsiteStoredQty: 0,
-                            tempTransferStatus: TEMP_TRANSFER_STATUSES.NONE
-                          }))
-                        )
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      Nhận tất cả
-                    </button>
-                  </div>
-                  <div className="max-h-56 overflow-y-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-slate-50/70 border-b border-slate-200 text-[11px] text-slate-600 sticky top-0">
-                        <tr>
-                          <th className="py-2 px-3 font-semibold">Sản phẩm</th>
-                          <th className="py-2 px-2 font-semibold text-right w-20">Đã nhận</th>
-                          <th className="py-2 px-2 font-semibold text-right w-24">Nhận</th>
-                          <th className="py-2 px-3 font-semibold text-right w-28">Tổng (Còn lại)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {itemSplits.map((sp, idx) => {
-                          const maxAvail = Number(sp.remainingQty ?? sp.totalDeliveredQty ?? 0);
-                          const currentReceive = Number(sp.totalDeliveredQty || 0);
-                          const remainAfter = Math.max(0, maxAvail - currentReceive);
-                          const totalOrdered = Number(sp.orderedQty ?? maxAvail);
-                          return (
-                            <tr key={sp.productId || sp.allocationId || idx} className="hover:bg-slate-50/60">
-                              <td className="py-2 px-3">
-                                <div className="font-semibold text-slate-900">{sp.productName}</div>
-                                {sp.sku && <div className="text-[10px] font-mono text-slate-400">{sp.sku}</div>}
-                              </td>
-                              <td className="py-2 px-2 text-right tabular-nums text-slate-600">
-                                {Number(sp.alreadyDeliveredQty || 0)}
-                              </td>
-                              <td className="py-2 px-2 text-right">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max={maxAvail}
-                                  disabled={maxAvail === 0}
-                                  aria-label={`SL nhận ${sp.productName}`}
-                                  value={currentReceive}
-                                  onChange={(e) => {
-                                    const nextQty = Math.max(0, Math.min(maxAvail, Number(e.target.value || 0)));
-                                    setItemSplits((prev) =>
-                                      prev.map((row, i) => {
-                                        if (i !== idx) return row;
-                                        const nextOff = Math.min(nextQty, Number(row.offsiteStoredQty || 0));
-                                        return {
-                                          ...row,
-                                          totalDeliveredQty: nextQty,
-                                          siteReceivedQty: nextQty - nextOff,
-                                          offsiteStoredQty: nextOff
-                                        };
-                                      })
-                                    );
-                                  }}
-                                  className="w-20 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-right tabular-nums disabled:bg-slate-100"
-                                />
-                              </td>
-                              <td className="py-2 px-3 text-right tabular-nums font-semibold">
-                                <span className={remainAfter > 0 ? 'text-amber-700' : 'text-emerald-700'}>
-                                  {remainAfter}
-                                </span>
-                                <span className="text-slate-400"> / {totalOrdered}</span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={hasTempSplit}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setHasTempSplit(checked);
-                      if (!checked) {
-                        setItemSplits((prev) =>
-                          prev.map((row) => ({
-                            ...row,
-                            siteReceivedQty: row.totalDeliveredQty,
-                            offsiteStoredQty: 0,
-                            offsiteWarehouseNote: '',
-                            tempTransferStatus: TEMP_TRANSFER_STATUSES.NONE
-                          }))
-                        );
-                      }
-                    }}
-                    className="rounded border-slate-300 text-blue-600"
-                  />
-                  <span>Có gửi một phần sang kho tạm / kho khác (điểm nhận không đủ chứa)</span>
-                </label>
-
-                {!hasTempSplit ? (
-                  <div className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-1.5 font-medium">
-                    Mặc định nhận đủ 100% số lượng ({itemSplits.reduce((s, r) => s + Number(r.totalDeliveredQty || 0), 0)} SP) tại điểm đã chọn.
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-60 overflow-y-auto">
-                    {itemSplits.map((sp, idx) => {
-                      const al = allocMap.get(sp.allocationId);
-                      const p = sp.productId ? productMap.get(sp.productId) : (al ? productMap.get(al.productId) : null);
-                      const total = Number(sp.totalDeliveredQty || 0);
-                      const off = Number(sp.offsiteStoredQty || 0);
-                      const site = Math.max(0, total - off);
-                      const sitePctRow = total > 0 ? Math.round((site * 100) / total) : 100;
-                      const offPctRow = total > 0 ? Math.max(0, 100 - sitePctRow) : 0;
-                      const hasTemp = off > 0;
-                      return (
-                        <div key={sp.productId || sp.allocationId || idx} className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-2 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <div className="font-semibold text-slate-900">
-                                {sp.productName || p?.name || sp.allocationId}
-                              </div>
-                              <div className="text-[11px] text-slate-500 tabular-nums">
-                                Tổng đặt: <strong>{total}</strong> · Nhận tại điểm: <strong className="text-emerald-700">{site} ({sitePctRow}%)</strong>
-                                {hasTemp && (
-                                  <> · Gửi kho: <strong className="text-amber-700">{off} ({offPctRow}%)</strong></>
-                                )}
-                              </div>
-                            </div>
-                            <label className="flex items-center gap-1.5">
-                              <span className="text-[11px] text-amber-800 font-semibold">SL gửi kho tạm:</span>
-                              <input
-                                type="number"
-                                min="0"
-                                max={total}
-                                value={off}
-                                onChange={(e) => {
-                                  const nextOff = Math.max(0, Math.min(total, Number(e.target.value || 0)));
-                                  const nextSite = total - nextOff;
-                                  setItemSplits((prev) =>
-                                    prev.map((row, i) => (i === idx ? {
-                                      ...row,
-                                      siteReceivedQty: nextSite,
-                                      offsiteStoredQty: nextOff,
-                                      tempTransferStatus: nextOff > 0 ? (row.tempTransferStatus === TEMP_TRANSFER_STATUSES.NONE ? TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE : row.tempTransferStatus) : TEMP_TRANSFER_STATUSES.NONE
-                                    } : row))
-                                  );
-                                }}
-                                className="w-16 rounded border border-amber-300 px-1.5 py-1 text-xs tabular-nums text-right"
-                              />
-                            </label>
-                          </div>
-                          {hasTemp && (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-slate-100">
-                              <input
-                                type="text"
-                                value={sp.offsiteWarehouseNote || ''}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setItemSplits((prev) => prev.map((row, i) => (i === idx ? { ...row, offsiteWarehouseNote: val } : row)));
-                                }}
-                                placeholder="Tên kho tạm cho sản phẩm này..."
-                                className="w-full rounded border border-amber-300 px-2 py-1 text-[11px]"
-                              />
-                              <select
-                                value={sp.tempTransferStatus || TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setItemSplits((prev) => prev.map((row, i) => (i === idx ? { ...row, tempTransferStatus: val } : row)));
-                                }}
-                                className="w-full rounded border border-amber-300 px-2 py-1 text-[11px] bg-white"
-                              >
-                                <option value={TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE}>Đang ở kho tạm</option>
-                                <option value={TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE}>Đã chuyển về điểm lắp đặt</option>
-                              </select>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Ghi chú chung kho tạm / giao nhận</label>
               <input
@@ -2475,8 +2277,212 @@ export default function Step2DeliveryPanel({
                 )}
               </div>
             )}
+              </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+              {itemSplits.length > 0 && (
+                <div className="lg:col-span-6 space-y-3">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3">
+                    {/* 3-Column Product Delivery Quantity Picker */}
+                    <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+                      <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-slate-800">
+                          Danh sách sản phẩm trong đơn ({itemSplits.length} mặt hàng)
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setItemSplits((prev) =>
+                              prev.map((row) => ({
+                                ...row,
+                                totalDeliveredQty: row.remainingQty,
+                                siteReceivedQty: row.remainingQty,
+                                offsiteStoredQty: 0,
+                                tempTransferStatus: TEMP_TRANSFER_STATUSES.NONE
+                              }))
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Nhận tất cả
+                        </button>
+                      </div>
+                      <div className="max-h-[420px] overflow-y-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead className="bg-slate-50/70 border-b border-slate-200 text-[11px] text-slate-600 sticky top-0">
+                            <tr>
+                              <th className="py-2 px-3 font-semibold">Sản phẩm</th>
+                              <th className="py-2 px-2 font-semibold text-right w-20">Đã nhận</th>
+                              <th className="py-2 px-2 font-semibold text-right w-24">Nhận</th>
+                              <th className="py-2 px-3 font-semibold text-right w-28">Tổng (Còn lại)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {itemSplits.map((sp, idx) => {
+                              const maxAvail = Number(sp.remainingQty ?? sp.totalDeliveredQty ?? 0);
+                              const currentReceive = Number(sp.totalDeliveredQty || 0);
+                              const remainAfter = Math.max(0, maxAvail - currentReceive);
+                              const totalOrdered = Number(sp.orderedQty ?? maxAvail);
+                              return (
+                                <tr key={sp.productId || sp.allocationId || idx} className="hover:bg-slate-50/60">
+                                  <td className="py-2 px-3">
+                                    <div className="font-semibold text-slate-900">{sp.productName}</div>
+                                    {sp.sku && <div className="text-[10px] font-mono text-slate-400">{sp.sku}</div>}
+                                  </td>
+                                  <td className="py-2 px-2 text-right tabular-nums text-slate-600">
+                                    {Number(sp.alreadyDeliveredQty || 0)}
+                                  </td>
+                                  <td className="py-2 px-2 text-right">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max={maxAvail}
+                                      disabled={maxAvail === 0}
+                                      aria-label={`SL nhận ${sp.productName}`}
+                                      value={currentReceive}
+                                      onChange={(e) => {
+                                        const nextQty = Math.max(0, Math.min(maxAvail, Number(e.target.value || 0)));
+                                        setItemSplits((prev) =>
+                                          prev.map((row, i) => {
+                                            if (i !== idx) return row;
+                                            const nextOff = Math.min(nextQty, Number(row.offsiteStoredQty || 0));
+                                            return {
+                                              ...row,
+                                              totalDeliveredQty: nextQty,
+                                              siteReceivedQty: nextQty - nextOff,
+                                              offsiteStoredQty: nextOff
+                                            };
+                                          })
+                                        );
+                                      }}
+                                      className="w-20 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-right tabular-nums disabled:bg-slate-100"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-3 text-right tabular-nums font-semibold">
+                                    <span className={remainAfter > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                                      {remainAfter}
+                                    </span>
+                                    <span className="text-slate-400"> / {totalOrdered}</span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={hasTempSplit}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setHasTempSplit(checked);
+                          if (!checked) {
+                            setItemSplits((prev) =>
+                              prev.map((row) => ({
+                                ...row,
+                                siteReceivedQty: row.totalDeliveredQty,
+                                offsiteStoredQty: 0,
+                                offsiteWarehouseNote: '',
+                                tempTransferStatus: TEMP_TRANSFER_STATUSES.NONE
+                              }))
+                            );
+                          }
+                        }}
+                        className="rounded border-slate-300 text-blue-600"
+                      />
+                      <span>Có gửi một phần sang kho tạm / kho khác (điểm nhận không đủ chứa)</span>
+                    </label>
+
+                    {!hasTempSplit ? (
+                      <div className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-1.5 font-medium">
+                        Mặc định nhận đủ 100% số lượng ({itemSplits.reduce((s, r) => s + Number(r.totalDeliveredQty || 0), 0)} SP) tại điểm đã chọn.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-60 overflow-y-auto">
+                        {itemSplits.map((sp, idx) => {
+                          const al = allocMap.get(sp.allocationId);
+                          const p = sp.productId ? productMap.get(sp.productId) : (al ? productMap.get(al.productId) : null);
+                          const total = Number(sp.totalDeliveredQty || 0);
+                          const off = Number(sp.offsiteStoredQty || 0);
+                          const site = Math.max(0, total - off);
+                          const sitePctRow = total > 0 ? Math.round((site * 100) / total) : 100;
+                          const offPctRow = total > 0 ? Math.max(0, 100 - sitePctRow) : 0;
+                          const hasTemp = off > 0;
+                          return (
+                            <div key={sp.productId || sp.allocationId || idx} className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-2 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <div className="font-semibold text-slate-900">
+                                    {sp.productName || p?.name || sp.allocationId}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 tabular-nums">
+                                    Tổng đặt: <strong>{total}</strong> · Nhận tại điểm: <strong className="text-emerald-700">{site} ({sitePctRow}%)</strong>
+                                    {hasTemp && (
+                                      <> · Gửi kho: <strong className="text-amber-700">{off} ({offPctRow}%)</strong></>
+                                    )}
+                                  </div>
+                                </div>
+                                <label className="flex items-center gap-1.5">
+                                  <span className="text-[11px] text-amber-800 font-semibold">SL gửi kho tạm:</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={total}
+                                    value={off}
+                                    onChange={(e) => {
+                                      const nextOff = Math.max(0, Math.min(total, Number(e.target.value || 0)));
+                                      const nextSite = total - nextOff;
+                                      setItemSplits((prev) =>
+                                        prev.map((row, i) => (i === idx ? {
+                                          ...row,
+                                          siteReceivedQty: nextSite,
+                                          offsiteStoredQty: nextOff,
+                                          tempTransferStatus: nextOff > 0 ? (row.tempTransferStatus === TEMP_TRANSFER_STATUSES.NONE ? TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE : row.tempTransferStatus) : TEMP_TRANSFER_STATUSES.NONE
+                                        } : row))
+                                      );
+                                    }}
+                                    className="w-16 rounded border border-amber-300 px-1.5 py-1 text-xs tabular-nums text-right"
+                                  />
+                                </label>
+                              </div>
+                              {hasTemp && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-slate-100">
+                                  <input
+                                    type="text"
+                                    value={sp.offsiteWarehouseNote || ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setItemSplits((prev) => prev.map((row, i) => (i === idx ? { ...row, offsiteWarehouseNote: val } : row)));
+                                    }}
+                                    placeholder="Tên kho tạm cho sản phẩm này..."
+                                    className="w-full rounded border border-amber-300 px-2 py-1 text-[11px]"
+                                  />
+                                  <select
+                                    value={sp.tempTransferStatus || TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setItemSplits((prev) => prev.map((row, i) => (i === idx ? { ...row, tempTransferStatus: val } : row)));
+                                    }}
+                                    className="w-full rounded border border-amber-300 px-2 py-1 text-[11px] bg-white"
+                                  >
+                                    <option value={TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE}>Đang ở kho tạm</option>
+                                    <option value={TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE}>Đã chuyển về điểm lắp đặt</option>
+                                  </select>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => {

@@ -26,7 +26,7 @@ describe('T9: FulfillmentPage — Quy trình 4 Bước Cấp hàng & Thi công',
     fireEvent.click(screen.getAllByRole('button', { name: /Chi tiết mặt hàng trong đơn/i })[0]);
     expect(screen.getAllByText(/Tivi 65 inch/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/NM-YB04-02/i)).toBeInTheDocument();
-    expect(screen.getByText(/Trễ hẹn NCC/i)).toBeInTheDocument();
+    expect(screen.getByText(/NCC Trễ hẹn/i)).toBeInTheDocument();
 
     // Mở dropdown Chứng từ bắt buộc của Đơn rồi bấm vào file chứng từ đã tải lên -> mở FileViewerModal xem tài liệu
     fireEvent.click(screen.getAllByRole('button', { name: /Chứng từ bắt buộc của Đơn/i })[0]);
