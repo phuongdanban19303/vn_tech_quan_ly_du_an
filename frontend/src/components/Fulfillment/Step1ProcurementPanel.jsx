@@ -389,7 +389,7 @@ export default function Step1ProcurementPanel({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0">
       {headerActionsNode
         ? createPortal(actionButtons, headerActionsNode)
         : <div className="flex flex-wrap items-center justify-end gap-2">{actionButtons}</div>}
@@ -489,7 +489,7 @@ export default function Step1ProcurementPanel({
                 <div key={batch.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
                   {/* Top Header */}
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="space-y-1.5 min-w-[240px] flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
                           {batch.code}
@@ -576,13 +576,17 @@ export default function Step1ProcurementPanel({
                       )}
                     </div>
 
-                    {/* Right: Amount + Actions */}
+                    {/* Right: Amount */}
                     <div className="flex flex-col items-end gap-2 shrink-0">
                       <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-1.5 text-right">
                         <div className="text-[10px] font-semibold uppercase text-blue-700">Tổng thành tiền đơn</div>
                         <div className="text-sm font-bold text-blue-900 tabular-nums">{formatVnd(batchAmount)}</div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    </div>
+                  </div>
+
+                  {/* Bottom Header Row: Actions & Delivery Status */}
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
                         {isLeader && (
                           <button
                             type="button"
@@ -669,8 +673,6 @@ export default function Step1ProcurementPanel({
                             </button>
                           );
                         })()}
-                      </div>
-                    </div>
                   </div>
 
                   {/* Line Items Table + Explicit Tax/Docs Summary Breakdown */}
