@@ -548,7 +548,23 @@ export default function App() {
     setShowNewProject(true);
   };
 
-  const activeProject = accessibleProjects.find((p) => p.id === activeProjectId) || accessibleProjects[0] || null;
+  const entityLinkedProject = (() => {
+    if (!activeEntityKey) return null;
+    if (activeEntityKey.startsWith('proj:')) {
+      const pid = activeEntityKey.slice(5);
+      return accessibleProjects.find((p) => p.id === pid) || null;
+    }
+    if (activeEntityKey.startsWith('bid:')) {
+      const bidId = activeEntityKey.slice(4);
+      const bid = (state.bidPackages || []).find((b) => b.id === bidId);
+      return (
+        accessibleProjects.find((p) => p.sourceBidPackageId === bidId || (bid?.convertedProjectId && p.id === bid.convertedProjectId)) ||
+        null
+      );
+    }
+    return null;
+  })();
+  const activeProject = entityLinkedProject || accessibleProjects.find((p) => p.id === activeProjectId) || accessibleProjects[0] || null;
   const effectiveTab = !leaderMode && ['portfolio', 'users'].includes(activeTab)
     ? 'dashboard'
     : (activeTab === 'allocations' ? 'fulfillment' : activeTab);
@@ -1335,6 +1351,9 @@ export default function App() {
         onDeleteProject={handleDeleteEntity}
         activeTab={effectiveTab}
         onSelectTab={(nextTab) => {
+          if (resolvedActiveEntity?.projectId && resolvedActiveEntity.projectId !== activeProjectId) {
+            setActiveProjectId(resolvedActiveEntity.projectId);
+          }
           if (nextTab === 'tasks' && !resolvedActiveEntity) {
             setTasksInitialEntityFilter('ALL');
           }

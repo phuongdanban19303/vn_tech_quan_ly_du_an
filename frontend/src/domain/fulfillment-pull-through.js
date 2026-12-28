@@ -442,3 +442,57 @@ export function summarizeProcurementByAssignee(procurements = [], users = []) {
 
   return Array.from(byAssignee.values()).sort((a, b) => b.totalAmount - a.totalAmount || b.orderCount - a.orderCount);
 }
+
+/**
+ * Compute per-item delivery balances for a Step 1 Procurement Batch across existing Step 2 deliveries.
+ * Defaults to 100% of remaining quantity for the next delivery batch.
+ * @param {Record<string, any> | null | undefined} procBatch
+ * @param {Array<Record<string, any>>} existingDeliveries
+ */
+export function computeProcurementDeliveryBalances(procBatch, existingDeliveries = []) {
+  if (!procBatch || typeof procBatch !== 'object') {
+    return [];
+  }
+  const batchItems = Array.isArray(procBatch.items) ? procBatch.items : [];
+  if (batchItems.length === 0) return [];
+
+  const linkedDeliveries = (Array.isArray(existingDeliveries) ? existingDeliveries : []).filter(
+    (d) => d && d.procurementBatchId === procBatch.id
+  );
+
+  const deliveredByAlloc = new Map();
+  const deliveredByProduct = new Map();
+  for (const del of linkedDeliveries) {
+    for (const it of Array.isArray(del.items) ? del.items : []) {
+      if (!it) continue;
+      const qty = Math.max(0, Number(it.totalDeliveredQty ?? it.qty ?? 0));
+      if (it.allocationId) {
+        deliveredByAlloc.set(it.allocationId, (deliveredByAlloc.get(it.allocationId) || 0) + qty);
+      }
+      if (it.productId) {
+        deliveredByProduct.set(it.productId, (deliveredByProduct.get(it.productId) || 0) + qty);
+      }
+    }
+  }
+
+  return batchItems.map((it, idx) => {
+    const orderedQty = Math.max(0, Number(it?.qty) || 0);
+    const alreadyDeliveredQty = it?.allocationId
+      ? (deliveredByAlloc.get(it.allocationId) || 0)
+      : (it?.productId ? (deliveredByProduct.get(it.productId) || 0) : 0);
+    const remainingQty = Math.max(0, orderedQty - alreadyDeliveredQty);
+
+    return {
+      key: `${it?.allocationId || it?.productId || idx}`,
+      allocationId: it?.allocationId || null,
+      productId: it?.productId || null,
+      sku: it?.sku || '',
+      productName: it?.productName || it?.sku || it?.productId || it?.allocationId || `Sản phẩm #${idx + 1}`,
+      unit: it?.unit || 'Chiếc',
+      orderedQty,
+      alreadyDeliveredQty,
+      remainingQty,
+      defaultQty: remainingQty
+    };
+  });
+}

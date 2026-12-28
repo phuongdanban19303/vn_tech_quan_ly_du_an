@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Plus,
@@ -14,8 +14,10 @@ import {
   Layers,
   ClipboardList,
   NotebookPen,
+  Search,
   Trash2,
-  FileText
+  FileText,
+  X
 } from 'lucide-react';
 import { exportConstructionHandoverDocx } from '../../domain/handover-word-export.js';
 import {
@@ -58,6 +60,7 @@ export default function Step4ConstructionPanel({
   onUpdateConstruction,
   onAddCommitmentFile,
   onDeleteConstruction,
+  focusTarget = null,
   headerActionsNode = null
 }) {
   const { isLeader, canEditTask, currentUser } = useAuth();
@@ -100,8 +103,19 @@ export default function Step4ConstructionPanel({
   const [filterLocationId, setFilterLocationId] = useState('all');
   const [filterAssignState, setFilterAssignState] = useState('all');
   const [productSearch, setProductSearch] = useState('');
+  const [headerSearch, setHeaderSearch] = useState('');
   const [expandedKeys, setExpandedKeys] = useState(() => new Set());
+  const [expandedTicketItemIds, setExpandedTicketItemIds] = useState(() => new Set());
   const [progressDrafts, setProgressDrafts] = useState({});
+
+  const toggleExpandTicketItems = (taskId) => {
+    setExpandedTicketItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  };
   const [showCreate, setShowCreate] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [failModalTask, setFailModalTask] = useState(null);
@@ -110,6 +124,18 @@ export default function Step4ConstructionPanel({
   const [selectedItemMap, setSelectedItemMap] = useState({});
   const [exportingTaskId, setExportingTaskId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!focusTarget?.targetId) return;
+    setViewTab('tickets');
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`con-card-${focusTarget.targetId}`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [focusTarget?.targetId, focusTarget?.stamp]);
 
   const [form, setForm] = useState({
     code: `TC-${project.code}-${String(constructions.length + 1).padStart(2, '0')}`,
@@ -375,6 +401,27 @@ export default function Step4ConstructionPanel({
 
   const actionButtons = (
     <div className="flex flex-wrap items-center gap-2">
+      <div className="relative">
+        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={headerSearch}
+          onChange={(e) => setHeaderSearch(e.target.value)}
+          placeholder="Tìm mã đơn, mã SP, tên, diễn giải..."
+          aria-label="Tìm kiếm thi công"
+          className="w-56 sm:w-64 rounded-lg border border-slate-300 bg-white pl-8 pr-7 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        {headerSearch && (
+          <button
+            type="button"
+            onClick={() => setHeaderSearch('')}
+            aria-label="Xóa tìm kiếm"
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
+      </div>
       {onBulkImportConstructions && (
         <button
           type="button"
@@ -462,12 +509,21 @@ export default function Step4ConstructionPanel({
       {/* TAB 1: Merged Products across all orders */}
       {viewTab === 'products' && (() => {
         const mergedList = demandSummary.mergedProducts || [];
+        const q = headerSearch.trim().toLowerCase();
         const filteredMerged = mergedList.filter((row) => {
           if (filterLocationId !== 'all' && !(row.locationNodeIds || []).includes(filterLocationId)) {
             return false;
           }
           if (filterAssignState === 'unassigned' && row.unassignedQty <= 0) return false;
           if (filterAssignState === 'assigned' && row.unassignedQty > 0) return false;
+          if (q) {
+            const locNames = (row.locationNodeIds || []).map((id) => locMap.get(id)?.name || '').join(' ');
+            const haystack = [row.sku, row.productName, (row.orderCodes || []).join(' '), locNames]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
+            if (!haystack.includes(q)) return false;
+          }
           return true;
         });
 
@@ -617,14 +673,50 @@ export default function Step4ConstructionPanel({
       })()}
 
       {/* TAB 2: Tickets / Teams */}
-      {viewTab === 'tickets' && (
-        constructions.length === 0 ? (
+      {viewTab === 'tickets' && (() => {
+        const q = headerSearch.trim().toLowerCase();
+        const visibleConstructions = !q
+          ? constructions
+          : constructions.filter((task) => {
+              const locName = locMap.get(task.locationNodeId)?.name || '';
+              const installerName = installerMap.get(task.installerId)?.name || '';
+              const refDel = task.deliveryBatchId ? delMap.get(task.deliveryBatchId) : null;
+              const refProc = task.procurementBatchId ? procMap.get(task.procurementBatchId) : null;
+              const itemText = (Array.isArray(task.items) ? task.items : [])
+                .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.productId || ''} ${it.allocationId || ''}`)
+                .join(' ');
+              const extraText = (Array.isArray(task.allowanceExtraCosts) ? task.allowanceExtraCosts : [])
+                .map((c) => c.name || '')
+                .join(' ');
+              const haystack = [
+                task.code,
+                task.workTitle,
+                task.note,
+                task.issueReason,
+                locName,
+                installerName,
+                refDel?.code,
+                refDel?.batchName,
+                refProc?.code,
+                refProc?.batchName,
+                itemText,
+                extraText
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              return haystack.includes(q);
+            });
+
+        return visibleConstructions.length === 0 ? (
           <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
-            Chưa có phiếu thi công nào cho Đơn hàng Có lắp đặt.
+            {constructions.length === 0
+              ? 'Chưa có phiếu thi công nào cho Đơn hàng Có lắp đặt.'
+              : 'Không tìm thấy phiếu thi công nào khớp từ khóa tìm kiếm.'}
           </div>
         ) : (
           <div className="space-y-3">
-            {constructions.map((task) => {
+            {visibleConstructions.map((task) => {
               const st = CONSTRUCTION_STATUS_META[task.constructionStatus] || CONSTRUCTION_STATUS_META.dang_nhan_lam;
               const loc = locMap.get(task.locationNodeId);
               const installer = installerMap.get(task.installerId);
@@ -640,8 +732,15 @@ export default function Step4ConstructionPanel({
               const commitmentLocked = latestCommitment ? isDocumentApprovedLocked(latestCommitment) : false;
               const taskItems = Array.isArray(task.items) ? task.items : [];
 
+              const isFocused = focusTarget?.targetId === task.id;
               return (
-                <div key={task.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div
+                  key={task.id}
+                  id={`con-card-${task.id}`}
+                  className={`bg-white rounded-xl p-4 space-y-3 transition ${
+                    isFocused ? 'border-2 border-indigo-500 ring-4 ring-indigo-100' : 'border border-slate-200'
+                  }`}
+                >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -765,60 +864,72 @@ export default function Step4ConstructionPanel({
                     </div>
                   </div>
 
-                  {/* Per-product progress inside this ticket */}
-                  {taskItems.length > 0 && (
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-800">
-                          Hạng mục sản phẩm giao đội này ({taskItems.length} dòng)
-                        </span>
-                        {editable && task.constructionStatus === CONSTRUCTION_STATUSES.DANG_NHAN_LAM && (
-                          <button
-                            type="button"
-                            onClick={() => handleSaveTaskProgress(task)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            <Save className="w-3 h-3" />
-                            Lưu tiến độ
-                          </button>
+                  {/* Per-product progress inside this ticket (collapsed by default) */}
+                  {taskItems.length > 0 && (() => {
+                    const isItemsExpanded = expandedTicketItemIds.has(task.id);
+                    return (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
+                        <div
+                          onClick={() => toggleExpandTicketItems(task.id)}
+                          className="px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-100/70 transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                            {isItemsExpanded ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-500" />}
+                            Hạng mục sản phẩm giao đội này ({taskItems.length} dòng)
+                          </span>
+                          {editable && task.constructionStatus === CONSTRUCTION_STATUSES.DANG_NHAN_LAM && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSaveTaskProgress(task);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Save className="w-3 h-3" />
+                              Lưu tiến độ
+                            </button>
+                          )}
+                        </div>
+                        {isItemsExpanded && (
+                          <div className="px-3 pb-3 pt-1 space-y-1.5 border-t border-slate-200/80">
+                            {taskItems.map((it, idx) => {
+                              const k = `${it.allocationId || it.productId || idx}`;
+                              const draftVal = progressDrafts[task.id]?.[k] ?? it.completedQty ?? 0;
+                              const qty = Number(it.qty || 0);
+                              return (
+                                <div key={k} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
+                                  <span className="font-medium text-slate-900">{it.productName || it.productId || it.allocationId}</span>
+                                  <div className="flex items-center gap-2 tabular-nums">
+                                    <span className="text-slate-500">Đã xong:</span>
+                                    {editable && task.constructionStatus === CONSTRUCTION_STATUSES.DANG_NHAN_LAM ? (
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max={qty}
+                                        value={draftVal}
+                                        onChange={(e) => {
+                                          const val = Math.max(0, Math.min(qty, Number(e.target.value || 0)));
+                                          setProgressDrafts((prev) => ({
+                                            ...prev,
+                                            [task.id]: { ...(prev[task.id] || {}), [k]: val }
+                                          }));
+                                        }}
+                                        className="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-xs text-right"
+                                      />
+                                    ) : (
+                                      <strong className="text-emerald-700">{it.completedQty ?? 0}</strong>
+                                    )}
+                                    <span className="text-slate-600">/ <strong>{qty}</strong> SP</span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
-                      <div className="space-y-1.5">
-                        {taskItems.map((it, idx) => {
-                          const k = `${it.allocationId || it.productId || idx}`;
-                          const draftVal = progressDrafts[task.id]?.[k] ?? it.completedQty ?? 0;
-                          const qty = Number(it.qty || 0);
-                          return (
-                            <div key={k} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
-                              <span className="font-medium text-slate-900">{it.productName || it.productId || it.allocationId}</span>
-                              <div className="flex items-center gap-2 tabular-nums">
-                                <span className="text-slate-500">Đã xong:</span>
-                                {editable && task.constructionStatus === CONSTRUCTION_STATUSES.DANG_NHAN_LAM ? (
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={qty}
-                                    value={draftVal}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.min(qty, Number(e.target.value || 0)));
-                                      setProgressDrafts((prev) => ({
-                                        ...prev,
-                                        [task.id]: { ...(prev[task.id] || {}), [k]: val }
-                                      }));
-                                    }}
-                                    className="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-xs text-right"
-                                  />
-                                ) : (
-                                  <strong className="text-emerald-700">{it.completedQty ?? 0}</strong>
-                                )}
-                                <span className="text-slate-600">/ <strong>{qty}</strong> SP</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {task.constructionStatus === CONSTRUCTION_STATUSES.KHONG_LAM_DUOC && task.issueReason && (
                     <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-900">
@@ -925,8 +1036,8 @@ export default function Step4ConstructionPanel({
               );
             })}
           </div>
-        )
-      )}
+        );
+      })()}
 
       {/* Modal Create Construction */}
       {showCreate && (

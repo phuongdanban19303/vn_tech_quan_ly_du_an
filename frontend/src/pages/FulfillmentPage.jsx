@@ -53,6 +53,7 @@ export default function FulfillmentPage({
 }) {
   const enabledG2Steps = getEnabledG2StepNumbers(project);
   const [activeStep, setActiveStep] = useState(() => enabledG2Steps[0] || 1);
+  const [focusTarget, setFocusTarget] = useState(null);
   const [headerActionsNode, setHeaderActionsNode] = useState(null);
 
   useEffect(() => {
@@ -297,6 +298,8 @@ export default function FulfillmentPage({
           project={project}
           procurements={procurements}
           deliveries={deliveries}
+          constructions={constructions}
+          acceptance={acceptance}
           allocations={allocations}
           products={products}
           allProducts={allProducts}
@@ -309,6 +312,11 @@ export default function FulfillmentPage({
           onAddProcurementFile={onAddProcurementFile}
           onDeleteProcurement={onDeleteProcurement}
           onImportBom={onImportBom}
+          onJumpToStep={(stepNum, targetId) => {
+            const mapped = stepNum === 5 ? 4 : (stepNum === 4 ? 3 : stepNum);
+            setActiveStep(mapped);
+            setFocusTarget(targetId ? { step: mapped, targetId, stamp: Date.now() } : null);
+          }}
           headerActionsNode={headerActionsNode}
         />
       )}
@@ -329,6 +337,7 @@ export default function FulfillmentPage({
           onUpdateDelivery={onUpdateDelivery}
           onAddDeliveryFile={onAddDeliveryFile}
           onDeleteDelivery={onDeleteDelivery}
+          focusTarget={focusTarget?.step === 2 ? focusTarget : null}
           headerActionsNode={headerActionsNode}
         />
       )}
@@ -350,6 +359,7 @@ export default function FulfillmentPage({
           onUpdateConstruction={onUpdateConstruction}
           onAddCommitmentFile={onAddCommitmentFile}
           onDeleteConstruction={onDeleteConstruction}
+          focusTarget={focusTarget?.step === 3 ? focusTarget : null}
           headerActionsNode={headerActionsNode}
         />
       )}
