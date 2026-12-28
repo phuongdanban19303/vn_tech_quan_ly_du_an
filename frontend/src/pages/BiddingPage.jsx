@@ -8,13 +8,10 @@ import Step3BiddingPanel from '../components/Bidding/Step3BiddingPanel.jsx';
 import Step4ContractPanel from '../components/Bidding/Step4ContractPanel.jsx';
 import ProjectTasksPage from './ProjectTasksPage.jsx';
 import { OVERALL_BID_STATUS_LABELS } from '../utils/biddingFormatters.js';
+import { getEnabledG1StepNumbers, isContractRecord, resolveDefaultG1Step } from '../domain/record-workflow.js';
 
 function resolveDefaultStep(pkg) {
-  if (!pkg) return 1;
-  if (pkg.overallStatus === 'step4_contracting' || pkg.overallStatus === 'won_contract_signed') return 4;
-  if (pkg.overallStatus === 'step3_bidding' || pkg.overallStatus === 'step3_rejected') return 3;
-  if (pkg.overallStatus === 'step2_estimating') return 2;
-  return 1;
+  return resolveDefaultG1Step(pkg);
 }
 
 function onSyncOrAsync(result, callback) {
@@ -70,15 +67,19 @@ export default function BiddingPage({
     if (!initialSelectedBidId) return;
     setSelectedBidId(initialSelectedBidId);
     setActiveSubView('steps');
-    if (initialStep >= 1 && initialStep <= 4) {
+    const found = bidPackages.find((b) => b.id === initialSelectedBidId);
+    const enabled = found ? getEnabledG1StepNumbers(found) : [1, 2, 3, 4];
+    if (initialStep >= 1 && initialStep <= 4 && enabled.includes(initialStep)) {
       setActiveStep(initialStep);
-    } else {
-      const found = bidPackages.find((b) => b.id === initialSelectedBidId);
-      if (found) setActiveStep(resolveDefaultStep(found));
+    } else if (found) {
+      setActiveStep(resolveDefaultStep(found));
     }
   }, [initialSelectedBidId, initialStep, jumpStamp]);
 
   const selectedPkg = bidPackages.find((b) => b.id === selectedBidId) || null;
+  const enabledG1Steps = selectedPkg ? getEnabledG1StepNumbers(selectedPkg) : [1, 2, 3, 4];
+  const effectiveActiveStep = enabledG1Steps.includes(activeStep) ? activeStep : (enabledG1Steps[0] || 4);
+  const isContract = isContractRecord(selectedPkg);
   const scopedBidTasks = selectedPkg
     ? bidTasks.filter((t) => t && t.bidPackageId === selectedPkg.id)
     : [];
@@ -132,7 +133,7 @@ export default function BiddingPage({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Danh sách gói thầu
+            {isContract ? 'Danh sách hợp đồng' : 'Danh sách gói thầu'}
           </button>
           <div>
             <div className="text-[11px] font-mono text-slate-500">
@@ -147,49 +148,51 @@ export default function BiddingPage({
         </span>
       </div>
 
-      {/* Quy trình Đấu thầu 4 Bước */}
+      {/* Quy trình GĐ1 */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
         <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white">
           <Layers className="w-3.5 h-3.5" />
-          Quy trình Đấu thầu (4 Bước)
+          {isContract ? `Chuẩn bị & Ký hợp đồng (${enabledG1Steps.length} Bước)` : `Quy trình Đấu thầu (${enabledG1Steps.length} Bước)`}
         </div>
       </div>
 
       <>
-          {/* Stepper 4 bước */}
+          {/* Stepper GĐ1 */}
           <BidStepperHeader
             pkg={selectedPkg}
-            activeStep={activeStep}
+            activeStep={effectiveActiveStep}
             onSelectStep={setActiveStep}
           />
 
-          {activeStep === 1 && (
+          {effectiveActiveStep === 1 && enabledG1Steps.includes(1) && (
             <Step1QuotationPanel
               pkg={selectedPkg}
               users={users}
               onUpdateStep1={(patch) =>
                 onSyncOrAsync(onUpdateStep1(selectedPkg.id, patch), (updated) => {
                   if (updated?.overallStatus === 'step2_estimating') setActiveStep(2);
+                  else if (updated?.overallStatus === 'step4_contracting') setActiveStep(4);
                 })
               }
               onAddFile={(fileInput) => onAddStep1File(selectedPkg.id, fileInput)}
             />
           )}
 
-          {activeStep === 2 && (
+          {effectiveActiveStep === 2 && enabledG1Steps.includes(2) && (
             <Step2EstimationPanel
               pkg={selectedPkg}
               users={users}
               onUpdateStep2={(patch) =>
                 onSyncOrAsync(onUpdateStep2(selectedPkg.id, patch), (updated) => {
                   if (updated?.overallStatus === 'step3_bidding') setActiveStep(3);
+                  else if (updated?.overallStatus === 'step4_contracting') setActiveStep(4);
                 })
               }
               onAddFile={(fileInput) => onAddStep2File(selectedPkg.id, fileInput)}
             />
           )}
 
-          {activeStep === 3 && (
+          {effectiveActiveStep === 3 && enabledG1Steps.includes(3) && (
             <Step3BiddingPanel
               pkg={selectedPkg}
               users={users}
@@ -209,7 +212,7 @@ export default function BiddingPage({
             />
           )}
 
-          {activeStep === 4 && (
+          {effectiveActiveStep === 4 && enabledG1Steps.includes(4) && (
             <Step4ContractPanel
               pkg={selectedPkg}
               users={users}

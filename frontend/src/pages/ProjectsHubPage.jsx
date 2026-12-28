@@ -52,7 +52,8 @@ export default function ProjectsHubPage({
   onEditProject,
   onDeleteProject
 }) {
-  const { confirmDelete } = useConfirm();
+  const confirm = useConfirm();
+  const [typeFilter, setTypeFilter] = useState('ALL'); // ALL | project | contract
   const [stageFilter, setStageFilter] = useState('ALL');
   const [localQuery, setLocalQuery] = useState('');
 
@@ -73,6 +74,7 @@ export default function ProjectsHubPage({
   const filtered = useMemo(() => {
     return (entities || []).filter((entity) => {
       if (!entity) return false;
+      if (typeFilter !== 'ALL' && (entity.recordType || 'project') !== typeFilter) return false;
       if (stageFilter !== 'ALL' && entity.stage !== stageFilter) return false;
       if (effectiveQuery) {
         const hay = [entity.code, entity.name, entity.linkedBid?.period].filter(Boolean).join(' ').toLowerCase();
@@ -80,11 +82,11 @@ export default function ProjectsHubPage({
       }
       return true;
     });
-  }, [entities, stageFilter, effectiveQuery]);
+  }, [entities, typeFilter, stageFilter, effectiveQuery]);
 
   const pagination = usePagination(filtered, {
     defaultPageSize: 12,
-    resetKey: `${stageFilter}|${effectiveQuery}`
+    resetKey: `${typeFilter}|${stageFilter}|${effectiveQuery}`
   });
 
   return (
@@ -93,27 +95,25 @@ export default function ProjectsHubPage({
         <div>
           <h1 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             <FolderKanban className="w-5 h-5 text-blue-600" />
-            Danh sách Dự án &amp; Gói thầu
+            Dự án &amp; Hợp đồng
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Chọn 1 dự án hoặc gói thầu để mở không gian làm việc riêng (Đấu thầu, Triển khai, Kế hoạch giao việc &amp; Tài liệu).
+            Dự án chạy đủ quy trình đấu thầu &amp; triển khai; Hợp đồng không qua dự thầu và tùy chọn các bước áp dụng.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {onCreateBidPackage && (
-            <button
-              type="button"
-              onClick={onCreateBidPackage}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer"
-            >
-              <Gavel className="w-3.5 h-3.5" />
-              Tạo Gói thầu mới
-            </button>
-          )}
           <button
             type="button"
-            onClick={onCreateNew}
+            onClick={() => onCreateNew?.('contract')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tạo Hợp đồng
+          </button>
+          <button
+            type="button"
+            onClick={() => onCreateNew?.('project')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -147,6 +147,25 @@ export default function ProjectsHubPage({
       {/* Filter Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'ALL', label: 'Tất cả loại' },
+            { id: 'project', label: 'Dự án' },
+            { id: 'contract', label: 'Hợp đồng' }
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTypeFilter(t.id)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                typeFilter === t.id
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+          <span className="h-4 w-px bg-slate-200 mx-1" />
           {STAGE_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -179,15 +198,18 @@ export default function ProjectsHubPage({
       {pagination.pageItems.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
           <FolderKanban className="w-8 h-8 text-slate-300 mx-auto" />
-          <div className="text-sm font-semibold text-slate-800">Chưa có dự án hoặc gói thầu phù hợp</div>
+          <div className="text-sm font-semibold text-slate-800">Chưa có dự án hoặc hợp đồng phù hợp</div>
           <p className="text-xs text-slate-500">
-            Bấm &quot;Tạo mới Dự án&quot; hoặc &quot;Tạo Gói thầu mới&quot; để bắt đầu.
+            Bấm &quot;Tạo mới Dự án&quot; hoặc &quot;Tạo Hợp đồng&quot; để bắt đầu.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {pagination.pageItems.map((entity) => {
-            const meta = STAGE_META[entity.stage] || STAGE_META[ENTITY_STAGES.BIDDING];
+            const baseMeta = STAGE_META[entity.stage] || STAGE_META[ENTITY_STAGES.BIDDING];
+            const meta = entity.recordType === 'contract' && entity.stage === ENTITY_STAGES.BIDDING
+              ? { ...baseMeta, label: 'GĐ1 · Chuẩn bị HĐ' }
+              : baseMeta;
             const StageIcon = meta.icon;
             const budget = entity.linkedProject?.totalBudget || entity.linkedBid?.step4?.contractValue || entity.linkedBid?.step2?.estimatedAmount || 0;
             return (
@@ -206,9 +228,18 @@ export default function ProjectsHubPage({
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-bold text-slate-500 group-hover:text-blue-700 truncate">
-                      {entity.code}
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono text-[11px] font-bold text-slate-500 group-hover:text-blue-700 truncate">
+                        {entity.code}
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${
+                        entity.recordType === 'contract'
+                          ? 'bg-teal-50 text-teal-700 border-teal-200'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}>
+                        {entity.recordType === 'contract' ? 'Hợp đồng' : 'Dự án'}
+                      </span>
+                    </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold shrink-0 ${meta.cls}`}>
                         <StageIcon className="w-3 h-3" />
@@ -235,7 +266,7 @@ export default function ProjectsHubPage({
                           aria-label={`Xóa dự án ${entity.name}`}
                           onClick={async (e) => {
                             e.stopPropagation();
-                            const ok = await confirmDelete({
+                            const ok = await confirm({
                               title: entity.projectId ? 'Xác nhận xóa dự án' : 'Xác nhận xóa gói thầu',
                               message: `Xóa "${entity.name}" (${entity.code}) cùng toàn bộ dữ liệu liên quan?`,
                               confirmLabel: entity.projectId ? 'Xóa dự án' : 'Xóa gói thầu'
@@ -281,7 +312,7 @@ export default function ProjectsHubPage({
 
       <PaginationBar
         {...pagination}
-        itemLabel="dự án / gói thầu"
+        itemLabel="dự án / hợp đồng"
         onPageChange={pagination.setPage}
         onPageSizeChange={pagination.setPageSize}
       />

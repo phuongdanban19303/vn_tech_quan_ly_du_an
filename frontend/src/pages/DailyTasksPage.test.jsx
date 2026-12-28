@@ -294,9 +294,9 @@ describe('SPEC-018 F2: DailyTasksPage — Giao & Nhận việc Hàng ngày (4 ta
     const today = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const yesterday = new Date(Date.now() + 7 * 60 * 60 * 1000 - 86400000).toISOString().slice(0, 10);
     const [y, m] = today.split('-');
-    const customDate = `${y}-${m}-28`;
-    const customStart = `${y}-${m}-27`;
-    const customEnd = `${y}-${m}-29`;
+    const customDate = `${y}-${m}-06`;
+    const customStart = `${y}-${m}-05`;
+    const customEnd = `${y}-${m}-07`;
     const createdDay = `${y}-${m}-10`;
     const dateTasks = [
       {
@@ -377,5 +377,98 @@ describe('SPEC-018 F2: DailyTasksPage — Giao & Nhận việc Hàng ngày (4 ta
     expect(screen.getByText('Việc hạn hôm qua')).toBeInTheDocument();
     expect(screen.getByText('Việc hạn hôm nay')).toBeInTheDocument();
     expect(screen.getByText('Việc hạn ngày 28')).toBeInTheDocument();
+  });
+
+  it('đổi nút Bản cứng thành Đã nhận và cho phép tạo nhiều Giấy tờ nhận lại (Tên, Trạng thái, Thời gian, Ghi chú, Nộp file)', async () => {
+    const onUpdateTask = vi.fn().mockResolvedValue({});
+    render(
+      wrap(
+        <DailyTasksPage
+          tasks={TASKS}
+          users={USERS}
+          onCreateTask={vi.fn()}
+          onUpdateTask={onUpdateTask}
+          onClaimTask={vi.fn()}
+          onDeleteTask={vi.fn()}
+        />,
+        LEADER
+      )
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra công nợ NCC' }));
+
+    // Nút Đã nhận thay cho + Bản cứng (Giấy)
+    expect(screen.queryByRole('button', { name: /\+ Bản cứng \(Giấy\)/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Đã nhận$/i })).toBeInTheDocument();
+
+    // Thêm 2 dòng Giấy tờ nhận lại
+    expect(screen.getByText(/Giấy tờ nhận lại \(0\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /\+ Thêm giấy tờ bàn giao/i }));
+    fireEvent.click(screen.getByRole('button', { name: /\+ Thêm giấy tờ bàn giao/i }));
+
+    const nameInputs = screen.getAllByPlaceholderText(/Biên bản bàn giao có dấu đỏ/i);
+    expect(nameInputs).toHaveLength(2);
+
+    fireEvent.change(nameInputs[0], { target: { value: 'Biên bản bàn giao gốc' } });
+    fireEvent.change(nameInputs[1], { target: { value: 'Hóa đơn đỏ bản giấy' } });
+
+    const statusSelects = screen.getAllByLabelText(/Trạng thái giấy tờ nhận lại/i);
+    fireEvent.change(statusSelects[0], { target: { value: 'da_nhan' } });
+
+    const noteInputs = screen.getAllByPlaceholderText(/Ghi chú giấy tờ/i);
+    fireEvent.change(noteInputs[0], { target: { value: 'Anh Tuấn đã ký' } });
+
+    // Bấm xóa dòng thứ 2 -> còn 1 dòng
+    const deleteRowBtns = screen.getAllByRole('button', { name: /Xóa giấy tờ nhận lại/i });
+    fireEvent.click(deleteRowBtns[1]);
+    expect(screen.getAllByPlaceholderText(/Biên bản bàn giao có dấu đỏ/i)).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Lưu cập nhật/i }));
+    await waitFor(() => expect(onUpdateTask).toHaveBeenCalledTimes(1));
+    expect(onUpdateTask.mock.calls[0][1].handoverDocs).toHaveLength(1);
+    expect(onUpdateTask.mock.calls[0][1].handoverDocs[0]).toMatchObject({
+      name: 'Biên bản bàn giao gốc',
+      status: 'da_nhan',
+      note: 'Anh Tuấn đã ký'
+    });
+  });
+
+  it('cho phép nhập Giấy tờ nhận lại và thấy nút Đã nhận ngay trong modal Thêm Công việc Hàng ngày', async () => {
+    const onCreateTask = vi.fn().mockResolvedValue({});
+    render(
+      wrap(
+        <DailyTasksPage
+          tasks={TASKS}
+          users={USERS}
+          onCreateTask={onCreateTask}
+          onUpdateTask={vi.fn()}
+          onClaimTask={vi.fn()}
+          onDeleteTask={vi.fn()}
+        />,
+        LEADER
+      )
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Thêm việc hàng ngày/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Kiểm tra công nợ nhà cung cấp/i), {
+      target: { value: 'Thu hồ sơ nghiệm thu' }
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Thêm giấy tờ bàn giao/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Biên bản bàn giao có dấu đỏ/i), {
+      target: { value: 'Phiếu xuất kho đối tác' }
+    });
+    fireEvent.change(screen.getByLabelText(/Trạng thái giấy tờ nhận lại 1/i), {
+      target: { value: 'da_nhan' }
+    });
+    expect(screen.getAllByRole('button', { name: /^Đã nhận$/i }).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu việc$/i }));
+    await waitFor(() => expect(onCreateTask).toHaveBeenCalledTimes(1));
+    expect(onCreateTask.mock.calls[0][0].handoverDocs).toHaveLength(1);
+    expect(onCreateTask.mock.calls[0][0].handoverDocs[0]).toMatchObject({
+      name: 'Phiếu xuất kho đối tác',
+      status: 'da_nhan'
+    });
   });
 });

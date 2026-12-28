@@ -57,7 +57,7 @@ export async function prepareUploadedFilePayload(file, extra = {}) {
       id: hardCopyId,
       fileId: hardCopyId,
       fileType: 'HARD_COPY',
-      fileName: 'Bản cứng (Giấy)',
+      fileName: extra.hardCopyLabel || 'Đã nhận (Bản cứng)',
       relativePath: '',
       sizeBytes: 0,
       mimeType: 'application/x-hard-copy',

@@ -175,6 +175,20 @@ export function collectDailyTaskAssignees(task) {
   return out;
 }
 
+export function normalizeHandoverDocs(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .filter((item) => item && typeof item === 'object')
+    .map((item, idx) => ({
+      id: item.id ? String(item.id).trim() : `hdoc-${Date.now()}-${idx + 1}`,
+      name: String(item.name || '').trim(),
+      status: item.status === 'da_nhan' ? 'da_nhan' : 'chua_nhan',
+      receivedAt: item.receivedAt ? String(item.receivedAt).trim() : '',
+      note: String(item.note || '').trim(),
+      files: Array.isArray(item.files) ? [...item.files] : []
+    }));
+}
+
 export function canEditDailyTask(actor, task) {
   if (!isActiveActor(actor) || !task || typeof task !== 'object') return false;
   if (isLeader(actor)) return true;
@@ -232,6 +246,7 @@ export function createDailyTask(input, context = {}) {
     completedAt: resolvedStatus === DAILY_TASK_STATUSES.COMPLETED ? now : null,
     resultNote: optionalString(data.resultNote, 'Kết quả thực hiện'),
     attachments: Array.isArray(data.attachments) ? [...data.attachments] : [],
+    handoverDocs: normalizeHandoverDocs(data.handoverDocs),
     createdBy: data.createdBy || actor?.id || null,
     createdAt: data.createdAt || now
   };
@@ -339,7 +354,10 @@ export function updateDailyTask(taskId, updates, existingTasks = [], context = {
     resultNote: patch.resultNote !== undefined ? optionalString(patch.resultNote, 'Kết quả') : current.resultNote,
     attachments: patch.attachments !== undefined && Array.isArray(patch.attachments)
       ? [...patch.attachments]
-      : (current.attachments || [])
+      : (current.attachments || []),
+    handoverDocs: patch.handoverDocs !== undefined
+      ? normalizeHandoverDocs(patch.handoverDocs)
+      : normalizeHandoverDocs(current.handoverDocs)
   };
 }
 

@@ -23,7 +23,7 @@ import {
 import ProjectPickerModal from './ProjectPickerModal.jsx';
 
 const COMPANY_PROJECT_NAV = [
-  { id: 'projects_hub', label: 'Danh sách Dự án & Gói thầu', icon: FolderKanban },
+  { id: 'projects_hub', label: 'Dự án & Hợp đồng', icon: FolderKanban },
   { id: 'portfolio', label: 'Báo cáo tổng quan Các dự án', icon: BarChart3, leaderOnly: true }
 ];
 
@@ -131,29 +131,45 @@ export default function Sidebar({
 
   const contextNavItems = useMemo(() => {
     if (!activeEntity) return [];
+    const isContract = activeEntity.recordType === 'contract';
+    const g1Count = Array.isArray(activeEntity.enabledG1Steps)
+      ? activeEntity.enabledG1Steps.length
+      : (isContract ? 3 : 4);
+    const g2Count = Array.isArray(activeEntity.enabledG2Steps)
+      ? activeEntity.enabledG2Steps.length
+      : 4;
     const items = [];
-    items.push({ id: 'dashboard', label: 'Tổng quan Dự án', icon: LayoutDashboard });
+    items.push({ id: 'dashboard', label: isContract ? 'Tổng quan Hợp đồng' : 'Tổng quan Dự án', icon: LayoutDashboard });
     items.push({ id: 'tasks', label: 'Theo dõi công việc', icon: ListTodo });
-    if (activeEntity.bidPackageId) {
-      items.push({ id: 'bidding', label: 'GĐ1: Đấu thầu (4 bước)', icon: Gavel });
+    if (activeEntity.bidPackageId && g1Count > 0) {
+      items.push({
+        id: 'bidding',
+        label: isContract ? `GĐ1: Chuẩn bị & Ký HĐ (${g1Count} bước)` : `GĐ1: Đấu thầu (${g1Count} bước)`,
+        icon: Gavel
+      });
     }
-    items.push({
-      id: 'fulfillment',
-      label: 'GĐ2: Triển khai (4 bước)',
-      icon: Truck,
-      locked: !activeEntity.isExecutionUnlocked
-    });
+    if (g2Count > 0) {
+      items.push({
+        id: 'fulfillment',
+        label: `GĐ2: Triển khai (${g2Count} bước)`,
+        icon: Truck,
+        locked: !activeEntity.isExecutionUnlocked
+      });
+    }
     items.push({
       id: 'locations',
       label: 'Cây Địa điểm Triển khai',
       icon: FolderTree,
       locked: !activeEntity.projectId
     });
-    items.push({ id: 'documents', label: 'Tài liệu Dự án', icon: FileText });
+    items.push({ id: 'documents', label: isContract ? 'Tài liệu Hợp đồng' : 'Tài liệu Dự án', icon: FileText });
     return items;
   }, [activeEntity]);
 
-  const stageMeta = activeEntity ? (STAGE_BADGE[activeEntity.stage] || STAGE_BADGE.bidding) : null;
+  const rawStageMeta = activeEntity ? (STAGE_BADGE[activeEntity.stage] || STAGE_BADGE.bidding) : null;
+  const stageMeta = rawStageMeta && activeEntity?.recordType === 'contract' && activeEntity?.stage === 'bidding'
+    ? { ...rawStageMeta, label: 'GĐ1 Chuẩn bị & Ký HĐ' }
+    : rawStageMeta;
 
   return (
     <>
@@ -235,7 +251,7 @@ export default function Sidebar({
 
               <div className="space-y-1 pt-1">
                 <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Không gian Dự án
+                  {activeEntity.recordType === 'contract' ? 'Không gian Hợp đồng' : 'Không gian Dự án'}
                 </div>
                 {contextNavItems.map(renderNavButton)}
               </div>

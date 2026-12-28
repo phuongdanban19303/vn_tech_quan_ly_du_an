@@ -458,6 +458,16 @@ export function createDataStore({ empty = false } = {}) {
       return state.projects.find((p) => p.id === projectId) || null;
     },
 
+    editProject(projectId, patch = {}) {
+      guardAction(PERMISSION_ACTIONS.MANAGE_PROJECTS);
+      state = {
+        ...state,
+        projects: state.projects.map((p) => (p.id === projectId ? { ...p, ...patch } : p))
+      };
+      persist();
+      return state.projects.find((p) => p.id === projectId) || null;
+    },
+
     toggleAttachmentApproval(scope, entityId, fileId, shouldApprove = true) {
       const actor = getActiveActor() || state.users.find((u) => u.systemRole === SYSTEM_ROLES.LEADER);
       assertPermission(

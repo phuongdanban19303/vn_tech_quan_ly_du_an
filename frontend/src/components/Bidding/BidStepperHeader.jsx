@@ -1,51 +1,66 @@
 import React from 'react';
 import { Lock, CheckCircle2, XCircle, CircleDot } from 'lucide-react';
+import {
+  getEnabledG1StepNumbers,
+  isG1StepDone,
+  isG1StepUnlocked
+} from '../../domain/record-workflow.js';
 
 export default function BidStepperHeader({ pkg, activeStep, onSelectStep }) {
-  const step1Done = pkg.step1?.result === 'thanh_cong';
+  const enabledNums = getEnabledG1StepNumbers(pkg);
+  const step1Done = isG1StepDone(pkg, 1);
   const step1Rejected = pkg.step1?.result === 'bi_tu_choi';
-  const step2Done = pkg.step2?.status === 'completed';
-  const step3Done = pkg.step3?.result === 'duyet';
+  const step2Done = isG1StepDone(pkg, 2);
+  const step3Done = isG1StepDone(pkg, 3);
   const step3Rejected = pkg.step3?.result === 'bi_tu_choi';
-  const step4Done = pkg.step4?.signStatus === 'da_ky';
+  const step4Done = isG1StepDone(pkg, 4);
 
-  const steps = [
+  const allSteps = [
     {
       num: 1,
       title: 'Bước 1: Báo giá',
       subtitle: step1Done ? 'Thành công' : step1Rejected ? 'Bị từ chối' : pkg.step1?.sendStatus === 'da_gui' ? 'Đã gửi' : 'Chưa gửi',
-      unlocked: true,
+      unlocked: isG1StepUnlocked(pkg, 1),
       done: step1Done,
       rejected: step1Rejected
     },
     {
       num: 2,
       title: 'Bước 2: Lập dự toán',
-      subtitle: step2Done ? 'Hoàn thành' : step1Done ? 'Đang lập dự toán' : 'Chờ Bước 1 Thành công',
-      unlocked: step1Done,
+      subtitle: step2Done ? 'Hoàn thành' : isG1StepUnlocked(pkg, 2) ? 'Đang lập dự toán' : 'Chờ bước trước hoàn thành',
+      unlocked: isG1StepUnlocked(pkg, 2),
       done: step2Done,
       rejected: false
     },
     {
       num: 3,
       title: 'Bước 3: Thực hiện đấu thầu',
-      subtitle: step3Done ? 'Đã duyệt' : step3Rejected ? 'Bị từ chối' : step2Done ? 'Chuẩn bị 5 hồ sơ' : 'Chờ xong Bước 2',
-      unlocked: step2Done,
+      subtitle: step3Done ? 'Đã duyệt' : step3Rejected ? 'Bị từ chối' : isG1StepUnlocked(pkg, 3) ? 'Chuẩn bị 5 hồ sơ' : 'Chờ bước trước hoàn thành',
+      unlocked: isG1StepUnlocked(pkg, 3),
       done: step3Done,
       rejected: step3Rejected
     },
     {
       num: 4,
       title: 'Bước 4: Ký hợp đồng',
-      subtitle: step4Done ? 'Đã ký' : step3Done ? 'Chờ ký hợp đồng' : 'Chờ Bước 3 Duyệt',
-      unlocked: step3Done,
+      subtitle: step4Done ? 'Đã ký' : isG1StepUnlocked(pkg, 4) ? 'Chờ ký hợp đồng' : 'Chờ bước trước hoàn thành',
+      unlocked: isG1StepUnlocked(pkg, 4),
       done: step4Done,
       rejected: false
     }
   ];
 
+  const steps = allSteps.filter((s) => enabledNums.includes(s.num));
+  const gridColsClass = steps.length <= 1
+    ? 'md:grid-cols-1'
+    : steps.length === 2
+      ? 'md:grid-cols-2'
+      : steps.length === 3
+        ? 'md:grid-cols-3'
+        : 'md:grid-cols-4';
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+    <div className={`grid grid-cols-1 ${gridColsClass} gap-3`}>
       {steps.map((step) => {
         const isCurrent = activeStep === step.num;
         return (

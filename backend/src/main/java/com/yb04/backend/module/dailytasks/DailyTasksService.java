@@ -121,6 +121,9 @@ public class DailyTasksService {
         if (body.get("attachments") instanceof List<?> rawList) {
             entity.setAttachments(castMapList(rawList));
         }
+        if (body.get("handoverDocs") instanceof List<?> rawHandoverList) {
+            entity.setHandoverDocs(castMapList(rawHandoverList));
+        }
         entity.setCreatedBy(actor.getId());
         entity.setCreatedAt(now);
         DailyTaskEntity saved = dailyTaskRepository.save(entity);
@@ -264,6 +267,9 @@ public class DailyTasksService {
         }
         if (body.containsKey("attachments") && body.get("attachments") instanceof List<?> rawList) {
             current.setAttachments(castMapList(rawList));
+        }
+        if (body.containsKey("handoverDocs") && body.get("handoverDocs") instanceof List<?> rawHandoverList) {
+            current.setHandoverDocs(castMapList(rawHandoverList));
         }
 
         DailyTaskEntity saved = dailyTaskRepository.save(current);

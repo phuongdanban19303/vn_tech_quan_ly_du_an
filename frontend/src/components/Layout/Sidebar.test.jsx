@@ -32,7 +32,7 @@ describe('SPEC-026 F2: 2-tier Sidebar (Company vs Project context)', () => {
     );
 
     expect(screen.getByRole('button', { name: /Báo cáo tổng quan Các dự án/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Danh sách Dự án & Gói thầu/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Dự án & Hợp đồng/i })).toBeInTheDocument();
     expect(screen.queryByText(/Quản lý Tài liệu Dự án/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Chọn dự án/i)).not.toBeInTheDocument();
   });

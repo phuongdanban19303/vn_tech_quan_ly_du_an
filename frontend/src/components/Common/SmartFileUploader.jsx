@@ -38,8 +38,8 @@ export default function SmartFileUploader({
   concurrency = DEFAULT_UPLOAD_CONCURRENCY,
   compact = true,
   allowHardCopy = true,
-  hardCopyButtonLabel = '+ Bản cứng (Giấy)',
-  hardCopyLabel = 'Bản cứng (Giấy)',
+  hardCopyButtonLabel = 'Đã nhận',
+  hardCopyLabel = 'Đã nhận (Bản cứng)',
   hardCopyButtonClass = 'bg-amber-50 border-amber-300 hover:bg-amber-100 text-amber-800',
   onUploadFile,
   onError

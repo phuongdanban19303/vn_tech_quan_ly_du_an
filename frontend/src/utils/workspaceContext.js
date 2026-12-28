@@ -4,6 +4,15 @@
  * derives soft-lock status (`isExecutionUnlocked`), and scopes tasks/documents.
  */
 
+import {
+  RECORD_TYPES,
+  getEnabledG1StepNumbers,
+  getEnabledG2StepNumbers,
+  getEnabledStepsForRecord,
+  isContractRecord,
+  normalizeRecordType
+} from '../domain/record-workflow.js';
+
 export const ENTITY_STAGES = Object.freeze({
   BIDDING: 'bidding',
   EXECUTION: 'execution',
@@ -66,12 +75,21 @@ export function buildUnifiedProjectEntities(projects = [], bidPackages = []) {
       consumedProjectIds.add(resolvedProject.id);
     }
 
+    const recordType = normalizeRecordType(resolvedProject?.recordType || bid.recordType);
+    const enabledSteps = getEnabledStepsForRecord({
+      recordType,
+      enabledSteps: resolvedProject?.enabledSteps ?? bid.enabledSteps
+    });
     entities.push({
       key: resolvedProject ? `proj:${resolvedProject.id}` : `bid:${bid.id}`,
       code: resolvedProject?.code || bid.code || '',
       name: resolvedProject?.name || bid.displayName || bid.baseName || bid.code || '',
       projectId: resolvedProject?.id || bid.linkedProjectId || null,
       bidPackageId: bid.id,
+      recordType,
+      enabledSteps,
+      enabledG1Steps: getEnabledG1StepNumbers({ recordType, enabledSteps }),
+      enabledG2Steps: getEnabledG2StepNumbers({ recordType, enabledSteps }),
       stage: resolveStage(resolvedProject, bid),
       isExecutionUnlocked: isEntityExecutionUnlocked(resolvedProject, bid),
       linkedProject: resolvedProject,
@@ -82,12 +100,21 @@ export function buildUnifiedProjectEntities(projects = [], bidPackages = []) {
   for (const project of safeProjects) {
     if (consumedProjectIds.has(project.id)) continue;
     const linkedBid = project.sourceBidPackageId ? (bidById.get(project.sourceBidPackageId) || null) : null;
+    const recordType = normalizeRecordType(project.recordType || linkedBid?.recordType);
+    const enabledSteps = getEnabledStepsForRecord({
+      recordType,
+      enabledSteps: project.enabledSteps ?? linkedBid?.enabledSteps
+    });
     entities.push({
       key: `proj:${project.id}`,
       code: project.code || linkedBid?.code || '',
       name: project.name || linkedBid?.displayName || project.code || '',
       projectId: project.id,
       bidPackageId: linkedBid?.id || project.sourceBidPackageId || null,
+      recordType,
+      enabledSteps,
+      enabledG1Steps: getEnabledG1StepNumbers({ recordType, enabledSteps }),
+      enabledG2Steps: getEnabledG2StepNumbers({ recordType, enabledSteps }),
       stage: resolveStage(project, linkedBid),
       isExecutionUnlocked: true,
       linkedProject: project,

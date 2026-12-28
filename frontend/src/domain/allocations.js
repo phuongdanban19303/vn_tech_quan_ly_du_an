@@ -98,6 +98,8 @@ export function createProject(input, { users = [], partners = [], existingProjec
     totalBudget,
     externalCostBudget,
     sourceBidPackageId,
+    recordType: data.recordType === 'contract' ? 'contract' : 'project',
+    enabledSteps: Array.isArray(data.enabledSteps) ? [...data.enabledSteps] : null,
     status: optionalString(data.status, 'Trạng thái') || 'active',
     description: optionalString(data.description, 'Mô tả dự án')
   };
