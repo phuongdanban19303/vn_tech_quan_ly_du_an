@@ -121,6 +121,11 @@ public class ProjectsService {
         entity.setTotalBudget(totalBudget);
         entity.setExternalCostBudget(externalCostBudget);
         entity.setSourceBidPackageId(sourceBidId);
+        String recordType = "contract".equalsIgnoreCase(asString(body.get("recordType"))) ? "contract" : "project";
+        entity.setRecordType(recordType);
+        if (body.get("enabledSteps") instanceof List<?> rawSteps) {
+            entity.setEnabledSteps(normalizeEnabledSteps(rawSteps, recordType));
+        }
         entity.setStatus(body.get("status") != null && !asString(body.get("status")).isBlank()
                 ? asString(body.get("status")).trim()
                 : "active");
@@ -182,6 +187,21 @@ public class ProjectsService {
         if (body.containsKey("description")) {
             current.setDescription(ValidationUtils.optionalString(asString(body.get("description"))));
         }
+        if (body.containsKey("recordType")) {
+            String nextType = "contract".equalsIgnoreCase(asString(body.get("recordType"))) ? "contract" : "project";
+            current.setRecordType(nextType);
+        }
+        if (body.containsKey("enabledSteps") && body.get("enabledSteps") instanceof List<?> rawSteps) {
+            List<String> normalized = normalizeEnabledSteps(rawSteps, current.getRecordType());
+            current.setEnabledSteps(normalized);
+            if (current.getSourceBidPackageId() != null && !current.getSourceBidPackageId().isBlank()) {
+                bidPackageRepository.findById(current.getSourceBidPackageId()).ifPresent(pkg -> {
+                    pkg.setRecordType(current.getRecordType());
+                    pkg.setEnabledSteps(normalized);
+                    bidPackageRepository.save(pkg);
+                });
+            }
+        }
         if (body.containsKey("memberIds") && body.get("memberIds") instanceof List<?> rawMembers) {
             List<String> nextMembers = new ArrayList<>();
             for (Object item : rawMembers) {
@@ -204,6 +224,22 @@ public class ProjectsService {
         current.setStartDate(nextStart);
         current.setDueDate(nextDue);
         return projectRepository.save(current);
+    }
+
+    private static List<String> normalizeEnabledSteps(List<?> rawSteps, String recordType) {
+        List<String> allowed = "contract".equalsIgnoreCase(recordType)
+                ? List.of("DT_B1", "DT_B2", "DT_B4", "B1", "B2", "B3", "B4")
+                : List.of("DT_B1", "DT_B2", "DT_B3", "DT_B4", "B1", "B2", "B3", "B4");
+        List<String> out = new ArrayList<>();
+        for (String step : allowed) {
+            for (Object item : rawSteps) {
+                if (item != null && step.equalsIgnoreCase(String.valueOf(item).trim())) {
+                    out.add(step);
+                    break;
+                }
+            }
+        }
+        return out;
     }
 
     @Transactional

@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -47,6 +48,13 @@ public class BidPackageEntity {
     @Column(name = "linked_project_id", length = 64)
     private String linkedProjectId;
 
+    @Column(name = "record_type", length = 32)
+    private String recordType = "project";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "enabled_steps_json")
+    private List<String> enabledSteps;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "step1_json")
     private Map<String, Object> step1 = new LinkedHashMap<>();
@@ -81,6 +89,10 @@ public class BidPackageEntity {
     public void setOverallStatus(String overallStatus) { this.overallStatus = overallStatus; }
     public String getLinkedProjectId() { return linkedProjectId; }
     public void setLinkedProjectId(String linkedProjectId) { this.linkedProjectId = linkedProjectId; }
+    public String getRecordType() { return recordType != null && !recordType.isBlank() ? recordType : "project"; }
+    public void setRecordType(String recordType) { this.recordType = "contract".equalsIgnoreCase(recordType) ? "contract" : "project"; }
+    public List<String> getEnabledSteps() { return enabledSteps; }
+    public void setEnabledSteps(List<String> enabledSteps) { this.enabledSteps = enabledSteps; }
     public Map<String, Object> getStep1() { return step1; }
     public void setStep1(Map<String, Object> step1) { this.step1 = step1 != null ? step1 : new LinkedHashMap<>(); }
     public Map<String, Object> getStep2() { return step2; }

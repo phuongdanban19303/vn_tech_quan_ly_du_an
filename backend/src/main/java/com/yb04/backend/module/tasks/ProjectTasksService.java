@@ -781,6 +781,8 @@ public class ProjectTasksService {
             m.put("displayName", b.getDisplayName());
             m.put("overallStatus", b.getOverallStatus());
             m.put("linkedProjectId", b.getLinkedProjectId());
+            m.put("recordType", b.getRecordType());
+            m.put("enabledSteps", b.getEnabledSteps());
             return m;
         }).toList();
 
@@ -791,6 +793,8 @@ public class ProjectTasksService {
             m.put("name", p.getName());
             m.put("status", p.getStatus());
             m.put("sourceBidPackageId", p.getSourceBidPackageId());
+            m.put("recordType", p.getRecordType());
+            m.put("enabledSteps", p.getEnabledSteps());
             return m;
         }).toList();
 

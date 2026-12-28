@@ -12,6 +12,13 @@ import {
   formatFolderPeriodVn,
   requireValidIsoTimestamp
 } from './bidding-common.js';
+import {
+  RECORD_TYPES,
+  getEnabledStepsForRecord,
+  normalizeEnabledSteps,
+  normalizeRecordType,
+  resolveDefaultG1Step
+} from './record-workflow.js';
 
 export const DEFAULT_BIDDING_DOCS = Object.freeze([
   Object.freeze({ docType: 'PHAP_LY', name: 'Hồ sơ pháp lý', isRequired: true }),
@@ -73,6 +80,19 @@ export function createBidPackage(
     ? requireNonEmptyString(data.id, 'ID gói thầu')
     : `bid-${Date.now()}-${existingPackages.length + 1}`;
 
+  const recordType = normalizeRecordType(data.recordType);
+  const enabledSteps = data.enabledSteps !== undefined
+    ? normalizeEnabledSteps(data.enabledSteps, recordType)
+    : (recordType === RECORD_TYPES.CONTRACT ? getEnabledStepsForRecord({ recordType }) : null);
+  const initialStepNum = resolveDefaultG1Step({ recordType, enabledSteps });
+  const initialOverallStatus = recordType === RECORD_TYPES.CONTRACT
+    ? (initialStepNum === 1
+        ? OVERALL_BID_STATUSES.STEP1_QUOTING
+        : initialStepNum === 2
+          ? OVERALL_BID_STATUSES.STEP2_ESTIMATING
+          : OVERALL_BID_STATUSES.STEP4_CONTRACTING)
+    : OVERALL_BID_STATUSES.STEP1_QUOTING;
+
   return {
     id,
     code,
@@ -81,7 +101,9 @@ export function createBidPackage(
     displayName,
     createdAt,
     createdBy,
-    overallStatus: OVERALL_BID_STATUSES.STEP1_QUOTING,
+    recordType,
+    enabledSteps,
+    overallStatus: initialOverallStatus,
     linkedProjectId: null,
     step1: {
       assigneeId: data.step1AssigneeId
@@ -163,11 +185,20 @@ export function updateBidPackage(pkg, patch, { existingPackages = [] } = {}) {
     .replace(new RegExp(`\\s*[–-]\\s*${current.folderPeriod.replace('/', '\\/')}$`), '')
     .trim();
 
+  const nextRecordType = updates.recordType !== undefined
+    ? normalizeRecordType(updates.recordType)
+    : normalizeRecordType(current.recordType);
+  const nextEnabledSteps = updates.enabledSteps !== undefined
+    ? normalizeEnabledSteps(updates.enabledSteps, nextRecordType)
+    : current.enabledSteps;
+
   return {
     ...current,
     code: nextCode,
     baseName: normalizedBaseName,
-    displayName: nextDisplayName
+    displayName: nextDisplayName,
+    recordType: nextRecordType,
+    enabledSteps: nextEnabledSteps
   };
 }
 

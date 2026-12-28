@@ -47,6 +47,7 @@ import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../components/Common/AttachmentFolderTree.jsx';
 import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
 import DailyTaskDateFilter from '../components/DailyTasks/DailyTaskDateFilter.jsx';
+import DailyHandoverDocsSection from '../components/DailyTasks/DailyHandoverDocsSection.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
 
@@ -98,7 +99,9 @@ export default function DailyTasksPage({
     priority: DAILY_TASK_PRIORITIES.MEDIUM,
     status: DAILY_TASK_STATUSES.BACKLOG,
     createdDate: nowDatetimeLocalVn(),
-    dueDate: endOfDayDatetimeLocalVn()
+    dueDate: endOfDayDatetimeLocalVn(),
+    attachments: [],
+    handoverDocs: []
   });
 
   const [editingTask, setEditingTask] = useState(null);
@@ -113,7 +116,8 @@ export default function DailyTasksPage({
     createdDate: nowDatetimeLocalVn(),
     dueDate: '',
     resultNote: '',
-    attachments: []
+    attachments: [],
+    handoverDocs: []
   });
 
   const getTaskAssignees = (task) => {
@@ -251,10 +255,22 @@ export default function DailyTasksPage({
       priority: DAILY_TASK_PRIORITIES.MEDIUM,
       status: defaultStatus,
       createdDate: nowDatetimeLocalVn(),
-      dueDate: nowDatetimeLocalVn()
+      dueDate: nowDatetimeLocalVn(),
+      attachments: [],
+      handoverDocs: []
     });
     setShowCreateModal(true);
   };
+
+  const serializeHandoverDocs = (docs = []) =>
+    (Array.isArray(docs) ? docs : []).map((doc) => ({
+      id: doc.id,
+      name: String(doc.name || '').trim(),
+      status: doc.status === 'da_nhan' ? 'da_nhan' : 'chua_nhan',
+      receivedAt: doc.receivedAt ? fromDatetimeLocalToIsoVn(doc.receivedAt) : '',
+      note: String(doc.note || '').trim(),
+      files: Array.isArray(doc.files) ? doc.files : []
+    }));
 
   const handleOpenEdit = (task) => {
     setEditingTask(task);
@@ -270,19 +286,29 @@ export default function DailyTasksPage({
       createdDate: toDatetimeLocalVnWithDefault(task.createdDate, true),
       dueDate: toDatetimeLocalVnWithDefault(task.dueDate, false),
       resultNote: task.resultNote || '',
-      attachments: Array.isArray(task.attachments) ? [...task.attachments] : []
+      attachments: Array.isArray(task.attachments) ? [...task.attachments] : [],
+      handoverDocs: Array.isArray(task.handoverDocs)
+        ? task.handoverDocs.map((d, idx) => ({
+            id: d?.id || `hdoc-${idx + 1}`,
+            name: d?.name || '',
+            status: d?.status === 'da_nhan' ? 'da_nhan' : 'chua_nhan',
+            receivedAt: d?.receivedAt ? toDatetimeLocalVnWithDefault(d.receivedAt, false) : '',
+            note: d?.note || '',
+            files: Array.isArray(d?.files) ? [...d.files] : []
+          }))
+        : []
     });
     setErrorMsg('');
   };
 
-  const handleUploadAttachmentFile = async (file, { relativePath } = {}) => {
+  const handleUploadAttachmentFile = async (targetSetter, file, { relativePath } = {}) => {
     try {
       const attachment = await prepareUploadedFilePayload(file, {
         uploadedBy: currentUser?.id || '',
         uploadedByName: currentUser?.fullName || '',
         relativePath: relativePath || ''
       });
-      setEditForm((prev) => ({
+      targetSetter((prev) => ({
         ...prev,
         attachments: [...(prev.attachments || []), { ...attachment, id: attachment.fileId || `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }]
       }));
@@ -313,13 +339,17 @@ export default function DailyTasksPage({
           priority: createForm.priority,
           status: createForm.status,
           createdDate: fromDatetimeLocalToIsoVn(createForm.createdDate),
-          dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate)
+          dueDate: fromDatetimeLocalToIsoVn(createForm.dueDate),
+          attachments: createForm.attachments || [],
+          handoverDocs: serializeHandoverDocs(createForm.handoverDocs)
         });
         if (cloneAfterSave) {
           setCreateForm((prev) => ({
             ...prev,
             title: '',
-            description: ''
+            description: '',
+            attachments: [],
+            handoverDocs: []
           }));
           setCreateNotice(`Đã lưu "${savedTitle}". Nhập tên mới để tạo tiếp.`);
           requestAnimationFrame(() => createTitleInputRef.current?.focus());
@@ -343,6 +373,7 @@ export default function DailyTasksPage({
     if (!editingTask) return;
     await runSafe(async () => {
       const nextIds = Array.isArray(editForm.assigneeIds) ? editForm.assigneeIds : [];
+      const serializedHandoverDocs = serializeHandoverDocs(editForm.handoverDocs);
       const patch = isLeader || editingTask.createdBy === currentUser?.id
         ? {
             title: editForm.title,
@@ -359,12 +390,14 @@ export default function DailyTasksPage({
             createdDate: fromDatetimeLocalToIsoVn(editForm.createdDate),
             dueDate: fromDatetimeLocalToIsoVn(editForm.dueDate),
             resultNote: editForm.resultNote,
-            attachments: editForm.attachments
+            attachments: editForm.attachments,
+            handoverDocs: serializedHandoverDocs
           }
         : {
             status: editForm.status,
             resultNote: editForm.resultNote,
-            attachments: editForm.attachments
+            attachments: editForm.attachments,
+            handoverDocs: serializedHandoverDocs
           };
       await onUpdateTask(editingTask.id, patch);
       setEditingTask(null);
@@ -840,8 +873,8 @@ export default function DailyTasksPage({
 
       {/* Modal: Create Daily Task */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form ref={createFormRef} onSubmit={handleSaveCreate} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 overflow-y-auto">
+          <form ref={createFormRef} onSubmit={handleSaveCreate} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 my-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Thêm Công việc Hàng ngày</h3>
               <button
@@ -945,6 +978,36 @@ export default function DailyTasksPage({
                 />
               </div>
             </div>
+
+            <div className="text-xs space-y-2">
+              <div className="font-semibold text-slate-700">Tệp đính kèm ({(createForm.attachments || []).length})</div>
+              <SmartFileUploader
+                buttonLabel="Tải file"
+                existingFiles={createForm.attachments || []}
+                onUploadFile={(file, meta) => handleUploadAttachmentFile(setCreateForm, file, meta)}
+              />
+              {(createForm.attachments || []).length > 0 && (
+                <AttachmentFolderTree
+                  files={createForm.attachments}
+                  onOpenFile={openFile}
+                  onRemoveFile={(target) =>
+                    setCreateForm((p) => ({
+                      ...p,
+                      attachments: (p.attachments || []).filter((att) => (att.id || att.fileId || att.fileName) !== (target.id || target.fileId || target.fileName))
+                    }))
+                  }
+                />
+              )}
+            </div>
+
+            <DailyHandoverDocsSection
+              docs={createForm.handoverDocs || []}
+              currentUser={currentUser}
+              onChangeDocs={(nextDocs) => setCreateForm((prev) => ({ ...prev, handoverDocs: nextDocs }))}
+              onOpenFile={openFile}
+              onError={setErrorMsg}
+            />
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <button
                 type="button"
@@ -1084,12 +1147,12 @@ export default function DailyTasksPage({
               <SmartFileUploader
                 buttonLabel="Tải file"
                 existingFiles={editForm.attachments}
-                onUploadFile={handleUploadAttachmentFile}
+                onUploadFile={(file, meta) => handleUploadAttachmentFile(setEditForm, file, meta)}
               />
               {editForm.attachments.length > 0 && (
                 <AttachmentFolderTree
                   files={editForm.attachments}
-                  onOpenFile={openFileViewer}
+                  onOpenFile={openFile}
                   onRemoveFile={(target) =>
                     setEditForm((p) => ({
                       ...p,
@@ -1099,6 +1162,14 @@ export default function DailyTasksPage({
                 />
               )}
             </div>
+
+            <DailyHandoverDocsSection
+              docs={editForm.handoverDocs || []}
+              currentUser={currentUser}
+              onChangeDocs={(nextDocs) => setEditForm((prev) => ({ ...prev, handoverDocs: nextDocs }))}
+              onOpenFile={openFile}
+              onError={setErrorMsg}
+            />
 
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setEditingTask(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Đóng</button>

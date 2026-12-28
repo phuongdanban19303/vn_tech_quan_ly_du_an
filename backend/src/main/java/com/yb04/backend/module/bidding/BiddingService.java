@@ -142,6 +142,25 @@ public class BiddingService {
         entity.setCreatedAt(createdAt);
         entity.setCreatedBy(createdBy);
         entity.setOverallStatus("step1_quoting");
+        String recordType = "contract".equalsIgnoreCase(asString(body.get("recordType"))) ? "contract" : "project";
+        entity.setRecordType(recordType);
+        List<String> enabledSteps = body.get("enabledSteps") instanceof List<?> rawSteps
+                ? normalizeEnabledSteps(rawSteps, recordType)
+                : ("contract".equals(recordType)
+                        ? new ArrayList<>(List.of("DT_B1", "DT_B2", "DT_B4", "B1", "B2", "B3", "B4"))
+                        : null);
+        entity.setEnabledSteps(enabledSteps);
+        if ("contract".equals(recordType) && enabledSteps != null) {
+            if (enabledSteps.contains("DT_B1")) {
+                entity.setOverallStatus("step1_quoting");
+            } else if (enabledSteps.contains("DT_B2")) {
+                entity.setOverallStatus("step2_estimating");
+            } else if (enabledSteps.contains("DT_B4")) {
+                entity.setOverallStatus("step4_contracting");
+            } else {
+                entity.setOverallStatus("won_contract_signed");
+            }
+        }
         entity.setLinkedProjectId(null);
 
         Map<String, Object> step1 = new LinkedHashMap<>();
@@ -229,6 +248,17 @@ public class BiddingService {
             pkg.setBaseName(nextBase);
             pkg.setDisplayName(nextBase + " – " + pkg.getFolderPeriod());
         }
+        if (body.containsKey("recordType")) {
+            String nextType = "contract".equalsIgnoreCase(asString(body.get("recordType"))) ? "contract" : "project";
+            pkg.setRecordType(nextType);
+        }
+        if (body.containsKey("enabledSteps") && body.get("enabledSteps") instanceof List<?> rawSteps) {
+            List<String> normalized = normalizeEnabledSteps(rawSteps, pkg.getRecordType());
+            pkg.setEnabledSteps(normalized);
+            if (pkg.getLinkedProjectId() != null && !pkg.getLinkedProjectId().isBlank()) {
+                projectsService.update(pkg.getLinkedProjectId(), Map.of("recordType", pkg.getRecordType(), "enabledSteps", normalized));
+            }
+        }
         return bidRepository.save(pkg);
     }
 
@@ -284,7 +314,7 @@ public class BiddingService {
             }
             step1.put("result", result);
             if ("thanh_cong".equals(result)) {
-                pkg.setOverallStatus("step2_estimating");
+                pkg.setOverallStatus(nextG1OverallStatusAfter(pkg, 1));
             } else if ("bi_tu_choi".equals(result)) {
                 pkg.setOverallStatus("step1_rejected");
             }
@@ -346,7 +376,7 @@ public class BiddingService {
             String status = ValidationUtils.requireEnum(asString(body.get("status")), Set.of("not_started", "in_progress", "completed"), "Trạng thái Bước 2");
             if ("completed".equals(status)) {
                 step2.put("completedAt", OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString());
-                pkg.setOverallStatus("step3_bidding");
+                pkg.setOverallStatus(nextG1OverallStatusAfter(pkg, 2));
             }
             step2.put("status", status);
         }
@@ -760,7 +790,11 @@ public class BiddingService {
         projInput.put("totalBudget", budget);
         projInput.put("externalCostBudget", 0.0);
         projInput.put("sourceBidPackageId", pkg.getId());
-        projInput.put("description", "Chuyển giao từ gói thầu " + pkg.getCode() + " (" + pkg.getDisplayName() + ").");
+        projInput.put("recordType", pkg.getRecordType());
+        if (pkg.getEnabledSteps() != null) {
+            projInput.put("enabledSteps", pkg.getEnabledSteps());
+        }
+        projInput.put("description", "Chuyển giao từ " + ("contract".equals(pkg.getRecordType()) ? "hợp đồng " : "gói thầu ") + pkg.getCode() + " (" + pkg.getDisplayName() + ").");
 
         ProjectEntity project = projectsService.create(projInput);
         pkg.setLinkedProjectId(project.getId());
@@ -788,21 +822,61 @@ public class BiddingService {
     }
 
     private void assertStep1Approved(BidPackageEntity pkg) {
+        if (!isStepEnabled(pkg, "DT_B1")) return;
         if (!"thanh_cong".equals(pkg.getStep1().get("result"))) {
-            throw DomainException.conflict(ErrorCode.STEP_PREREQUISITE_NOT_MET, "Bước 1 (Báo giá) phải đạt Thành công trước khi sang Bước 2.");
+            throw DomainException.conflict(ErrorCode.STEP_PREREQUISITE_NOT_MET, "Bước 1 (Báo giá) phải đạt Thành công trước khi sang bước tiếp theo.");
         }
     }
 
     private void assertStep2Completed(BidPackageEntity pkg) {
+        if (!isStepEnabled(pkg, "DT_B2")) {
+            assertStep1Approved(pkg);
+            return;
+        }
         if (!"completed".equals(pkg.getStep2().get("status"))) {
-            throw DomainException.conflict(ErrorCode.STEP_PREREQUISITE_NOT_MET, "Bước 2 (Lập dự toán) phải hoàn thành trước khi thực hiện Bước 3.");
+            throw DomainException.conflict(ErrorCode.STEP_PREREQUISITE_NOT_MET, "Bước 2 (Lập dự toán) phải hoàn thành trước khi thực hiện bước tiếp theo.");
         }
     }
 
     private void assertStep3Approved(BidPackageEntity pkg) {
+        if (!isStepEnabled(pkg, "DT_B3")) {
+            assertStep2Completed(pkg);
+            return;
+        }
         if (!"duyet".equals(pkg.getStep3().get("result"))) {
             throw DomainException.conflict(ErrorCode.STEP_PREREQUISITE_NOT_MET, "Bước 3 (Thực hiện đấu thầu) phải đạt kết quả Duyệt trước khi sang Bước 4.");
         }
+    }
+
+    private boolean isStepEnabled(BidPackageEntity pkg, String stepCode) {
+        List<String> steps = pkg.getEnabledSteps();
+        if (steps == null) {
+            return !"contract".equalsIgnoreCase(pkg.getRecordType()) || !"DT_B3".equals(stepCode);
+        }
+        return steps.contains(stepCode);
+    }
+
+    private String nextG1OverallStatusAfter(BidPackageEntity pkg, int stepNum) {
+        if (stepNum < 2 && isStepEnabled(pkg, "DT_B2")) return "step2_estimating";
+        if (stepNum < 3 && isStepEnabled(pkg, "DT_B3")) return "step3_bidding";
+        if (stepNum < 4 && isStepEnabled(pkg, "DT_B4")) return "step4_contracting";
+        return "won_contract_signed";
+    }
+
+    private static List<String> normalizeEnabledSteps(List<?> rawSteps, String recordType) {
+        List<String> allowed = "contract".equalsIgnoreCase(recordType)
+                ? List.of("DT_B1", "DT_B2", "DT_B4", "B1", "B2", "B3", "B4")
+                : List.of("DT_B1", "DT_B2", "DT_B3", "DT_B4", "B1", "B2", "B3", "B4");
+        List<String> out = new ArrayList<>();
+        for (String step : allowed) {
+            for (Object item : rawSteps) {
+                if (item != null && step.equalsIgnoreCase(String.valueOf(item).trim())) {
+                    out.add(step);
+                    break;
+                }
+            }
+        }
+        return out;
     }
 
     private void assertDocNotApproved(Map<String, Object> doc) {

@@ -19,12 +19,18 @@ export const STEP1_SEND_STATUSES = Object.freeze(['chua_gui', 'da_gui']);
 export const STEP1_RESULTS = Object.freeze(['pending', 'thanh_cong', 'bi_tu_choi']);
 export const STEP2_STATUSES = Object.freeze(['not_started', 'in_progress', 'completed']);
 
+import {
+  getNextG1OverallStatusAfter,
+  isStepEnabled
+} from './record-workflow.js';
+
 function assertStep1Succeeded(pkg) {
+  if (!isStepEnabled(pkg, 'DT_B1')) return;
   if (pkg?.step1?.result !== 'thanh_cong') {
     throw new DomainError(
       ERROR_CODES.STEP_PREREQUISITE_NOT_MET,
       409,
-      'Bước 1 (Báo giá) phải đạt kết quả Thành công trước khi thực hiện Bước 2.'
+      'Bước 1 (Báo giá) phải đạt kết quả Thành công trước khi thực hiện bước tiếp theo.'
     );
   }
 }
@@ -104,9 +110,9 @@ export function updateStep1Quotation(pkg, patch, { users = [] } = {}) {
   if (result === 'bi_tu_choi') {
     nextOverallStatus = OVERALL_BID_STATUSES.STEP1_REJECTED;
   } else if (result === 'thanh_cong' && current.overallStatus === OVERALL_BID_STATUSES.STEP1_QUOTING) {
-    nextOverallStatus = OVERALL_BID_STATUSES.STEP2_ESTIMATING;
+    nextOverallStatus = getNextG1OverallStatusAfter(current, 1);
   } else if (result === 'thanh_cong' && current.overallStatus === OVERALL_BID_STATUSES.STEP1_REJECTED) {
-    nextOverallStatus = OVERALL_BID_STATUSES.STEP2_ESTIMATING;
+    nextOverallStatus = getNextG1OverallStatusAfter(current, 1);
   }
 
   return {
@@ -205,7 +211,7 @@ export function updateStep2Estimation(pkg, patch, { users = [], now = new Date()
 
   let nextOverallStatus = current.overallStatus;
   if (status === 'completed' && current.overallStatus === OVERALL_BID_STATUSES.STEP2_ESTIMATING) {
-    nextOverallStatus = OVERALL_BID_STATUSES.STEP3_BIDDING;
+    nextOverallStatus = getNextG1OverallStatusAfter(current, 2);
   }
 
   return {

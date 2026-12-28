@@ -21,7 +21,7 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     fireEvent.click(screen.getByRole('button', { name: /^Đăng nhập$/i }));
 
     expect(screen.getAllByText(/Báo cáo tổng quan Các dự án/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Danh sách Dự án & Gói thầu/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Dự án & Hợp đồng/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Nhân sự & Phân quyền/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Khôi phục mẫu YB04/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Đăng xuất/i })).toBeInTheDocument();
@@ -61,8 +61,8 @@ describe('SPEC-008: Đăng nhập & Phân quyền 2 Vai trò (Leader & Nhân vi�
     expect(screen.getByRole('button', { name: /Thêm đối tác mới/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Sửa$/i })).not.toBeInTheDocument();
 
-    // Quay về Danh sách Dự án: Nhân viên thấy nút Tạo mới Dự án
-    fireEvent.click(screen.getByRole('button', { name: /Danh sách Dự án & Gói thầu/i }));
+    // Quay về Dự án & Hợp đồng: Nhân viên thấy nút Tạo mới Dự án
+    fireEvent.click(screen.getByRole('button', { name: /Dự án & Hợp đồng/i }));
     expect(screen.getByRole('button', { name: /Tạo mới Dự án/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /YB04/i }));
 

@@ -43,6 +43,16 @@ import DailyOverviewPage from './pages/DailyOverviewPage.jsx';
 import DailyDocumentsPage from './pages/DailyDocumentsPage.jsx';
 import ProjectDocumentsPage from './pages/ProjectDocumentsPage.jsx';
 import ProjectsHubPage from './pages/ProjectsHubPage.jsx';
+import WorkflowStepsSelector from './components/Common/WorkflowStepsSelector.jsx';
+import {
+  CONTRACT_ALLOWED_STEPS,
+  RECORD_TYPES,
+  WORKFLOW_STEP_CATALOG,
+  getEnabledG1StepNumbers,
+  getEnabledG2StepNumbers,
+  normalizeRecordType,
+  resolveDefaultG1Step
+} from './domain/record-workflow.js';
 import {
   buildUnifiedProjectEntities,
   filterProjectScopedTasks,
@@ -181,6 +191,8 @@ export default function App() {
   const [biddingJump, setBiddingJump] = useState({ bidId: null, step: null, stamp: 0 });
   const [fulfillmentJump, setFulfillmentJump] = useState({ step: 1, stamp: 0 });
   const [newProjectForm, setNewProjectForm] = useState({
+    recordType: RECORD_TYPES.PROJECT,
+    enabledSteps: [...CONTRACT_ALLOWED_STEPS],
     sourceBidPackageId: '',
     code: '',
     name: '',
@@ -504,7 +516,8 @@ export default function App() {
     }));
   };
 
-  const handleOpenNewProjectModal = async () => {
+  const handleOpenNewProjectModal = async (initialType = RECORD_TYPES.PROJECT) => {
+    const resolvedType = normalizeRecordType(initialType);
     let latestProjects = state.projects || [];
     let latestBids = state.bidPackages || [];
     if (backendMode === 'live') {
@@ -525,8 +538,11 @@ export default function App() {
       ...latestProjects.map((p) => p?.code),
       ...latestBids.map((b) => b?.code)
     ].filter(Boolean);
-    const autoCode = generateMonthlyCode('DA', existingCodes);
+    const prefix = resolvedType === RECORD_TYPES.CONTRACT ? 'HD' : 'DA';
+    const autoCode = generateMonthlyCode(prefix, existingCodes);
     setNewProjectForm({
+      recordType: resolvedType,
+      enabledSteps: [...CONTRACT_ALLOWED_STEPS],
       sourceBidPackageId: '',
       code: autoCode,
       name: '',
@@ -879,12 +895,60 @@ export default function App() {
   const handleCreateProject = async (e) => {
     e.preventDefault();
     try {
+      const recordType = normalizeRecordType(newProjectForm.recordType);
+      const isContract = recordType === RECORD_TYPES.CONTRACT;
+      const contractSteps = isContract ? newProjectForm.enabledSteps : null;
+      const g1EnabledForContract = isContract
+        ? getEnabledG1StepNumbers({ recordType, enabledSteps: contractSteps })
+        : [1, 2, 3, 4];
+
+      if (isContract && g1EnabledForContract.length === 0) {
+        const payload = {
+          code: newProjectForm.code,
+          name: newProjectForm.name,
+          leaderId: newProjectForm.leaderId || currentUser?.id,
+          totalBudget: Number(newProjectForm.totalBudget || 0),
+          externalCostBudget: Number(newProjectForm.externalCostBudget || 0),
+          description: newProjectForm.description,
+          sourceBidPackageId: null,
+          recordType: RECORD_TYPES.CONTRACT,
+          enabledSteps: contractSteps
+        };
+        const created = backendMode === 'live'
+          ? await backendAdapter.createProject(payload)
+          : store.addProject(payload);
+        if (backendMode === 'live') {
+          await syncFromBackend();
+        }
+        setActiveProjectId(created.id);
+        setActiveEntityKey(`proj:${created.id}`);
+        writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `proj:${created.id}`);
+        setActiveTab('fulfillment');
+        setShowNewProject(false);
+        setNewProjectForm({
+          recordType: RECORD_TYPES.PROJECT,
+          enabledSteps: [...CONTRACT_ALLOWED_STEPS],
+          sourceBidPackageId: '',
+          code: '',
+          name: '',
+          leaderId: state.users[0]?.id || '',
+          totalBudget: 0,
+          externalCostBudget: 0,
+          description: ''
+        });
+        refresh();
+        notify(`Đã tạo hợp đồng "${created.name}" trực tiếp tại GĐ2 (Triển khai).`);
+        return;
+      }
+
       if (!newProjectForm.sourceBidPackageId) {
         const bidPayload = {
           code: newProjectForm.code,
           baseName: newProjectForm.name,
           step1AssigneeId: newProjectForm.leaderId || currentUser?.id,
-          createdBy: currentUser?.id
+          createdBy: currentUser?.id,
+          recordType,
+          ...(isContract ? { enabledSteps: contractSteps } : {})
         };
         const createdBid = backendMode === 'live'
           ? await backendAdapter.createBidPackage(bidPayload)
@@ -906,12 +970,15 @@ export default function App() {
             };
           });
         }
+        const initialStep = resolveDefaultG1Step(createdBid);
         setActiveEntityKey(`bid:${createdBid.id}`);
         writeStoredValue(ACTIVE_ENTITY_STORAGE_KEY, `bid:${createdBid.id}`);
-        setBiddingJump({ bidId: createdBid.id, step: 1, stamp: Date.now() });
+        setBiddingJump({ bidId: createdBid.id, step: initialStep, stamp: Date.now() });
         setActiveTab('bidding');
         setShowNewProject(false);
         setNewProjectForm({
+          recordType: RECORD_TYPES.PROJECT,
+          enabledSteps: [...CONTRACT_ALLOWED_STEPS],
           sourceBidPackageId: '',
           code: '',
           name: '',
@@ -921,12 +988,18 @@ export default function App() {
           description: ''
         });
         refresh();
-        notify(`Đã tạo dự án "${createdBid.displayName || newProjectForm.name}" ở GĐ1 (Đấu thầu 4 bước).`);
+        notify(
+          isContract
+            ? `Đã tạo hợp đồng "${createdBid.displayName || newProjectForm.name}" (${contractSteps.length} bước áp dụng).`
+            : `Đã tạo dự án "${createdBid.displayName || newProjectForm.name}" ở GĐ1 (Đấu thầu 4 bước).`
+        );
         return;
       }
 
       const payload = {
         ...newProjectForm,
+        recordType,
+        ...(isContract ? { enabledSteps: contractSteps } : {}),
         sourceBidPackageId: newProjectForm.sourceBidPackageId || null,
         totalBudget: Number(newProjectForm.totalBudget || 0),
         externalCostBudget: Number(newProjectForm.externalCostBudget || 0)
@@ -1426,29 +1499,63 @@ export default function App() {
                   onClick={() => openEntityContext(resolvedActiveEntity, 'bidding')}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
                 >
-                  Mở GĐ1: Đấu thầu
+                  {resolvedActiveEntity.recordType === RECORD_TYPES.CONTRACT ? 'Mở GĐ1: Chuẩn bị & Ký HĐ' : 'Mở GĐ1: Đấu thầu'}
                 </button>
               )}
             </div>
           )}
 
-          {effectiveTab === 'fulfillment' && resolvedActiveEntity && !resolvedActiveEntity.projectId && (
-            <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-amber-50/70 border border-amber-200 p-6 text-center space-y-3 shadow-sm">
-              <h2 className="text-base font-bold text-amber-950">GĐ2: Triển khai đang tạm khóa mềm</h2>
-              <p className="text-xs text-amber-900 leading-relaxed">
-                Gói thầu <strong>{resolvedActiveEntity.name}</strong> chưa ký hợp đồng ở GĐ1 (Bước 4). Hãy hoàn tất ký hợp đồng và chuyển giao sang Dự án triển khai để mở khóa 4 bước cấp hàng.
-              </p>
-              {resolvedActiveEntity.bidPackageId && (
-                <button
-                  type="button"
-                  onClick={() => openEntityContext(resolvedActiveEntity, 'bidding')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
-                >
-                  Quay về GĐ1: Đấu thầu
-                </button>
-              )}
-            </div>
-          )}
+          {effectiveTab === 'fulfillment' && resolvedActiveEntity && !resolvedActiveEntity.projectId && (() => {
+            const isContract = resolvedActiveEntity.recordType === RECORD_TYPES.CONTRACT;
+            const enabledG2Nums = getEnabledG2StepNumbers(resolvedActiveEntity);
+            const g2PreviewSteps = WORKFLOW_STEP_CATALOG.filter(
+              (s) => s.phase === 'G2' && enabledG2Nums.includes(s.num)
+            );
+            const colsClass = g2PreviewSteps.length <= 1
+              ? 'sm:grid-cols-1'
+              : g2PreviewSteps.length === 2
+                ? 'sm:grid-cols-2'
+                : g2PreviewSteps.length === 3
+                  ? 'sm:grid-cols-3'
+                  : 'sm:grid-cols-4';
+            return (
+              <div className="space-y-4">
+                {/* Preview các bước quy trình GĐ2 đang bật (dù đang tạm khóa mềm) */}
+                <div className={`grid grid-cols-1 ${colsClass} gap-2.5`}>
+                  {g2PreviewSteps.map((step) => (
+                    <div
+                      key={step.code}
+                      className="rounded-xl border border-slate-200 bg-white/80 p-3.5 opacity-80 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-800">{step.label}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800 shrink-0">
+                          Chờ mở khóa
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-snug">{step.description}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="max-w-lg mx-auto rounded-2xl bg-amber-50/70 border border-amber-200 p-6 text-center space-y-3 shadow-sm">
+                  <h2 className="text-base font-bold text-amber-950">GĐ2: Triển khai đang tạm khóa mềm</h2>
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    {isContract ? 'Hợp đồng' : 'Gói thầu'} <strong>{resolvedActiveEntity.name}</strong> chưa ký hợp đồng ở GĐ1 (Bước 4). Hãy hoàn tất ký hợp đồng và chuyển giao sang triển khai để mở khóa {g2PreviewSteps.length} bước thực hiện phía trên.
+                  </p>
+                  {resolvedActiveEntity.bidPackageId && (
+                    <button
+                      type="button"
+                      onClick={() => openEntityContext(resolvedActiveEntity, 'bidding')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {isContract ? 'Quay về GĐ1: Chuẩn bị & Ký HĐ' : 'Quay về GĐ1: Đấu thầu'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {!activeProject && !resolvedActiveEntity && ['dashboard', 'locations'].includes(effectiveTab) && (
             <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-2 shadow-sm">
@@ -1482,10 +1589,26 @@ export default function App() {
                 executionUnlocked={resolvedActiveEntity ? resolvedActiveEntity.isExecutionUnlocked : true}
                 projects={unifiedWorkspaceProjects}
                 bidPackages={unifiedWorkspaceBids}
-                procurements={projectProcurements}
-                deliveries={projectDeliveries}
-                constructions={projectConstructions}
-                acceptance={projectAcceptance}
+                procurements={
+                  resolvedActiveEntity?.projectId
+                    ? (state.procurements || []).filter((p) => p.projectId === resolvedActiveEntity.projectId)
+                    : []
+                }
+                deliveries={
+                  resolvedActiveEntity?.projectId
+                    ? (state.deliveries || []).filter((d) => d.projectId === resolvedActiveEntity.projectId)
+                    : []
+                }
+                constructions={
+                  resolvedActiveEntity?.projectId
+                    ? (state.constructions || []).filter((c) => c.projectId === resolvedActiveEntity.projectId)
+                    : []
+                }
+                acceptance={
+                  resolvedActiveEntity?.projectId
+                    ? ((state.acceptances || []).find((a) => a.projectId === resolvedActiveEntity.projectId) || null)
+                    : null
+                }
                 locations={state.locations || []}
                 partners={state.partners || []}
                 initialEntityFilter={tasksInitialEntityFilter}
@@ -1596,6 +1719,42 @@ export default function App() {
                   setFulfillmentJump({ step: stepNum, stamp: Date.now() });
                   setActiveTab('fulfillment');
                 }}
+                onUpdateWorkflowSteps={resolvedActiveEntity ? async (nextSteps) => {
+                  const bidId = resolvedActiveEntity.bidPackageId;
+                  const projId = resolvedActiveEntity.projectId;
+                  const patch = {
+                    recordType: resolvedActiveEntity.recordType || RECORD_TYPES.CONTRACT,
+                    enabledSteps: nextSteps
+                  };
+                  if (backendMode === 'live') {
+                    if (projId) {
+                      await backendAdapter.updateProject(projId, patch);
+                    } else if (bidId) {
+                      await backendAdapter.updateBidPackage(bidId, patch);
+                    }
+                    await syncFromBackend();
+                  } else {
+                    if (projId) {
+                      store.editProject(projId, patch);
+                    }
+                    if (bidId) {
+                      store.editBidPackage(bidId, patch);
+                    }
+                  }
+                  setWorkspaceTasksData((prev) => {
+                    if (!prev) return prev;
+                    return {
+                      ...prev,
+                      scopes: {
+                        ...(prev.scopes || {}),
+                        projects: (prev?.scopes?.projects || []).map((p) => (p.id === projId ? { ...p, ...patch } : p)),
+                        bidPackages: (prev?.scopes?.bidPackages || []).map((b) => (b.id === bidId ? { ...b, ...patch } : b))
+                      }
+                    };
+                  });
+                  refresh();
+                  notify(`Đã cập nhật ${nextSteps.length} bước áp dụng cho hợp đồng.`);
+                } : null}
               />
             );
           })()}
@@ -2449,12 +2608,70 @@ export default function App() {
       </div>
 
       {showNewProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={handleCreateProject} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
-            <h3 className="text-base font-bold text-slate-900">Tạo dự án triển khai mới</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 overflow-y-auto">
+          <form onSubmit={handleCreateProject} className="w-full max-w-2xl bg-white rounded-xl p-5 my-6 max-h-[90vh] overflow-y-auto space-y-3 shadow-xl border border-slate-200">
+            <h3 className="text-base font-bold text-slate-900">
+              {newProjectForm.recordType === RECORD_TYPES.CONTRACT ? 'Tạo Hợp đồng mới (Không dự thầu)' : 'Tạo Dự án mới (Có đấu thầu)'}
+            </h3>
 
-            {/* Source Signed Bid Package Selector (optional template) */}
-            {signedAvailableBids.length > 0 && (
+            {/* Record type switcher: Project vs Contract */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const existingCodes = [
+                    ...(state.projects || []).map((p) => p?.code),
+                    ...(state.bidPackages || []).map((b) => b?.code)
+                  ].filter(Boolean);
+                  setNewProjectForm((prev) => ({
+                    ...prev,
+                    recordType: RECORD_TYPES.PROJECT,
+                    code: prev.code.startsWith('HD-') ? generateMonthlyCode('DA', existingCodes) : prev.code
+                  }));
+                }}
+                className={`rounded-lg border px-3 py-2 text-left text-xs transition cursor-pointer ${
+                  newProjectForm.recordType !== RECORD_TYPES.CONTRACT
+                    ? 'border-blue-500 bg-blue-50 text-blue-900 font-bold ring-1 ring-blue-500/30'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <div>Dự án (Đấu thầu)</div>
+                <div className="text-[10px] font-normal text-slate-500">Đủ 8 bước GĐ1 Đấu thầu &amp; GĐ2 Triển khai</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const existingCodes = [
+                    ...(state.projects || []).map((p) => p?.code),
+                    ...(state.bidPackages || []).map((b) => b?.code)
+                  ].filter(Boolean);
+                  setNewProjectForm((prev) => ({
+                    ...prev,
+                    recordType: RECORD_TYPES.CONTRACT,
+                    sourceBidPackageId: '',
+                    code: prev.code.startsWith('DA-') ? generateMonthlyCode('HD', existingCodes) : prev.code
+                  }));
+                }}
+                className={`rounded-lg border px-3 py-2 text-left text-xs transition cursor-pointer ${
+                  newProjectForm.recordType === RECORD_TYPES.CONTRACT
+                    ? 'border-teal-500 bg-teal-50 text-teal-900 font-bold ring-1 ring-teal-500/30'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <div>Hợp đồng (Không dự thầu)</div>
+                <div className="text-[10px] font-normal text-slate-500">Bỏ bước Đấu thầu, tự chọn các bước cần làm</div>
+              </button>
+            </div>
+
+            {newProjectForm.recordType === RECORD_TYPES.CONTRACT && (
+              <WorkflowStepsSelector
+                selectedSteps={newProjectForm.enabledSteps}
+                onChange={(nextSteps) => setNewProjectForm((prev) => ({ ...prev, enabledSteps: nextSteps }))}
+              />
+            )}
+
+            {/* Source Signed Bid Package Selector (optional template for Project) */}
+            {newProjectForm.recordType !== RECORD_TYPES.CONTRACT && signedAvailableBids.length > 0 && (
               <div className="rounded-xl bg-blue-50/70 border border-blue-200 p-3 space-y-2">
                 <label className="text-xs font-bold text-blue-900">
                   Chọn mẫu từ Gói thầu đã ký Hợp đồng ({signedAvailableBids.length})
@@ -2483,7 +2700,7 @@ export default function App() {
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Mã dự án * <span className="font-normal text-slate-400">(tự sinh)</span>
+                  {newProjectForm.recordType === RECORD_TYPES.CONTRACT ? 'Mã hợp đồng *' : 'Mã dự án *'} <span className="font-normal text-slate-400">(tự sinh)</span>
                 </label>
                 <input
                   type="text"
@@ -2494,7 +2711,9 @@ export default function App() {
                 />
               </div>
               <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên dự án <span className="text-rose-500">*</span></label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {newProjectForm.recordType === RECORD_TYPES.CONTRACT ? 'Tên hợp đồng' : 'Tên dự án'} <span className="text-rose-500">*</span>
+                </label>
                 <input
                   type="text"
                   required
@@ -2549,7 +2768,9 @@ export default function App() {
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowNewProject(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Tạo dự án</button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">
+                {newProjectForm.recordType === RECORD_TYPES.CONTRACT ? 'Tạo hợp đồng' : 'Tạo dự án'}
+              </button>
             </div>
           </form>
         </div>

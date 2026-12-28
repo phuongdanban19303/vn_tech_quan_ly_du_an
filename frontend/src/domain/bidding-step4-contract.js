@@ -14,15 +14,36 @@ import {
   validateDocumentAttachment
 } from './bidding-common.js';
 import { createProject } from './allocations.js';
+import { isStepEnabled } from './record-workflow.js';
 
 export const STEP4_SIGN_STATUSES = Object.freeze(['cho_ky', 'da_ky']);
 
 function assertStep3Approved(pkg) {
-  if (pkg?.step3?.result !== 'duyet') {
+  if (isStepEnabled(pkg, 'DT_B3')) {
+    if (pkg?.step3?.result !== 'duyet') {
+      throw new DomainError(
+        ERROR_CODES.STEP_PREREQUISITE_NOT_MET,
+        409,
+        'Bước 3 (Thực hiện đấu thầu) phải đạt kết quả Duyệt trước khi sang Bước 4.'
+      );
+    }
+    return;
+  }
+  if (isStepEnabled(pkg, 'DT_B2')) {
+    if (pkg?.step2?.status !== 'completed') {
+      throw new DomainError(
+        ERROR_CODES.STEP_PREREQUISITE_NOT_MET,
+        409,
+        'Bước 2 (Lập dự toán) phải hoàn thành trước khi sang Bước 4 (Ký hợp đồng).'
+      );
+    }
+    return;
+  }
+  if (isStepEnabled(pkg, 'DT_B1') && pkg?.step1?.result !== 'thanh_cong') {
     throw new DomainError(
       ERROR_CODES.STEP_PREREQUISITE_NOT_MET,
       409,
-      'Bước 3 (Thực hiện đấu thầu) phải đạt kết quả Duyệt trước khi sang Bước 4.'
+      'Bước 1 (Báo giá) phải đạt Thành công trước khi sang Bước 4 (Ký hợp đồng).'
     );
   }
 }

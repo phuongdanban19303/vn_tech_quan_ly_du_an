@@ -410,6 +410,9 @@ export const backendAdapter = {
   createBidPackage(input) {
     return apiRequest('/api/bid-packages', { method: 'POST', body: input });
   },
+  updateBidPackage(id, patch) {
+    return apiRequest(`/api/bid-packages/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
+  },
   deleteBidPackage(id) {
     return apiRequest(`/api/bid-packages/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

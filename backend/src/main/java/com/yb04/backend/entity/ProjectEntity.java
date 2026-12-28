@@ -59,6 +59,13 @@ public class ProjectEntity {
     @Column(name = "source_bid_package_id", length = 64)
     private String sourceBidPackageId;
 
+    @Column(name = "record_type", length = 32)
+    private String recordType = "project";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "enabled_steps_json")
+    private List<String> enabledSteps;
+
     @Column(nullable = false, length = 32)
     private String status = "active";
 
@@ -87,6 +94,10 @@ public class ProjectEntity {
     public void setExternalCostBudget(Double externalCostBudget) { this.externalCostBudget = externalCostBudget; }
     public String getSourceBidPackageId() { return sourceBidPackageId; }
     public void setSourceBidPackageId(String sourceBidPackageId) { this.sourceBidPackageId = sourceBidPackageId; }
+    public String getRecordType() { return recordType != null && !recordType.isBlank() ? recordType : "project"; }
+    public void setRecordType(String recordType) { this.recordType = "contract".equalsIgnoreCase(recordType) ? "contract" : "project"; }
+    public List<String> getEnabledSteps() { return enabledSteps; }
+    public void setEnabledSteps(List<String> enabledSteps) { this.enabledSteps = enabledSteps; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public String getDescription() { return description; }

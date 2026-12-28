@@ -15,6 +15,7 @@ import Step1ProcurementPanel from '../components/Fulfillment/Step1ProcurementPan
 import Step2DeliveryPanel from '../components/Fulfillment/Step2DeliveryPanel.jsx';
 import Step4ConstructionPanel from '../components/Fulfillment/Step4ConstructionPanel.jsx';
 import Step5AcceptancePanel from '../components/Fulfillment/Step5AcceptancePanel.jsx';
+import { getEnabledG2StepNumbers } from '../domain/record-workflow.js';
 
 export default function FulfillmentPage({
   project,
@@ -50,15 +51,22 @@ export default function FulfillmentPage({
   onCompleteAcceptance,
   onImportBom
 }) {
-  const [activeStep, setActiveStep] = useState(1);
+  const enabledG2Steps = getEnabledG2StepNumbers(project);
+  const [activeStep, setActiveStep] = useState(() => enabledG2Steps[0] || 1);
   const [headerActionsNode, setHeaderActionsNode] = useState(null);
 
   useEffect(() => {
     if (project?.__jumpStep >= 1 && project?.__jumpStep <= 5) {
       const mappedStep = project.__jumpStep === 5 ? 4 : project.__jumpStep;
-      setActiveStep(mappedStep);
+      if (enabledG2Steps.includes(mappedStep)) {
+        setActiveStep(mappedStep);
+        return;
+      }
     }
-  }, [project?.__jumpStep, project?.__jumpStamp]);
+    if (!enabledG2Steps.includes(activeStep) && enabledG2Steps.length > 0) {
+      setActiveStep(enabledG2Steps[0]);
+    }
+  }, [project?.__jumpStep, project?.__jumpStamp, project?.id, enabledG2Steps.join(',')]);
 
   const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
   const receivedProcs = procurements.filter((p) => p.status === 'received').length;
@@ -101,7 +109,7 @@ export default function FulfillmentPage({
   ).length;
   const step4TotalStep1Docs = procurements.reduce((s, p) => s + (p.documents?.length || 0), 0);
 
-  const stepsMeta = [
+  const allStepsMeta = [
     {
       num: 1,
       title: 'B1. Đơn nhập mua',
@@ -128,7 +136,15 @@ export default function FulfillmentPage({
     }
   ];
 
-  const activeStepMeta = stepsMeta.find((s) => s.num === activeStep) || stepsMeta[0];
+  const stepsMeta = allStepsMeta.filter((s) => enabledG2Steps.includes(s.num));
+  const activeStepMeta = stepsMeta.find((s) => s.num === activeStep) || stepsMeta[0] || allStepsMeta[0];
+  const stepperColsClass = stepsMeta.length <= 1
+    ? 'sm:grid-cols-1'
+    : stepsMeta.length === 2
+      ? 'sm:grid-cols-2'
+      : stepsMeta.length === 3
+        ? 'sm:grid-cols-3'
+        : 'sm:grid-cols-4';
 
   return (
     <div className="space-y-3">
@@ -246,8 +262,8 @@ export default function FulfillmentPage({
           </div>
         )}
 
-        {/* 4-Step Interactive Stepper (Compact) */}
-        <div className="bg-white border border-slate-200 rounded-lg p-1 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        {/* Compact Stepper */}
+        <div className={`bg-white border border-slate-200 rounded-lg p-1 grid grid-cols-2 ${stepperColsClass} gap-1.5`}>
           {stepsMeta.map((s) => {
             const Icon = s.icon;
             const isActive = activeStep === s.num;

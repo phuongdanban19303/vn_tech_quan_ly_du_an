@@ -1,9 +1,10 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../contexts/AuthContext.jsx';
 import { FileViewerProvider } from '../contexts/FileViewerContext.jsx';
 import { ToastProvider } from '../contexts/ToastContext.jsx';
+import { ConfirmProvider } from '../contexts/ConfirmContext.jsx';
 import ProjectTasksPage from './ProjectTasksPage.jsx';
 
 const USERS = [
@@ -44,23 +45,25 @@ const TASKS = [
 
 function renderWithUser(user, props = {}) {
   return render(
-    <ToastProvider>
-      <AuthProvider currentUser={user}>
-        <FileViewerProvider onOpenFile={vi.fn()}>
-          <ProjectTasksPage
-            bidPackage={BID}
-            executionUnlocked={false}
-            tasks={TASKS}
-            users={USERS}
-            onUpdateTask={vi.fn()}
-            onClaimTask={vi.fn()}
-            onDeleteTask={vi.fn()}
-            onJumpToBiddingStep={vi.fn()}
-            {...props}
-          />
-        </FileViewerProvider>
-      </AuthProvider>
-    </ToastProvider>
+    <ConfirmProvider>
+      <ToastProvider>
+        <AuthProvider currentUser={user}>
+          <FileViewerProvider onOpenFile={vi.fn()}>
+            <ProjectTasksPage
+              bidPackage={BID}
+              executionUnlocked={false}
+              tasks={TASKS}
+              users={USERS}
+              onUpdateTask={vi.fn()}
+              onClaimTask={vi.fn()}
+              onDeleteTask={vi.fn()}
+              onJumpToBiddingStep={vi.fn()}
+              {...props}
+            />
+          </FileViewerProvider>
+        </AuthProvider>
+      </ToastProvider>
+    </ConfirmProvider>
   );
 }
 
@@ -80,5 +83,33 @@ describe('ProjectTasksPage — Theo dõi công việc 2 Giai đoạn', () => {
     expect(screen.queryByRole('button', { name: /^Thực hiện$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Điền TT$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Huỷ$/i })).not.toBeInTheDocument();
+  });
+
+  it('ở chế độ Hợp đồng: ẩn bước đã bỏ, hiện nút Cấu hình bước và cho phép Xóa bước', async () => {
+    const onUpdateWorkflowSteps = vi.fn().mockResolvedValue(undefined);
+    const contractBid = {
+      ...BID,
+      recordType: 'contract',
+      enabledSteps: ['DT_B1', 'DT_B2', 'DT_B4', 'B1', 'B2']
+    };
+    renderWithUser(USERS[0], {
+      bidPackage: contractBid,
+      tasks: [],
+      executionUnlocked: false,
+      onUpdateWorkflowSteps
+    });
+
+    expect(screen.getByRole('button', { name: /Cấu hình bước/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Xóa bước DT_B3/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Xóa bước B1/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Xóa bước B2/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Xóa bước B3/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Xóa bước B1/i }));
+    const confirmBtn = await screen.findByRole('button', { name: /^Xóa bước$/i });
+    fireEvent.click(confirmBtn);
+    await vi.waitFor(() => {
+      expect(onUpdateWorkflowSteps).toHaveBeenCalledWith(['DT_B1', 'DT_B2', 'DT_B4', 'B2']);
+    });
   });
 });
