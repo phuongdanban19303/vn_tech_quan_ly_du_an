@@ -7,10 +7,12 @@ import {
   ChevronRight,
   Kanban,
   List,
+  Pencil,
   UserCheck,
   X
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import {
   DAILY_TASK_PRIORITIES,
   DAILY_TASK_PRIORITY_LABELS,
@@ -25,6 +27,7 @@ import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
 import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
 import DailyTaskDateFilter from '../components/DailyTasks/DailyTaskDateFilter.jsx';
+import DailyHandoverDocsSection, { DailyHandoverDocsBadges } from '../components/DailyTasks/DailyHandoverDocsSection.jsx';
 import { formatVnDateTime } from '../utils/biddingFormatters.js';
 
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -61,6 +64,7 @@ export default function MyDailyTasksPage({
   initialDateIso = ''
 }) {
   const { currentUser } = useAuth();
+  const { openFile } = useFileViewer();
   const todayIso = initialDateIso || getTodayIsoVn();
   const [initYear, initMonth] = todayIso.split('-').map(Number);
 
@@ -71,6 +75,7 @@ export default function MyDailyTasksPage({
   const [editingTask, setEditingTask] = useState(null);
   const [editStatus, setEditStatus] = useState(DAILY_TASK_STATUSES.IN_PROGRESS);
   const [editNote, setEditNote] = useState('');
+  const [editHandoverDocs, setEditHandoverDocs] = useState([]);
 
   const myTasks = useMemo(() => {
     if (!currentUser) return [];
@@ -148,12 +153,35 @@ export default function MyDailyTasksPage({
     setEditingTask(task);
     setEditStatus(task.status || DAILY_TASK_STATUSES.IN_PROGRESS);
     setEditNote(task.resultNote || '');
+    setEditHandoverDocs(
+      Array.isArray(task.handoverDocs)
+        ? task.handoverDocs.map((d, idx) => ({
+            id: d.id || `hdoc-${idx}`,
+            name: d.name || '',
+            status: d.status || 'chua_nhan',
+            receivedAt: d.receivedAt || '',
+            note: d.note || '',
+            files: Array.isArray(d.files) ? d.files : []
+          }))
+        : []
+    );
   };
 
   const handleSaveModal = async (e) => {
     e.preventDefault();
     if (!editingTask || !onUpdateTask) return;
-    await onUpdateTask(editingTask.id, { status: editStatus, resultNote: editNote });
+    await onUpdateTask(editingTask.id, {
+      status: editStatus,
+      resultNote: editNote,
+      handoverDocs: editHandoverDocs.map((d) => ({
+        id: d.id,
+        name: (d.name || '').trim(),
+        status: d.status || 'chua_nhan',
+        receivedAt: d.receivedAt || '',
+        note: d.note || '',
+        files: Array.isArray(d.files) ? d.files : []
+      }))
+    });
     setEditingTask(null);
   };
 
@@ -304,6 +332,7 @@ export default function MyDailyTasksPage({
                         </span>
                       )}
                     </div>
+                    <DailyHandoverDocsBadges docs={task.handoverDocs} onClick={() => openTaskModal(task)} />
                   </div>
 
                   {onUpdateTask && (
@@ -319,6 +348,16 @@ export default function MyDailyTasksPage({
                         <option value={DAILY_TASK_STATUSES.COMPLETED}>Hoàn thành</option>
                         <option value={DAILY_TASK_STATUSES.CANCELLED}>Hủy</option>
                       </select>
+                      <button
+                        type="button"
+                        onClick={() => openTaskModal(task)}
+                        title="Chỉnh sửa"
+                        aria-label={`Chỉnh sửa việc ${task.title}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Chỉnh sửa
+                      </button>
                       {task.status !== DAILY_TASK_STATUSES.COMPLETED && (
                         <button
                           type="button"
@@ -436,37 +475,49 @@ export default function MyDailyTasksPage({
 
       {/* Modal: Update Task from My List / Calendar */}
       {editingTask && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={handleSaveModal} className="w-full max-w-md bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">{editingTask.title}</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 overflow-y-auto">
+          <form onSubmit={handleSaveModal} className="w-full max-w-5xl bg-white rounded-xl p-5 space-y-4 shadow-xl border border-slate-200 my-6 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-base font-bold text-slate-900">{editingTask.title}</h3>
               <button type="button" onClick={() => setEditingTask(null)} className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Trạng thái</label>
-              <select
-                value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
-              >
-                <option value={DAILY_TASK_STATUSES.BACKLOG}>Tồn đọng</option>
-                <option value={DAILY_TASK_STATUSES.IN_PROGRESS}>Đang làm</option>
-                <option value={DAILY_TASK_STATUSES.COMPLETED}>Hoàn thành</option>
-                <option value={DAILY_TASK_STATUSES.CANCELLED}>Hủy</option>
-              </select>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-5 space-y-3">
+                <div className="text-xs">
+                  <label className="block font-semibold text-slate-700 mb-1">Trạng thái</label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                  >
+                    <option value={DAILY_TASK_STATUSES.BACKLOG}>Tồn đọng</option>
+                    <option value={DAILY_TASK_STATUSES.IN_PROGRESS}>Đang làm</option>
+                    <option value={DAILY_TASK_STATUSES.COMPLETED}>Hoàn thành</option>
+                    <option value={DAILY_TASK_STATUSES.CANCELLED}>Hủy</option>
+                  </select>
+                </div>
+                <div className="text-xs">
+                  <label className="block font-semibold text-slate-700 mb-1">Kết quả / Ghi chú</label>
+                  <textarea
+                    rows={4}
+                    value={editNote}
+                    onChange={(e) => setEditNote(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                  />
+                </div>
+              </div>
+              <div className="lg:col-span-7">
+                <DailyHandoverDocsSection
+                  docs={editHandoverDocs}
+                  currentUser={currentUser}
+                  onChangeDocs={setEditHandoverDocs}
+                  onOpenFile={openFile}
+                />
+              </div>
             </div>
-            <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">Kết quả / Ghi chú</label>
-              <textarea
-                rows={3}
-                value={editNote}
-                onChange={(e) => setEditNote(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button type="button" onClick={() => setEditingTask(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Đóng</button>
               <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu cập nhật</button>
             </div>

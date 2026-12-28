@@ -1027,7 +1027,8 @@ public class ProjectTasksService {
             return;
         }
         String actorName = actor != null ? actor.getFullName() : "Hệ thống";
-        String due = task.getDueDate() != null && !task.getDueDate().isBlank() ? " (Hạn: " + task.getDueDate() + ")" : "";
+        String formattedDue = ValidationUtils.formatVnDisplayDateTime(task.getDueDate());
+        String due = !formattedDue.isEmpty() ? " (Hạn: " + formattedDue + ")" : "";
         for (String uid : targetAssigneeIds) {
             if (uid == null || uid.isBlank()) continue;
             UserEntity assignee = usersService.assertActiveUser(uid, "Nhân sự phụ trách");

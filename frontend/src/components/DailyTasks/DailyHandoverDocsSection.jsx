@@ -1,7 +1,8 @@
 import React from 'react';
-import { Trash2 } from 'lucide-react';
+import { CheckCircle2, Clock, FileText, Trash2 } from 'lucide-react';
 import { nowDatetimeLocalVn } from '../../utils/dateTimeDefaults.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
+import { formatVnDateTime } from '../../utils/biddingFormatters.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
 import DateTimeInput from '../Common/DateTimeInput.jsx';
@@ -50,23 +51,36 @@ export default function DailyHandoverDocsSection({
     onChangeDocs(safeDocs.filter((doc) => doc.id !== docId));
   };
 
-  const handleUploadDocFile = async (docId, file, { relativePath } = {}) => {
+  const handleUploadDocFile = async (docId, file, { relativePath, isHardCopy } = {}) => {
     try {
       const attachment = await prepareUploadedFilePayload(file, {
         uploadedBy: currentUser?.id || '',
         uploadedByName: currentUser?.fullName || '',
-        relativePath: relativePath || ''
+        relativePath: relativePath || '',
+        isHardCopy: Boolean(isHardCopy)
       });
       const enriched = {
         ...attachment,
         id: attachment.fileId || `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       };
       onChangeDocs(
-        safeDocs.map((doc) =>
-          doc.id === docId
-            ? { ...doc, files: [...(doc.files || []), enriched] }
-            : doc
-        )
+        safeDocs.map((doc) => {
+          if (doc.id !== docId) return doc;
+          const existing = Array.isArray(doc.files) ? doc.files : [];
+          if (
+            isHardCopy &&
+            existing.some(
+              (f) => f?.mimeType === 'application/x-hard-copy' || f?.storageRef === 'hardcopy://physical' || f?.fileType === 'HARD_COPY'
+            )
+          ) {
+            return doc;
+          }
+          return {
+            ...doc,
+            ...(isHardCopy ? { status: 'da_nhan', receivedAt: doc.receivedAt || nowDatetimeLocalVn() } : {}),
+            files: [...existing, enriched]
+          };
+        })
       );
       return attachment;
     } catch (err) {
@@ -184,6 +198,57 @@ export default function DailyHandoverDocsSection({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Compact summary & status pills for "Giấy tờ nhận lại" rendered on task cards.
+ */
+export function DailyHandoverDocsBadges({ docs = [], onClick }) {
+  const safeDocs = Array.isArray(docs) ? docs : [];
+  if (safeDocs.length === 0) return null;
+  const receivedCount = safeDocs.filter((d) => d?.status === 'da_nhan').length;
+  const allReceived = receivedCount === safeDocs.length;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold ${
+          allReceived
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : 'bg-amber-50 text-amber-800 border-amber-200'
+        }`}
+      >
+        <FileText className="w-3 h-3 shrink-0" />
+        Giấy tờ nhận lại: {receivedCount}/{safeDocs.length} đã nhận
+      </span>
+      {safeDocs.map((doc, idx) => {
+        const isDone = doc?.status === 'da_nhan';
+        const label = doc?.name?.trim() || `Giấy tờ #${idx + 1}`;
+        const timeStr = doc?.receivedAt ? formatVnDateTime(doc.receivedAt) : '';
+        return (
+          <button
+            key={doc?.id || idx}
+            type="button"
+            onClick={onClick}
+            title={doc?.note ? `${label} — ${doc.note}` : label}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border cursor-pointer transition ${
+              isDone
+                ? 'bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                : 'bg-rose-50/80 hover:bg-rose-100 text-rose-800 border-rose-200'
+            }`}
+          >
+            {isDone ? (
+              <CheckCircle2 className="w-3 h-3 shrink-0 text-emerald-600" />
+            ) : (
+              <Clock className="w-3 h-3 shrink-0 text-rose-600" />
+            )}
+            <span className="font-medium">{label}</span>
+            <span className="opacity-75">({isDone ? 'Đã nhận' : 'Chưa nhận'}{timeStr ? ` · ${timeStr}` : ''})</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

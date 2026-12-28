@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.Locale;
 import java.util.Set;
@@ -13,6 +14,8 @@ public final class ValidationUtils {
     public static final long MAX_FILE_SIZE_BYTES = 25L * 1024L * 1024L;
     public static final ZoneOffset VN_ZONE_OFFSET = ZoneOffset.ofHours(7);
     public static final Set<String> FORBIDDEN_EXTENSIONS = Set.of(".exe", ".bat", ".sh", ".js");
+    private static final DateTimeFormatter VN_DISPLAY_DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter VN_DISPLAY_DATETIME_FMT = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
 
     private ValidationUtils() {
     }
@@ -101,6 +104,23 @@ public final class ValidationUtils {
         }
         parseIsoOrDate(value, fieldLabel);
         return value.trim();
+    }
+
+    public static String formatVnDisplayDateTime(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        String trimmed = value.trim();
+        try {
+            Instant instant = parseIsoOrDate(trimmed, "Ngày");
+            OffsetDateTime odt = instant.atOffset(VN_ZONE_OFFSET);
+            if (trimmed.length() == 10 && trimmed.charAt(4) == '-' && trimmed.charAt(7) == '-') {
+                return odt.format(VN_DISPLAY_DATE_FMT);
+            }
+            return odt.format(VN_DISPLAY_DATETIME_FMT);
+        } catch (Exception ex) {
+            return trimmed;
+        }
     }
 
     public static void validateDateRange(String startDate, String endDate, String startLabel, String endLabel) {

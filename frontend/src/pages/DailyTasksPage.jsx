@@ -47,7 +47,7 @@ import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../components/Common/AttachmentFolderTree.jsx';
 import DailyTaskKanbanBoard from '../components/DailyTasks/DailyTaskKanbanBoard.jsx';
 import DailyTaskDateFilter from '../components/DailyTasks/DailyTaskDateFilter.jsx';
-import DailyHandoverDocsSection from '../components/DailyTasks/DailyHandoverDocsSection.jsx';
+import DailyHandoverDocsSection, { DailyHandoverDocsBadges } from '../components/DailyTasks/DailyHandoverDocsSection.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
 
@@ -457,7 +457,7 @@ export default function DailyTasksPage({
       </div>
 
       {/* Header + 4 Tabs + Filters */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+      <div className="bg-gradient-to-r from-blue-50/90 via-indigo-50/60 to-slate-50 border border-blue-200 rounded-xl p-4 space-y-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -804,6 +804,8 @@ export default function DailyTasksPage({
                       ))}
                     </div>
                   )}
+
+                  <DailyHandoverDocsBadges docs={task.handoverDocs} onClick={() => handleOpenEdit(task)} />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -874,8 +876,8 @@ export default function DailyTasksPage({
       {/* Modal: Create Daily Task */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 overflow-y-auto">
-          <form ref={createFormRef} onSubmit={handleSaveCreate} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 my-6 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
+          <form ref={createFormRef} onSubmit={handleSaveCreate} className="w-full max-w-6xl bg-white rounded-xl p-5 space-y-4 shadow-xl border border-slate-200 my-6 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <h3 className="text-base font-bold text-slate-900">Thêm Công việc Hàng ngày</h3>
               <button
                 type="button"
@@ -894,6 +896,8 @@ export default function DailyTasksPage({
                 <span>{createNotice}</span>
               </div>
             )}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-6 space-y-3">
             <div className="text-xs">
               <label className="block font-semibold text-slate-700 mb-1">Tên công việc <span className="text-rose-500">*</span></label>
               <input
@@ -978,7 +982,9 @@ export default function DailyTasksPage({
                 />
               </div>
             </div>
+              </div>
 
+              <div className="lg:col-span-6 space-y-3">
             <div className="text-xs space-y-2">
               <div className="font-semibold text-slate-700">Tệp đính kèm ({(createForm.attachments || []).length})</div>
               <SmartFileUploader
@@ -1007,8 +1013,10 @@ export default function DailyTasksPage({
               onOpenFile={openFile}
               onError={setErrorMsg}
             />
+              </div>
+            </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
                 disabled={creating}
@@ -1045,14 +1053,16 @@ export default function DailyTasksPage({
       {/* Modal: Edit / Inspect Daily Task */}
       {editingTask && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 overflow-y-auto">
-          <form onSubmit={handleSaveEdit} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 my-6">
-            <div className="flex items-center justify-between">
+          <form onSubmit={handleSaveEdit} className="w-full max-w-6xl bg-white rounded-xl p-5 space-y-4 shadow-xl border border-slate-200 my-6 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <h3 className="text-base font-bold text-slate-900">Chi tiết &amp; Cập nhật Công việc</h3>
               <button type="button" onClick={() => setEditingTask(null)} className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-6 space-y-3">
             <div className="text-xs">
               <label className="block font-semibold text-slate-700 mb-1">Tên công việc <span className="text-rose-500">*</span></label>
               <input
@@ -1135,13 +1145,15 @@ export default function DailyTasksPage({
             <div className="text-xs">
               <label className="block font-semibold text-slate-700 mb-1">Kết quả thực hiện / Ghi chú</label>
               <textarea
-                rows={2}
+                rows={3}
                 value={editForm.resultNote}
                 onChange={(e) => setEditForm({ ...editForm, resultNote: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
               />
             </div>
+              </div>
 
+              <div className="lg:col-span-6 space-y-3">
             <div className="text-xs space-y-2">
               <div className="font-semibold text-slate-700">Tệp đính kèm ({editForm.attachments.length})</div>
               <SmartFileUploader
@@ -1170,8 +1182,10 @@ export default function DailyTasksPage({
               onOpenFile={openFile}
               onError={setErrorMsg}
             />
+              </div>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button type="button" onClick={() => setEditingTask(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Đóng</button>
               {canEditDailyTask(currentUser, editingTask) && (
                 <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu cập nhật</button>

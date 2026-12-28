@@ -54,7 +54,7 @@ public class TelegramBotService {
     private final org.springframework.beans.factory.ObjectProvider<PendingAiActionStore> pendingActionStoreProvider;
     private final org.springframework.beans.factory.ObjectProvider<TelegramAiBridgeService> aiBridgeServiceProvider;
 
-    private static final DateTimeFormatter VN_DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter VN_DATE_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/yyyy");
 
     private final boolean enabled;
     private final String botToken;
@@ -531,7 +531,7 @@ public class TelegramBotService {
             sb.append("• Mức độ: ").append(priorityLabel).append(" | Trạng thái: ").append(statusLabel).append("\n");
             sb.append("• Phụ trách: ").append(assignee != null ? assignee.getFullName() : "Chưa nhận (Mở)").append("\n");
             if (hasText(task.getDueDate())) {
-                sb.append("• Hạn xong: ").append(task.getDueDate()).append("\n");
+                sb.append("• Hạn xong: ").append(ValidationUtils.formatVnDisplayDateTime(task.getDueDate())).append("\n");
             }
             if (actor != null) {
                 sb.append("• Người thao tác: ").append(actor.getFullName());
@@ -563,7 +563,7 @@ public class TelegramBotService {
             sb.append("• Đầu việc: ").append(task.getTitle()).append("\n");
             sb.append("• Phụ trách: ").append(assignee != null ? assignee.getFullName() : "Chưa nhận (Chờ nhận việc)").append("\n");
             if (hasText(task.getDueDate())) {
-                sb.append("• Hạn xong: ").append(task.getDueDate()).append("\n");
+                sb.append("• Hạn xong: ").append(ValidationUtils.formatVnDisplayDateTime(task.getDueDate())).append("\n");
             }
             if (actor != null) {
                 sb.append("• Người thao tác: ").append(actor.getFullName());
@@ -711,7 +711,7 @@ public class TelegramBotService {
                 sb.append(idx++).append(". ").append(prio).append(" ").append(t.getTitle())
                         .append(" — ").append(assignee != null ? assignee.getFullName() : "Chưa nhận");
                 if (hasText(t.getDueDate())) {
-                    sb.append(" (Hạn: ").append(t.getDueDate()).append(")");
+                    sb.append(" (Hạn: ").append(ValidationUtils.formatVnDisplayDateTime(t.getDueDate())).append(")");
                 }
                 sb.append("\n");
             }
@@ -749,7 +749,7 @@ public class TelegramBotService {
                 String prio = "urgent".equalsIgnoreCase(t.getPriority()) ? "🔴" : "🟡";
                 sb.append(idx++).append(". ").append(prio).append(" ").append(t.getTitle());
                 if (hasText(t.getDueDate())) {
-                    sb.append(" (Hạn: ").append(t.getDueDate()).append(")");
+                    sb.append(" (Hạn: ").append(ValidationUtils.formatVnDisplayDateTime(t.getDueDate())).append(")");
                 }
                 sb.append("\n");
             }
@@ -760,7 +760,7 @@ public class TelegramBotService {
             for (ProjectTaskEntity t : myProject) {
                 sb.append(idx++).append(". [").append(t.getStepCode()).append("] ").append(t.getTitle());
                 if (hasText(t.getDueDate())) {
-                    sb.append(" (Hạn: ").append(t.getDueDate()).append(")");
+                    sb.append(" (Hạn: ").append(ValidationUtils.formatVnDisplayDateTime(t.getDueDate())).append(")");
                 }
                 sb.append("\n");
             }
@@ -833,7 +833,7 @@ public class TelegramBotService {
                 UserEntity assignee = hasText(t.getAssigneeId()) ? userMap.get(t.getAssigneeId()) : null;
                 sb.append(idx++).append(". ").append(t.getTitle())
                         .append(" — ").append(assignee != null ? assignee.getFullName() : "Chưa nhận")
-                        .append(" (Hạn: ").append(t.getDueDate()).append(")\n");
+                        .append(" (Hạn: ").append(ValidationUtils.formatVnDisplayDateTime(t.getDueDate())).append(")\n");
             }
         }
         if (!overdueProject.isEmpty()) {
@@ -843,7 +843,7 @@ public class TelegramBotService {
                 UserEntity assignee = hasText(t.getAssigneeId()) ? userMap.get(t.getAssigneeId()) : null;
                 sb.append(idx++).append(". [").append(t.getStepCode()).append("] ").append(t.getTitle())
                         .append(" — ").append(assignee != null ? assignee.getFullName() : "Chưa nhận")
-                        .append(" (Hạn: ").append(t.getDueDate()).append(")\n");
+                        .append(" (Hạn: ").append(ValidationUtils.formatVnDisplayDateTime(t.getDueDate())).append(")\n");
             }
         }
         return sb.toString().trim();

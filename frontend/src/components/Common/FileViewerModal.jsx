@@ -80,7 +80,7 @@ export default function FileViewerModal({ file, users = [], onClose }) {
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 transition-all ${
+      className={`fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 transition-all ${
         isExpanded ? 'p-0' : 'p-4'
       }`}
       role="dialog"

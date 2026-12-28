@@ -2,6 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, Menu, Search, LogOut, ShieldCheck, UserCheck, X } from 'lucide-react';
 import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 import { formatNotificationMeta } from '../../domain/notifications.js';
+import { formatVnDateTime } from '../../utils/biddingFormatters.js';
+
+function formatNotificationMessageDates(message) {
+  if (!message) return '';
+  return String(message).replace(
+    /\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g,
+    (match) => formatVnDateTime(match) || match
+  );
+}
 
 const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
@@ -211,7 +220,7 @@ export default function Topbar({
                               </span>
                               {item.createdAt && (
                                 <span className="text-[10px] text-slate-400 shrink-0">
-                                  {String(item.createdAt).slice(0, 16).replace('T', ' ')}
+                                  {formatVnDateTime(item.createdAt)}
                                 </span>
                               )}
                             </div>
@@ -220,7 +229,7 @@ export default function Topbar({
                             </div>
                             {item.message && (
                               <div className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">
-                                {item.message}
+                                {formatNotificationMessageDates(item.message)}
                               </div>
                             )}
                           </div>

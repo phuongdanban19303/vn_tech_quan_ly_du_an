@@ -78,6 +78,19 @@ export default function SmartFileUploader({
     [allSelectableEntries]
   );
 
+  const hasHardCopy = useMemo(
+    () =>
+      (Array.isArray(existingFiles) ? existingFiles : []).some(
+        (f) =>
+          f?.mimeType === 'application/x-hard-copy' ||
+          f?.storageRef === 'hardcopy://physical' ||
+          f?.fileType === 'HARD_COPY' ||
+          f?.fileName === hardCopyLabel ||
+          f?.originalFileName === hardCopyLabel
+      ),
+    [existingFiles, hardCopyLabel]
+  );
+
   const resetInputs = () => {
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (folderInputRef.current) folderInputRef.current.value = '';
@@ -204,7 +217,7 @@ export default function SmartFileUploader({
   };
 
   const handleAddHardCopy = async () => {
-    if (!onUploadFile || disabled || singleBusy) return;
+    if (!onUploadFile || disabled || singleBusy || hasHardCopy) return;
     setSingleBusy(true);
     setInlineNotice('');
     try {
@@ -338,12 +351,15 @@ export default function SmartFileUploader({
           {allowHardCopy && onUploadFile && (
             <button
               type="button"
-              disabled={disabled || singleBusy}
+              disabled={disabled || singleBusy || hasHardCopy}
               onClick={handleAddHardCopy}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${hardCopyButtonClass}`}
+              title={hasHardCopy ? 'Đã xác nhận nhận bản cứng' : hardCopyButtonLabel}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                hasHardCopy ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : hardCopyButtonClass
+              }`}
             >
               <FileText className="w-3 h-3" />
-              {hardCopyButtonLabel}
+              {hasHardCopy ? `${hardCopyButtonLabel} ✓` : hardCopyButtonLabel}
             </button>
           )}
         </div>
