@@ -131,24 +131,104 @@ function parseSheetXml(xmlText, sharedStrings) {
   return rows;
 }
 
+function normalizeSheetTargetPath(target) {
+  const cleaned = String(target || '').trim().replace(/^\/+/, '');
+  if (!cleaned) return '';
+  return cleaned.startsWith('xl/') ? cleaned : `xl/${cleaned}`;
+}
+
+function getSheetNumericIndex(path) {
+  const match = String(path || '').match(/sheet(\d+)\.xml$/i);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+function resolveWorkbookSheets(entries) {
+  const availableSheetPaths = Array.from(entries.keys())
+    .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
+    .sort((a, b) => getSheetNumericIndex(a) - getSheetNumericIndex(b));
+
+  const workbookXml = entries.get('xl/workbook.xml');
+  const relsXml = entries.get('xl/_rels/workbook.xml.rels');
+
+  if (workbookXml && relsXml) {
+    const relDoc = new DOMParser().parseFromString(relsXml, 'application/xml');
+    const relMap = new Map();
+    for (const rel of Array.from(relDoc.getElementsByTagName('Relationship'))) {
+      const id = rel.getAttribute('Id');
+      const target = normalizeSheetTargetPath(rel.getAttribute('Target'));
+      if (id && target) relMap.set(id, target);
+    }
+
+    const wbDoc = new DOMParser().parseFromString(workbookXml, 'application/xml');
+    const resolved = [];
+    for (const sheetNode of Array.from(wbDoc.getElementsByTagName('sheet'))) {
+      const rId =
+        sheetNode.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') ||
+        sheetNode.getAttribute('r:id');
+      const path = rId ? relMap.get(rId) : '';
+      if (!path || !entries.has(path)) continue;
+      const state = sheetNode.getAttribute('state') || 'visible';
+      resolved.push({
+        name: sheetNode.getAttribute('name') || `Sheet ${resolved.length + 1}`,
+        hidden: state === 'hidden' || state === 'veryHidden',
+        path
+      });
+    }
+    if (resolved.length > 0) return resolved;
+  }
+
+  return availableSheetPaths.map((path, idx) => ({
+    name: `Sheet ${idx + 1}`,
+    hidden: false,
+    path
+  }));
+}
+
+export function hasNonEmptyRows(rows) {
+  return Array.isArray(rows) && rows.some((row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== ''));
+}
+
 /**
- * Read the first worksheet of an .xlsx ArrayBuffer into a 2D array of string cells.
+ * Read all worksheets of an .xlsx ArrayBuffer in workbook order with visibility metadata.
  * @param {ArrayBuffer} arrayBuffer
- * @returns {Promise<string[][]>}
+ * @returns {Promise<{ sheets: Array<{ name: string, hidden: boolean, rows: string[][] }> }>}
  */
-export async function readXlsxRowsFromArrayBuffer(arrayBuffer) {
+export async function readXlsxWorkbookFromArrayBuffer(arrayBuffer) {
   const entries = await readZipTextEntries(arrayBuffer, [
+    'xl/workbook.xml',
+    'xl/_rels/workbook.xml.rels',
     'xl/sharedStrings.xml',
     (name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name)
   ]);
 
-  const sheetNames = Array.from(entries.keys())
-    .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
-    .sort();
-  if (sheetNames.length === 0) {
+  const sheetMetas = resolveWorkbookSheets(entries);
+  if (sheetMetas.length === 0) {
     throw new Error('Không tìm thấy trang tính (worksheet) hợp lệ trong file .xlsx.');
   }
 
   const sharedStrings = parseSharedStrings(entries.get('xl/sharedStrings.xml'));
-  return parseSheetXml(entries.get(sheetNames[0]), sharedStrings);
+  const sheets = sheetMetas.map((meta) => ({
+    name: meta.name,
+    hidden: meta.hidden,
+    rows: parseSheetXml(entries.get(meta.path), sharedStrings)
+  }));
+
+  return { sheets };
+}
+
+/**
+ * Read the first visible non-empty worksheet of an .xlsx ArrayBuffer into a 2D array of string cells.
+ * @param {ArrayBuffer} arrayBuffer
+ * @returns {Promise<string[][]>}
+ */
+export async function readXlsxRowsFromArrayBuffer(arrayBuffer) {
+  const { sheets } = await readXlsxWorkbookFromArrayBuffer(arrayBuffer);
+  const firstVisibleWithData = sheets.find((s) => !s.hidden && hasNonEmptyRows(s.rows));
+  if (firstVisibleWithData) return firstVisibleWithData.rows;
+
+  const firstWithData = sheets.find((s) => hasNonEmptyRows(s.rows));
+  if (firstWithData) return firstWithData.rows;
+
+  const firstVisible = sheets.find((s) => !s.hidden);
+  return (firstVisible || sheets[0]).rows;
 }

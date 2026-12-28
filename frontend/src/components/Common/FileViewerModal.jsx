@@ -7,12 +7,13 @@ import {
   resolveFilePreviewUrl
 } from '../../utils/fileStorage.js';
 import { readDocxBlocksFromArrayBuffer } from '../../utils/docxReader.js';
-import { readXlsxRowsFromArrayBuffer } from '../../utils/xlsxReader.js';
+import { hasNonEmptyRows, readXlsxWorkbookFromArrayBuffer } from '../../utils/xlsxReader.js';
 
 export default function FileViewerModal({ file, users = [], onClose }) {
   const [textContent, setTextContent] = useState('');
   const [docxBlocks, setDocxBlocks] = useState(null);
-  const [xlsxRows, setXlsxRows] = useState(null);
+  const [xlsxSheets, setXlsxSheets] = useState(null);
+  const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [officeError, setOfficeError] = useState('');
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -23,7 +24,8 @@ export default function FileViewerModal({ file, users = [], onClose }) {
   useEffect(() => {
     setTextContent('');
     setDocxBlocks(null);
-    setXlsxRows(null);
+    setXlsxSheets(null);
+    setActiveSheetIdx(0);
     setOfficeError('');
     if (!file || !previewUrl) return;
 
@@ -50,9 +52,14 @@ export default function FileViewerModal({ file, users = [], onClose }) {
     } else if (previewKind === 'xlsx') {
       fetch(previewUrl)
         .then((res) => res.arrayBuffer())
-        .then((buf) => readXlsxRowsFromArrayBuffer(buf))
-        .then((rows) => {
-          if (active) setXlsxRows(rows);
+        .then((buf) => readXlsxWorkbookFromArrayBuffer(buf))
+        .then(({ sheets }) => {
+          if (!active) return;
+          const visibleSheets = sheets.filter((s) => !s.hidden);
+          const displaySheets = visibleSheets.length > 0 ? visibleSheets : sheets;
+          const defaultIdx = displaySheets.findIndex((s) => hasNonEmptyRows(s.rows));
+          setXlsxSheets(displaySheets);
+          setActiveSheetIdx(defaultIdx >= 0 ? defaultIdx : 0);
         })
         .catch((err) => {
           if (active) setOfficeError(err?.message || 'Không thể đọc trực tiếp file Excel (.xlsx).');
@@ -265,25 +272,51 @@ export default function FileViewerModal({ file, users = [], onClose }) {
                     Tải file về máy
                   </button>
                 </div>
-              ) : xlsxRows === null ? (
+              ) : xlsxSheets === null ? (
                 <div className="text-xs text-slate-500 text-center py-12">Đang đọc bảng tính Excel (.xlsx)...</div>
-              ) : xlsxRows.length === 0 ? (
-                <div className="text-xs text-slate-500 text-center py-12">Bảng tính Excel trống.</div>
-              ) : (
-                <table className="w-full border-collapse border border-slate-200 text-xs">
-                  <tbody>
-                    {xlsxRows.slice(0, 200).map((row, rIdx) => (
-                      <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-100 font-semibold sticky top-0' : 'hover:bg-slate-50'}>
-                        {row.map((cell, cIdx) => (
-                          <td key={cIdx} className="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">
-                            {cell}
-                          </td>
+              ) : (() => {
+                const activeSheet = xlsxSheets[activeSheetIdx] || xlsxSheets[0];
+                const activeRows = activeSheet?.rows || [];
+                return (
+                  <div className="space-y-2.5">
+                    {xlsxSheets.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-200">
+                        {xlsxSheets.map((sheet, sIdx) => (
+                          <button
+                            key={`${sheet.name}-${sIdx}`}
+                            type="button"
+                            onClick={() => setActiveSheetIdx(sIdx)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                              sIdx === activeSheetIdx
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                          >
+                            {sheet.name}
+                          </button>
                         ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                      </div>
+                    )}
+                    {!hasNonEmptyRows(activeRows) ? (
+                      <div className="text-xs text-slate-500 text-center py-12">Bảng tính Excel trống.</div>
+                    ) : (
+                      <table className="w-full border-collapse border border-slate-200 text-xs">
+                        <tbody>
+                          {activeRows.slice(0, 200).map((row, rIdx) => (
+                            <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-100 font-semibold sticky top-0' : 'hover:bg-slate-50'}>
+                              {row.map((cell, cIdx) => (
+                                <td key={cIdx} className="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
