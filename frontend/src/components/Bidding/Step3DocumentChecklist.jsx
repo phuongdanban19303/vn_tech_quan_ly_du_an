@@ -245,19 +245,26 @@ export default function Step3DocumentChecklist({
                         {reviewMeta.label}
                       </span>
                       <div className="text-[11px] text-slate-600">
-                        {doc.files.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => openFileViewer(doc.files[doc.files.length - 1])}
-                            className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 hover:underline font-medium cursor-pointer"
-                            title="Bấm để xem bản mới nhất"
-                          >
-                            <Eye className="w-3 h-3 shrink-0" />
-                            <span>
-                              {doc.files.length} phiên bản (xem v{doc.files[doc.files.length - 1].version})
-                            </span>
-                          </button>
-                        ) : (
+                        {doc.files.length > 0 ? (() => {
+                          const latestFile = doc.files[doc.files.length - 1];
+                          const displayName = latestFile.fileName || `v${latestFile.version}`;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => openFileViewer(latestFile)}
+                              className="inline-flex items-center gap-1 max-w-[220px] text-blue-700 hover:text-blue-900 hover:underline font-medium cursor-pointer"
+                              title={`Bấm để xem: ${displayName} (v${latestFile.version})`}
+                            >
+                              <Eye className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{displayName}</span>
+                              {doc.files.length > 1 && (
+                                <span className="shrink-0 text-[10px] text-slate-500 font-normal">
+                                  (+{doc.files.length - 1})
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })() : (
                           <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
                             <AlertTriangle className="w-3 h-3 shrink-0" />
                             Chưa đính kèm file — có thể bổ sung sau
