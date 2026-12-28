@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ServerCrash, RefreshCw } from 'lucide-react';
+import { ServerCrash, RefreshCw, Wand2 } from 'lucide-react';
 import { createDataStore } from './services/dataStore.js';
 import {
   clearJwtToken,
@@ -534,17 +534,11 @@ export default function App() {
         // Keep current list on transient error
       }
     }
-    const existingCodes = [
-      ...latestProjects.map((p) => p?.code),
-      ...latestBids.map((b) => b?.code)
-    ].filter(Boolean);
-    const prefix = resolvedType === RECORD_TYPES.CONTRACT ? 'HD' : 'DA';
-    const autoCode = generateMonthlyCode(prefix, existingCodes);
     setNewProjectForm({
       recordType: resolvedType,
       enabledSteps: [...CONTRACT_ALLOWED_STEPS],
       sourceBidPackageId: '',
-      code: autoCode,
+      code: '',
       name: '',
       leaderId: currentUser?.id || state.users[0]?.id || '',
       totalBudget: 0,
@@ -2700,15 +2694,37 @@ export default function App() {
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {newProjectForm.recordType === RECORD_TYPES.CONTRACT ? 'Mã hợp đồng *' : 'Mã dự án *'} <span className="font-normal text-slate-400">(tự sinh)</span>
+                  {newProjectForm.recordType === RECORD_TYPES.CONTRACT ? 'Mã hợp đồng' : 'Mã dự án'} <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={newProjectForm.code}
-                  onChange={(e) => setNewProjectForm({ ...newProjectForm, code: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                />
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    required
+                    value={newProjectForm.code}
+                    onChange={(e) => setNewProjectForm({ ...newProjectForm, code: e.target.value })}
+                    placeholder={newProjectForm.recordType === RECORD_TYPES.CONTRACT ? 'VD: 176/HĐ' : 'VD: DA-202612-001'}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono"
+                  />
+                  <button
+                    type="button"
+                    title="Tự sinh mã"
+                    aria-label="Tự sinh mã"
+                    onClick={() => {
+                      const existingCodes = [
+                        ...(state.projects || []).map((p) => p?.code),
+                        ...(state.bidPackages || []).map((b) => b?.code)
+                      ].filter(Boolean);
+                      const prefix = newProjectForm.recordType === RECORD_TYPES.CONTRACT ? 'HD' : 'DA';
+                      setNewProjectForm((prev) => ({
+                        ...prev,
+                        code: generateMonthlyCode(prefix, existingCodes)
+                      }));
+                    }}
+                    className="p-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-slate-600 hover:text-blue-600 cursor-pointer shrink-0"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
               <div className="col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">

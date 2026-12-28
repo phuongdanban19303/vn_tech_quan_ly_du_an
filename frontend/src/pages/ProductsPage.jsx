@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, FileSpreadsheet, Package, Search, Pencil, ChevronDown, ChevronRight, FolderKanban } from 'lucide-react';
+import { Plus, FileSpreadsheet, Package, Search, Pencil, ChevronDown, ChevronRight, FolderKanban, Wand2 } from 'lucide-react';
 import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
 import { formatVnd } from '../utils/formatters.js';
 import ExcelImportModal from '../components/Common/ExcelImportModal.jsx';
@@ -129,11 +129,10 @@ export default function ProductsPage({
   const openCreate = (presetProjectId = '') => {
     setEditing(null);
     setErrorMsg('');
-    const autoSku = generateSequentialCode('SP', (products || []).map((p) => p?.sku));
     setForm({
       ...EMPTY_FORM,
       projectId: presetProjectId || activeProjectId || projects[0]?.id || '',
-      sku: autoSku
+      sku: ''
     });
     setShowModal(true);
   };
@@ -428,14 +427,30 @@ export default function ProductsPage({
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Mã SP (SKU) <span className="text-rose-500">*</span></label>
-                <input
-                  type="text"
-                  required
-                  value={form.sku}
-                  onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                  placeholder="VD: TV-65-SS"
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono"
-                />
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    required
+                    value={form.sku}
+                    onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                    placeholder="VD: UA65U8500H"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono"
+                  />
+                  {!editing && (
+                    <button
+                      type="button"
+                      title="Tự sinh mã"
+                      aria-label="Tự sinh mã"
+                      onClick={() => setForm((prev) => ({
+                        ...prev,
+                        sku: generateSequentialCode('SP', (products || []).map((p) => p?.sku))
+                      }))}
+                      className="p-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-slate-600 hover:text-blue-600 cursor-pointer shrink-0"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Tên sản phẩm <span className="text-rose-500">*</span></label>
