@@ -9,6 +9,44 @@ import {
 import { readDocxBlocksFromArrayBuffer } from '../../utils/docxReader.js';
 import { hasNonEmptyRows, readXlsxWorkbookFromArrayBuffer } from '../../utils/xlsxReader.js';
 
+function DocxParagraph({ block, inTable = false }) {
+  const headingClass =
+    block.headingLevel === 1
+      ? 'text-lg font-bold text-slate-900 pt-2'
+      : block.headingLevel === 2
+        ? 'text-base font-bold text-slate-900 pt-1.5'
+        : block.headingLevel >= 3
+          ? 'text-sm font-bold text-slate-800 pt-1'
+          : inTable
+            ? 'text-xs leading-snug text-slate-800'
+            : 'text-sm text-slate-800';
+
+  const alignStyle = block.align && block.align !== 'left' ? { textAlign: block.align } : undefined;
+
+  return (
+    <p
+      style={alignStyle}
+      className={`${headingClass} ${block.isListItem ? 'pl-4 relative' : ''} whitespace-pre-wrap`}
+    >
+      {block.isListItem && <span className="absolute left-1 text-slate-500">•</span>}
+      {block.runs.map((run, rIdx) => {
+        const runStyle = {};
+        if (run.color) runStyle.color = run.color;
+        if (run.fontSizePt) runStyle.fontSize = `${Math.min(Math.max(run.fontSizePt, 10), 22)}px`;
+        return (
+          <span
+            key={rIdx}
+            style={Object.keys(runStyle).length > 0 ? runStyle : undefined}
+            className={`${run.bold ? 'font-bold' : ''} ${run.italic ? 'italic' : ''} ${run.underline ? 'underline' : ''}`}
+          >
+            {run.text}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
 export default function FileViewerModal({ file, users = [], onClose }) {
   const [textContent, setTextContent] = useState('');
   const [docxBlocks, setDocxBlocks] = useState(null);
@@ -204,20 +242,44 @@ export default function FileViewerModal({ file, users = [], onClose }) {
               ) : docxBlocks.length === 0 ? (
                 <div className="text-xs text-slate-500 text-center py-12">Tài liệu Word trống hoặc chỉ chứa hình ảnh nhúng. Bạn có thể bấm Tải về để xem đầy đủ.</div>
               ) : (
-                <div className={`${isExpanded ? 'max-w-5xl' : 'max-w-3xl'} mx-auto space-y-3 text-sm text-slate-800 leading-relaxed`}>
+                <div className={`${isExpanded ? 'max-w-5xl' : 'max-w-3xl'} mx-auto space-y-2.5 text-sm text-slate-800 leading-relaxed`}>
                   {docxBlocks.map((block, bIdx) => {
                     if (block.type === 'table') {
                       return (
                         <div key={bIdx} className="overflow-x-auto my-3">
-                          <table className="w-full border-collapse border border-slate-300 text-xs">
+                          <table className="w-full border-collapse border border-slate-400 text-xs">
                             <tbody>
                               {block.rows.map((row, rIdx) => (
-                                <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-100 font-semibold' : 'odd:bg-white even:bg-slate-50/50'}>
-                                  {row.map((cell, cIdx) => (
-                                    <td key={cIdx} className="border border-slate-300 px-2.5 py-1.5 align-top whitespace-pre-wrap">
-                                      {cell}
-                                    </td>
-                                  ))}
+                                <tr key={rIdx}>
+                                  {row.map((cell, cIdx) => {
+                                    if (typeof cell === 'string') {
+                                      return (
+                                        <td key={cIdx} className="border border-slate-400 px-2 py-1.5 align-top whitespace-pre-wrap">
+                                          {cell}
+                                        </td>
+                                      );
+                                    }
+                                    return (
+                                      <td
+                                        key={cIdx}
+                                        colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}
+                                        rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined}
+                                        style={{
+                                          backgroundColor: cell.bgColor || undefined,
+                                          verticalAlign: cell.vAlign || 'middle'
+                                        }}
+                                        className="border border-slate-400 px-2 py-1.5"
+                                      >
+                                        {cell.paragraphs.length > 0 ? (
+                                          <div className="space-y-0.5">
+                                            {cell.paragraphs.map((p, pIdx) => (
+                                              <DocxParagraph key={pIdx} block={p} inTable />
+                                            ))}
+                                          </div>
+                                        ) : null}
+                                      </td>
+                                    );
+                                  })}
                                 </tr>
                               ))}
                             </tbody>
@@ -226,28 +288,7 @@ export default function FileViewerModal({ file, users = [], onClose }) {
                       );
                     }
 
-                    const headingClass =
-                      block.headingLevel === 1
-                        ? 'text-lg font-bold text-slate-900 pt-2'
-                        : block.headingLevel === 2
-                          ? 'text-base font-bold text-slate-900 pt-1.5'
-                          : block.headingLevel >= 3
-                            ? 'text-sm font-bold text-slate-800 pt-1'
-                            : 'text-sm text-slate-800';
-
-                    return (
-                      <p key={bIdx} className={`${headingClass} ${block.isListItem ? 'pl-4 relative' : ''} whitespace-pre-wrap`}>
-                        {block.isListItem && <span className="absolute left-1 text-slate-500">•</span>}
-                        {block.runs.map((run, rIdx) => (
-                          <span
-                            key={rIdx}
-                            className={`${run.bold ? 'font-semibold text-slate-900' : ''} ${run.italic ? 'italic' : ''}`}
-                          >
-                            {run.text}
-                          </span>
-                        ))}
-                      </p>
-                    );
+                    return <DocxParagraph key={bIdx} block={block} />;
                   })}
                 </div>
               )}
