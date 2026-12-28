@@ -576,17 +576,13 @@ export default function Step1ProcurementPanel({
                       )}
                     </div>
 
-                    {/* Right: Amount */}
+                    {/* Right: Amount + Actions */}
                     <div className="flex flex-col items-end gap-2 shrink-0">
                       <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-1.5 text-right">
                         <div className="text-[10px] font-semibold uppercase text-blue-700">Tổng thành tiền đơn</div>
                         <div className="text-sm font-bold text-blue-900 tabular-nums">{formatVnd(batchAmount)}</div>
                       </div>
-                    </div>
-                  </div>
-
-                  {/* Bottom Header Row: Actions & Delivery Status */}
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
                         {isLeader && (
                           <button
                             type="button"
@@ -626,12 +622,19 @@ export default function Step1ProcurementPanel({
                               )
                             );
                             return (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                {receiverNames.length > 0
-                                  ? `Đã nhận hàng  (${receiverNames.join(' & ')})`
-                                  : 'Đã nhận hàng'}
-                              </span>
+                              <div className="inline-flex flex-col items-end gap-0.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">
+                                <span className="inline-flex items-center gap-1 font-semibold">
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  Đã nhận hàng
+                                </span>
+                                {receiverNames.length > 0 && (
+                                  <div className="text-[11px] font-medium text-emerald-800 leading-tight text-right">
+                                    {receiverNames.map((name) => (
+                                      <div key={name}>{name}</div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             );
                           }
                           let label = 'Đang về';
@@ -673,6 +676,8 @@ export default function Step1ProcurementPanel({
                             </button>
                           );
                         })()}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Line Items Table + Explicit Tax/Docs Summary Breakdown */}
