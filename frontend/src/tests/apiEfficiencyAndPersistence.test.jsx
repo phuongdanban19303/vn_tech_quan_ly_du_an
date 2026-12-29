@@ -569,4 +569,94 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(onUpdateDelivery.mock.calls[1][1].offsiteWarehouseNote).toBe('Gửi tạm kho 2 ngày');
     expect(onUpdateDelivery.mock.calls[1][1].extraCosts[0].name).toBe('Bốc xếp');
   });
+
+  it('Step2DeliveryPanel shows compact wave completion pills (Đợt 1/2, Đợt cuối · Đã giao hết, Còn thiếu SP + Giao tiếp)', () => {
+    const project = { id: 'proj-1', code: 'P1', name: 'Dự án 1' };
+    const locations = [
+      { id: 'loc-1', projectId: 'proj-1', code: 'L1', name: 'Điểm trường A', levelType: 'FACILITY', active: true }
+    ];
+    const procurements = [
+      {
+        id: 'proc-multi',
+        code: 'NM-01',
+        batchName: 'Đơn Giá treo (10 chiếc)',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        destinationLocationNodeId: 'loc-1',
+        items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Giá treo', qty: 10 }]
+      },
+      {
+        id: 'proc-partial',
+        code: 'NM-02',
+        batchName: 'Đơn Tivi (10 chiếc)',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        destinationLocationNodeId: 'loc-1',
+        items: [{ allocationId: 'al-2', productId: 'p-2', productName: 'Tivi 65', qty: 10 }]
+      }
+    ];
+    const deliveries = [
+      {
+        id: 'del-1',
+        projectId: 'proj-1',
+        code: 'GN-01',
+        procurementBatchId: 'proc-multi',
+        batchName: 'Đợt 1 - Giá treo',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        locationNodeId: 'loc-1',
+        assigneeId: 'u1',
+        status: 'delivered',
+        items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Giá treo', totalDeliveredQty: 6, siteReceivedQty: 6, offsiteStoredQty: 0 }],
+        handoverReceiptFiles: []
+      },
+      {
+        id: 'del-2',
+        projectId: 'proj-1',
+        code: 'GN-02',
+        procurementBatchId: 'proc-multi',
+        batchName: 'Đợt 2 - Giá treo',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        locationNodeId: 'loc-1',
+        assigneeId: 'u1',
+        status: 'delivered',
+        items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Giá treo', totalDeliveredQty: 4, siteReceivedQty: 4, offsiteStoredQty: 0 }],
+        handoverReceiptFiles: []
+      },
+      {
+        id: 'del-3',
+        projectId: 'proj-1',
+        code: 'GN-03',
+        procurementBatchId: 'proc-partial',
+        batchName: 'Đợt 1 - Tivi',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        locationNodeId: 'loc-1',
+        assigneeId: 'u1',
+        status: 'delivered',
+        items: [{ allocationId: 'al-2', productId: 'p-2', productName: 'Tivi 65', totalDeliveredQty: 7, siteReceivedQty: 7, offsiteStoredQty: 0 }],
+        handoverReceiptFiles: []
+      }
+    ];
+
+    render(
+      wrap(
+        <Step2DeliveryPanel
+          project={project}
+          procurements={procurements}
+          deliveries={deliveries}
+          allocations={[]}
+          products={[]}
+          partners={[]}
+          locations={locations}
+          users={USERS}
+          onCreateDelivery={vi.fn()}
+          onUpdateDelivery={vi.fn()}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    expect(screen.getByText('Đợt 1/2')).toBeInTheDocument();
+    expect(screen.getByText('Đợt cuối (2/2) · Đã giao hết')).toBeInTheDocument();
+    expect(screen.getByText('Còn 3 SP chưa giao')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /\+ Giao tiếp/i }));
+    expect(screen.getByText(/Tạo đợt Giao nhận mới/i)).toBeInTheDocument();
+  });
 });

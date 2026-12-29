@@ -84,13 +84,13 @@ function getDestinationMeta(batch, locMap) {
     const loc = locMap.get(batch.destinationLocationNodeId);
     return {
       icon: MapPin,
-      badgeCls: 'bg-sky-50 text-sky-800 border-sky-200',
+      badgeCls: 'text-slate-800',
       label: `Địa điểm giao hàng: ${loc?.name || batch.hubLocationNote || batch.destinationLocationNodeId}`
     };
   }
   return {
     icon: MapPin,
-    badgeCls: 'bg-slate-50 text-slate-700 border-slate-200',
+    badgeCls: 'text-slate-700',
     label: batch.hubLocationNote ? `Địa điểm giao hàng: ${batch.hubLocationNote}` : 'Chưa chọn địa điểm giao hàng'
   };
 }
@@ -591,10 +591,10 @@ export default function Step1ProcurementPanel({
                         )}
                       </div>
 
-                      {/* Destination Badge + Promised Date (Visible even when collapsed) */}
+                      {/* Destination Label + Promised Date (Visible even when collapsed) */}
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs pl-5">
-                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border font-semibold ${destMeta.badgeCls}`}>
-                          <DestIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span className={`inline-flex items-center gap-1.5 font-medium ${destMeta.badgeCls}`}>
+                          <DestIcon className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                           <span>{destMeta.label}</span>
                         </span>
                         <span className="text-[11px] text-slate-500">

@@ -15,7 +15,8 @@ import {
 import {
   buildDistributionDraftsFromBatch,
   computeProcurementDeliveryBalances,
-  getReadyToDistributeBatches
+  getReadyToDistributeBatches,
+  summarizeDeliveryWaveProgress
 } from '../../domain/fulfillment-pull-through.js';
 import { summarizeStep2DeliveryQuantities } from '../../domain/fulfillment-construction.js';
 import { IMPORT_ENTITY_TYPES } from '../../domain/excel-bulk-import.js';
@@ -1072,9 +1073,9 @@ export default function Step2DeliveryPanel({
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 pl-5">
                         {destLabel && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
-                            <span>Địa điểm NCC bàn giao (B1): <strong className="text-slate-800">{destLabel}</strong></span>
+                          <span className="inline-flex items-center gap-1 text-slate-800">
+                            <MapPin className="w-3 h-3 text-slate-600 shrink-0" />
+                            <span>Địa điểm NCC bàn giao (B1): <strong className="text-slate-900">{destLabel}</strong></span>
                           </span>
                         )}
                         {supplierObj && (
@@ -1245,23 +1246,29 @@ export default function Step2DeliveryPanel({
               Boolean(del.forwardLocationNodeId || del.forwardCarrierName)
             );
             const fwdMeta = FORWARD_STATUS_META[del.forwardStatus || 'pending'] || FORWARD_STATUS_META.pending;
+            const waveProgress = summarizeDeliveryWaveProgress(del, linkedProc, deliveries);
+            const waveBadgeCls = waveProgress?.tone === 'amber'
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : waveProgress?.tone === 'indigo'
+                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200';
 
             const isFocused = focusTarget?.targetId === del.id;
             const destBadge = del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
               ? {
-                Icon: Building2,
-                cls: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+                Icon: MapPin,
+                cls: 'text-slate-800',
                 label: `TH2 · Về Kho Công ty: ${del.hubLocationNote || 'Kho chính Công ty'}`
               }
               : del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB
                 ? {
-                  Icon: Warehouse,
-                  cls: 'bg-amber-50 text-amber-800 border-amber-200',
+                  Icon: MapPin,
+                  cls: 'text-slate-800',
                   label: `TH3 · Điểm tập kết khác: ${del.hubLocationNote || 'Kho tập kết'}`
                 }
                 : {
                   Icon: MapPin,
-                  cls: 'bg-sky-50 text-sky-800 border-sky-200',
+                  cls: 'text-slate-800',
                   label: `TH1 · Điểm lắp đặt: ${loc?.name || del.locationNodeId || 'Điểm trường'}`
                 };
             const DestIcon = destBadge.Icon;
@@ -1365,11 +1372,11 @@ export default function Step2DeliveryPanel({
                     </div>
                   </div>
 
-                  {/* Row 2: Destination Pill + Temp Warning + Receipt <-> Assignee */}
+                  {/* Row 2: Destination Label + Temp Warning + Receipt <-> Assignee */}
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pl-5 text-xs">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 flex-1">
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border font-semibold ${destBadge.cls}`}>
-                        <DestIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className={`inline-flex items-center gap-1.5 font-medium ${destBadge.cls}`}>
+                        <DestIcon className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                         <span>{destBadge.label}</span>
                       </span>
                       {(inTempQty > 0 || (totalQty === 0 && offsitePct > 0)) && (
@@ -1384,6 +1391,20 @@ export default function Step2DeliveryPanel({
                       }`}>
                         Biên bản: {hasReceivedReceipt ? 'Đã nhận' : (receiptFiles.length > 0 ? `${receiptFiles.length} file` : 'Chưa có')}
                       </span>
+                      {waveProgress && (
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${waveBadgeCls}`}>
+                          {waveProgress.label}
+                        </span>
+                      )}
+                      {waveProgress?.canDeliverMore && linkedProc && (isLeader || editable) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCreate(linkedProc)}
+                          className="px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-semibold cursor-pointer"
+                        >
+                          + Giao tiếp
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-end shrink-0">

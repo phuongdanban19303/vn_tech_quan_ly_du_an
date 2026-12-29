@@ -496,3 +496,84 @@ export function computeProcurementDeliveryBalances(procBatch, existingDeliveries
     };
   });
 }
+
+/**
+ * Summarizes which wave a delivery is for its parent B1 procurement order
+ * and whether all ordered items have been scheduled/delivered.
+ */
+export function summarizeDeliveryWaveProgress(delivery, procBatch, allDeliveries = []) {
+  if (!delivery || !procBatch || typeof procBatch !== 'object') {
+    return null;
+  }
+
+  const linkedDeliveries = (Array.isArray(allDeliveries) ? allDeliveries : []).filter(
+    (d) => d && d.procurementBatchId === procBatch.id
+  );
+  const totalWaves = linkedDeliveries.length;
+  if (totalWaves === 0) return null;
+
+  const idx = linkedDeliveries.findIndex((d) => d.id === delivery.id);
+  const waveNumber = idx >= 0 ? idx + 1 : 1;
+
+  const balances = computeProcurementDeliveryBalances(procBatch, linkedDeliveries);
+  const totalOrderedQty = balances.reduce((s, b) => s + (b.orderedQty || 0), 0);
+  const remainingQty = balances.reduce((s, b) => s + (b.remainingQty || 0), 0);
+
+  if (totalOrderedQty === 0) {
+    if (totalWaves <= 1) return null;
+    if (waveNumber === totalWaves) {
+      return {
+        label: `Đợt cuối (${waveNumber}/${totalWaves})`,
+        tone: 'emerald',
+        remainingQty: 0,
+        isLastWave: true,
+        canDeliverMore: false
+      };
+    }
+    return {
+      label: `Đợt ${waveNumber}/${totalWaves}`,
+      tone: 'indigo',
+      remainingQty: 0,
+      isLastWave: false,
+      canDeliverMore: false
+    };
+  }
+
+  if (remainingQty > 0) {
+    return {
+      label: totalWaves > 1 ? `Đợt ${waveNumber} · Còn ${remainingQty} SP chưa giao` : `Còn ${remainingQty} SP chưa giao`,
+      tone: 'amber',
+      remainingQty,
+      isLastWave: false,
+      canDeliverMore: waveNumber === totalWaves
+    };
+  }
+
+  if (totalWaves === 1) {
+    return {
+      label: 'Đã giao hết',
+      tone: 'emerald',
+      remainingQty: 0,
+      isLastWave: true,
+      canDeliverMore: false
+    };
+  }
+
+  if (waveNumber < totalWaves) {
+    return {
+      label: `Đợt ${waveNumber}/${totalWaves}`,
+      tone: 'indigo',
+      remainingQty: 0,
+      isLastWave: false,
+      canDeliverMore: false
+    };
+  }
+
+  return {
+    label: `Đợt cuối (${waveNumber}/${totalWaves}) · Đã giao hết`,
+    tone: 'emerald',
+    remainingQty: 0,
+    isLastWave: true,
+    canDeliverMore: false
+  };
+}
