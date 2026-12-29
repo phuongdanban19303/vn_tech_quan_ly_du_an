@@ -630,7 +630,20 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
         locationNodeId: 'loc-1',
         assigneeId: 'u1',
         status: 'delivered',
-        items: [{ allocationId: 'al-2', productId: 'p-2', productName: 'Tivi 65', totalDeliveredQty: 7, siteReceivedQty: 7, offsiteStoredQty: 0 }],
+        items: [{ allocationId: 'al-2', productId: 'p-2', productName: 'Tivi 65', totalDeliveredQty: 4, siteReceivedQty: 4, offsiteStoredQty: 0 }],
+        handoverReceiptFiles: []
+      },
+      {
+        id: 'del-4',
+        projectId: 'proj-1',
+        code: 'GN-04',
+        procurementBatchId: 'proc-partial',
+        batchName: 'Đợt 2 - Tivi',
+        deliveryDestinationType: 'DIRECT_TO_SITE',
+        locationNodeId: 'loc-1',
+        assigneeId: 'u1',
+        status: 'delivered',
+        items: [{ allocationId: 'al-2', productId: 'p-2', productName: 'Tivi 65', totalDeliveredQty: 3, siteReceivedQty: 3, offsiteStoredQty: 0 }],
         handoverReceiptFiles: []
       }
     ];
@@ -655,7 +668,11 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
 
     expect(screen.getByText('Đợt 1/2')).toBeInTheDocument();
     expect(screen.getByText('Đợt cuối (2/2) · Đã giao hết')).toBeInTheDocument();
-    expect(screen.getByText('Còn 3 SP chưa giao')).toBeInTheDocument();
+    // Với đơn giao nhiều đợt còn thiếu: Đợt 1 chỉ hiện "Đợt 1", chỉ Đợt mới nhất (Đợt 2) hiện "Đợt 2 · Còn 3 SP chưa giao"
+    expect(screen.getByText('Đợt 1')).toBeInTheDocument();
+    expect(screen.getByText('Đợt 2 · Còn 3 SP chưa giao')).toBeInTheDocument();
+    expect(screen.getAllByText(/Còn 3 SP chưa giao/)).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /\+ Giao tiếp/i })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /\+ Giao tiếp/i }));
     expect(screen.getByText(/Tạo đợt Giao nhận mới/i)).toBeInTheDocument();
   });

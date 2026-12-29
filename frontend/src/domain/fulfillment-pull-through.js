@@ -540,12 +540,21 @@ export function summarizeDeliveryWaveProgress(delivery, procBatch, allDeliveries
   }
 
   if (remainingQty > 0) {
+    if (waveNumber < totalWaves) {
+      return {
+        label: `Đợt ${waveNumber}`,
+        tone: 'indigo',
+        remainingQty,
+        isLastWave: false,
+        canDeliverMore: false
+      };
+    }
     return {
       label: totalWaves > 1 ? `Đợt ${waveNumber} · Còn ${remainingQty} SP chưa giao` : `Còn ${remainingQty} SP chưa giao`,
       tone: 'amber',
       remainingQty,
       isLastWave: false,
-      canDeliverMore: waveNumber === totalWaves
+      canDeliverMore: true
     };
   }
 
