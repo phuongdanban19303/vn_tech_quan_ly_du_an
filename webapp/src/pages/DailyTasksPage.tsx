@@ -149,7 +149,7 @@ export default function DailyTasksPage({
         </div>
 
         {/* Scope pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: `Tất cả (${counts.all})` },
             { id: 'open', label: `Chờ nhận (${counts.open})` },
@@ -171,7 +171,7 @@ export default function DailyTasksPage({
         </div>
 
         {/* Status & Quick filters */}
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: 'Mọi trạng thái' },
             { id: 'urgent', label: `Khẩn cấp (${counts.urgent})` },

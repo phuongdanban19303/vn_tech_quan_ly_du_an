@@ -105,7 +105,7 @@ export default function DailyDocumentsPage({ tasks, onUpdateTask }: DailyDocumen
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div className="flex flex-wrap items-center gap-1.5 pb-1">
         {[
           { id: 'all', label: `Tất cả (${rows.length})` },
           { id: 'pending', label: `Chưa nhận (${pendingCount})` },

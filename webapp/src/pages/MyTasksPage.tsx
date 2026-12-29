@@ -48,7 +48,7 @@ export default function MyTasksPage({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex flex-wrap items-center gap-1.5 pb-1">
         {[
           { id: 'all', label: `Tất cả (${myTasks.length})` },
           { id: 'open', label: 'Đang mở' },
