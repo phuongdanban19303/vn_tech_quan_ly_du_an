@@ -234,8 +234,12 @@ describe('SPEC-029: Auto Step 2 Delivery from Step 1 & Grouped Sub-Waves in Step
     expect(screen.queryByText('GN-10-1')).not.toBeInTheDocument();
     expect(screen.queryByText('GN-10-2')).not.toBeInTheDocument();
 
-    // Single-wave order NM-11 renders directly on outer card with "+ Tạo đợt nhỏ"
+    // Single-wave order NM-11 also renders unified parent card; clicking "Xem chi tiết" opens detail popup with child GN-11
+    expect(screen.getByText('NM-11')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết đơn NM-11/i }));
+    expect(screen.getByText(/Danh sách phiếu nhận con \(1 phiếu\)/i)).toBeInTheDocument();
     expect(screen.getByText('GN-11')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Đóng chi tiết đơn giao nhận/i }));
 
     // Expand multi-wave card -> renders both sub-waves inside
     fireEvent.click(screen.getByRole('button', { name: /Mở các đợt giao của đơn NM-10/i }));
@@ -472,6 +476,7 @@ describe('SPEC-029: Auto Step 2 Delivery from Step 1 & Grouped Sub-Waves in Step
     );
 
     expect(screen.queryByRole('button', { name: /Tạo phiếu nhận/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Mở các đợt giao của đơn NM-30/i }));
     expect(screen.getByRole('button', { name: /Đã nhận/i })).toBeInTheDocument();
   });
 });

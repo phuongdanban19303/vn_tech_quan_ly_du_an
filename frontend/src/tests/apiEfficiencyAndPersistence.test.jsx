@@ -65,7 +65,7 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
         batchName: 'Lô đã có',
         assigneeId: 'u1',
         locationNodeId: 'loc-1',
-        status: 'scheduled',
+        status: 'in_delivery',
         items: [],
         handoverReceiptFiles: []
       }
@@ -286,6 +286,9 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       )
     );
 
+    for (const btn of screen.getAllByRole('button', { name: /Mở các đợt giao của đơn/i })) {
+      fireEvent.click(btn);
+    }
     expect(screen.getByText(/GN-01/i)).toBeInTheDocument();
     expect(screen.getByText(/GN-02/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Phân phát phần còn lại/i })).not.toBeInTheDocument();

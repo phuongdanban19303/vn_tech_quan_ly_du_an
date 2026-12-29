@@ -164,6 +164,7 @@ export default function Step2DeliveryPanel({
     });
   };
   const [detailDeliveryId, setDetailDeliveryId] = useState(null);
+  const [detailGroupKey, setDetailGroupKey] = useState(null);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [expandedPendingIds, setExpandedPendingIds] = useState(() => new Set());
   const [expandedReceiptIds, setExpandedReceiptIds] = useState(() => new Set());
@@ -1523,25 +1524,27 @@ export default function Step2DeliveryPanel({
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center justify-end shrink-0">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
-                      <strong>Người phụ trách nhận</strong>
-                      {isLeader ? (
-                        <select
-                          aria-label={`Phụ trách giao nhận ${del.code}`}
-                          value={del.assigneeId || ''}
-                          onChange={(e) => handleReassignAssignee(del.id, e.target.value)}
-                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800"
-                        >
-                          {users.filter((u) => u.active !== false).map((u) => (
-                            <option key={u.id} value={u.id}>{u.fullName}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="font-semibold text-slate-800">{assignee?.fullName || 'Chưa phân công'}</span>
-                      )}
-                    </span>
-                  </div>
+                  {del.status !== DELIVERY_STATUSES.SCHEDULED && (
+                    <div className="flex items-center justify-end shrink-0">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                        <strong>Người phụ trách nhận</strong>
+                        {isLeader ? (
+                          <select
+                            aria-label={`Phụ trách giao nhận ${del.code}`}
+                            value={del.assigneeId || ''}
+                            onChange={(e) => handleReassignAssignee(del.id, e.target.value)}
+                            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800"
+                          >
+                            {users.filter((u) => u.active !== false).map((u) => (
+                              <option key={u.id} value={u.id}>{u.fullName}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="font-semibold text-slate-800">{assignee?.fullName || 'Chưa phân công'}</span>
+                        )}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2020,7 +2023,7 @@ export default function Step2DeliveryPanel({
               if (entry.kind === 'pending') {
                 return renderPendingProcCard(entry);
               }
-              if (!entry.isMultiWave) {
+              if (!entry.proc) {
                 return renderDeliveryCard(entry.waves[0]);
               }
 
@@ -2031,9 +2034,13 @@ export default function Step2DeliveryPanel({
               const isGroupFocused = focusTarget?.targetId && (
                 proc?.id === focusTarget.targetId || entry.waves.some((w) => w.id === focusTarget.targetId)
               );
+              const singleScheduledWave = entry.waves.length === 1 && entry.waves[0]?.status === DELIVERY_STATUSES.SCHEDULED
+                ? entry.waves[0]
+                : null;
               const assigneeNames = Array.from(
                 new Set(
                   entry.waves
+                    .filter((w) => w.status !== DELIVERY_STATUSES.SCHEDULED)
                     .map((w) => userMap.get(w.assigneeId)?.fullName || '')
                     .filter(Boolean)
                 )
@@ -2089,20 +2096,20 @@ export default function Step2DeliveryPanel({
                       <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => toggleExpandGroup(entry.key)}
-                          aria-label={`Xem chi tiết các đợt nhận của đơn ${proc?.code || entry.key}`}
-                          title="Xem chi tiết các đợt nhận trong đơn"
+                          onClick={() => setDetailGroupKey(entry.key)}
+                          aria-label={`Xem chi tiết đơn ${proc?.code || entry.key}`}
+                          title="Xem chi tiết đơn và các phiếu nhận con"
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-semibold cursor-pointer"
                         >
-                          <Eye className="w-3 h-3" /> {isGroupExpanded ? 'Thu gọn' : 'Xem chi tiết'}
+                          <Eye className="w-3 h-3" /> Xem chi tiết
                         </button>
-                        {entry.remainingQty > 0 && proc && (isLeader || groupEditable) && (
+                        {(entry.remainingQty > 0 || singleScheduledWave) && proc && (isLeader || groupEditable) && (
                           <button
                             type="button"
-                            onClick={() => handleOpenCreate(proc)}
+                            onClick={() => (singleScheduledWave && entry.remainingQty === 0 ? handleOpenEdit(singleScheduledWave) : handleOpenCreate(proc))}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
                           >
-                            + Tạo phiếu nhận tiếp
+                            {entry.remainingQty > 0 && !singleScheduledWave ? '+ Tạo phiếu nhận tiếp' : 'Tạo phiếu nhận'}
                           </button>
                         )}
                         {onDeleteDelivery && (isLeader || entry.waves.every((w) => w.createdBy && w.createdBy === currentUser?.id)) && (
@@ -2415,26 +2422,26 @@ export default function Step2DeliveryPanel({
                   </div>
                 </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Đơn hàng từ Bước 1 (tùy chọn)</label>
-              <select
-                disabled={Boolean(editingDelivery || splitSourceDelivery)}
-                value={form.procurementBatchId}
-                onChange={(e) => handleSelectProcurement(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white disabled:bg-slate-100"
-              >
-                <option value="">— Tự nhập tên đơn hàng độc lập —</option>
-                {procurements.map((p) => {
-                  const buyer = p.assigneeId ? (userMap.get(p.assigneeId)?.fullName || '') : '';
-                  const meta = [buyer ? `Mua bởi: ${buyer}` : '', p.requiresInstallation === false ? 'Không LĐ' : 'Có LĐ'].filter(Boolean).join(' · ');
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {p.batchName || p.code} ({meta})
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Đơn hàng từ Bước 1 (tùy chọn)</label>
+                  <select
+                    disabled={Boolean(editingDelivery || splitSourceDelivery)}
+                    value={form.procurementBatchId}
+                    onChange={(e) => handleSelectProcurement(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white disabled:bg-slate-100"
+                  >
+                    <option value="">— Tự nhập tên đơn hàng độc lập —</option>
+                    {procurements.map((p) => {
+                      const buyer = p.assigneeId ? (userMap.get(p.assigneeId)?.fullName || '') : '';
+                      const meta = [buyer ? `Mua bởi: ${buyer}` : '', p.requiresInstallation === false ? 'Không LĐ' : 'Có LĐ'].filter(Boolean).join(' · ');
+                      return (
+                        <option key={p.id} value={p.id}>
+                          {p.batchName || p.code} ({meta})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
 
                 <div className="grid grid-cols-3 gap-3">
                   <div className="col-span-2">
@@ -3057,55 +3064,195 @@ export default function Step2DeliveryPanel({
           </form >
         </div >
       )}
-{
-  detailDelivery && (
-    <Step2DeliveryDetailModal
-      delivery={detailDelivery}
-      linkedProc={detailDelivery.procurementBatchId ? procMap.get(detailDelivery.procurementBatchId) : null}
-      locations={projectLocations}
-      products={products}
-      allocations={allocations}
-      users={users}
-      onUploadReceiptFile={handleUploadReceiptFile}
-      onMarkItemTransferredToSite={handleMarkItemTransferredToSite}
-      onOpenForwardModal={handleOpenForwardModal}
-      onMarkForwardDelivered={handleMarkForwardDelivered}
-      onEdit={handleOpenEdit}
-      onClose={() => setDetailDeliveryId(null)}
-    />
-  )
-}
+      {
+        detailDelivery && (
+          <Step2DeliveryDetailModal
+            delivery={detailDelivery}
+            linkedProc={detailDelivery.procurementBatchId ? procMap.get(detailDelivery.procurementBatchId) : null}
+            locations={projectLocations}
+            products={products}
+            allocations={allocations}
+            users={users}
+            onUploadReceiptFile={handleUploadReceiptFile}
+            onMarkItemTransferredToSite={handleMarkItemTransferredToSite}
+            onOpenForwardModal={handleOpenForwardModal}
+            onMarkForwardDelivered={handleMarkForwardDelivered}
+            onEdit={handleOpenEdit}
+            onClose={() => setDetailDeliveryId(null)}
+          />
+        )
+      }
 
-{
-  onBulkImportDeliveries && (
-    <ExcelImportModal
-      open={showImport}
-      entityType={IMPORT_ENTITY_TYPES.DELIVERY}
-      title="Import Phân phát & Giao nhận (Bước 2) từ Excel"
-      subtitle={
-        readyHubBatches.length > 0
-          ? `File mẫu đã điền sẵn ${readyHubBatches.length} Lô đã về Điểm tập kết từ Bước 1 — chỉ cần chọn Điểm nhỏ nhận hàng, CP vận chuyển và điền Tỷ lệ gửi nhờ (%) nếu điểm nhỏ không đáp ứng được.`
-          : 'Nhập nhanh nhiều đợt giao nhận, tỷ lệ gửi nhờ bên khác và chi phí vận chuyển.'
+      {(() => {
+        const activeDetailGroup = detailGroupKey ? unifiedEntries.find((e) => e.key === detailGroupKey) : null;
+        if (!activeDetailGroup || activeDetailGroup.kind !== 'group') return null;
+        const gProc = activeDetailGroup.proc;
+        const gSupplier = gProc?.supplierId ? supplierMap.get(gProc.supplierId) : null;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div className="w-full max-w-4xl bg-white rounded-xl shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-slate-200 font-mono text-xs font-bold text-slate-800">
+                      {gProc?.code || activeDetailGroup.key}
+                    </span>
+                    <h3 className="text-sm font-bold text-slate-900 truncate">
+                      {gProc?.batchName || activeDetailGroup.waves[0]?.batchName || 'Chi tiết đơn giao nhận'}
+                    </h3>
+                  </div>
+                  {gSupplier && (
+                    <div className="text-xs text-slate-500 mt-0.5">Nhà cung cấp: {gSupplier.name}</div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailGroupKey(null)}
+                  aria-label="Đóng chi tiết đơn giao nhận"
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                    <div className="text-[10px] uppercase font-semibold text-slate-500">Tổng SL mua (B1)</div>
+                    <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">{activeDetailGroup.totalOrderedQty} SP</div>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                    <div className="text-[10px] uppercase font-semibold text-slate-500">Đã chia giao</div>
+                    <div className="text-sm font-bold text-blue-700 tabular-nums mt-0.5">{activeDetailGroup.totalDeliveredQty} SP</div>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                    <div className="text-[10px] uppercase font-semibold text-slate-500">Còn lại chưa giao</div>
+                    <div className={`text-sm font-bold tabular-nums mt-0.5 ${activeDetailGroup.remainingQty > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                      {activeDetailGroup.remainingQty} SP
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-2.5">
+                    <div className="text-[10px] uppercase font-semibold text-blue-700">Tổng CP giao nhận</div>
+                    <div className="text-sm font-bold text-blue-900 tabular-nums mt-0.5">{formatVnd(activeDetailGroup.totalGroupCost || 0)}</div>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="font-bold text-slate-800">
+                    Danh sách phiếu nhận con ({activeDetailGroup.waves.length} phiếu)
+                  </div>
+                  {activeDetailGroup.waves.map((w, idx) => {
+                    const wLoc = w.locationNodeId ? locMap.get(w.locationNodeId) : null;
+                    const wUser = w.assigneeId ? userMap.get(w.assigneeId) : null;
+                    const wStatusLabel = w.status === DELIVERY_STATUSES.DELIVERED
+                      ? 'Đã nhận'
+                      : w.status === DELIVERY_STATUSES.IN_DELIVERY
+                        ? 'Đang nhận'
+                        : 'Chờ tạo phiếu';
+                    const wStatusCls = w.status === DELIVERY_STATUSES.DELIVERED
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : w.status === DELIVERY_STATUSES.IN_DELIVERY
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200';
+                    const wItems = Array.isArray(w.items) ? w.items : [];
+                    return (
+                      <div key={w.id} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[11px] font-bold text-slate-700">
+                              {w.code}
+                            </span>
+                            <span className="font-semibold text-slate-800">Phiếu nhận #{idx + 1}</span>
+                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${wStatusCls}`}>
+                              {wStatusLabel}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] text-slate-600">
+                              CP: <strong className="text-slate-900 tabular-nums">{formatVnd(w.totalDeliveryCost || 0)}</strong>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDetailGroupKey(null);
+                                setDetailDeliveryId(w.id);
+                              }}
+                              className="px-2 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-blue-50 text-[11px] font-semibold text-blue-700 cursor-pointer"
+                            >
+                              Mở phiếu
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                          <span><strong>Điểm nhận:</strong> {wLoc?.name || w.hubLocationNote || '—'}</span>
+                          {w.status !== DELIVERY_STATUSES.SCHEDULED && (
+                            <span><strong>Phụ trách:</strong> {wUser?.fullName || '—'}</span>
+                          )}
+                          <span><strong>Ngày giao:</strong> {formatDateDdMmYyyy(w.deliveredAt || w.plannedDeliveryAt) || '—'}</span>
+                          <span><strong>Biên bản:</strong> {(w.handoverReceiptFiles || []).length} file</span>
+                        </div>
+                        {wItems.length > 0 && (
+                          <div className="border-t border-slate-100 pt-1.5">
+                            <table className="w-full text-left border-collapse text-[11px]">
+                              <thead>
+                                <tr className="text-slate-500">
+                                  <th className="py-1 pr-2 font-semibold">Sản phẩm</th>
+                                  <th className="py-1 px-2 text-right font-semibold">SL nhận</th>
+                                  <th className="py-1 pl-2 text-right font-semibold">Kho tạm</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {wItems.map((it, i) => (
+                                  <tr key={it.allocationId || it.productId || i}>
+                                    <td className="py-1 pr-2 text-slate-800">{it.productName || productMap.get(it.productId)?.name || 'Sản phẩm'}</td>
+                                    <td className="py-1 px-2 text-right font-semibold tabular-nums text-slate-900">{it.totalDeliveredQty || 0}</td>
+                                    <td className="py-1 pl-2 text-right tabular-nums text-slate-600">{it.offsiteStoredQty || 0}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {
+        onBulkImportDeliveries && (
+          <ExcelImportModal
+            open={showImport}
+            entityType={IMPORT_ENTITY_TYPES.DELIVERY}
+            title="Import Phân phát & Giao nhận (Bước 2) từ Excel"
+            subtitle={
+              readyHubBatches.length > 0
+                ? `File mẫu đã điền sẵn ${readyHubBatches.length} Lô đã về Điểm tập kết từ Bước 1 — chỉ cần chọn Điểm nhỏ nhận hàng, CP vận chuyển và điền Tỷ lệ gửi nhờ (%) nếu điểm nhỏ không đáp ứng được.`
+                : 'Nhập nhanh nhiều đợt giao nhận, tỷ lệ gửi nhờ bên khác và chi phí vận chuyển.'
+            }
+            templateButtonLabel={
+              readyHubBatches.length > 0
+                ? `Tải Excel mẫu từ ${readyHubBatches.length} Lô đã về tập kết (.xlsx)`
+                : 'Tải File Excel mẫu (.xlsx)'
+            }
+            templateFilePrefix={`b2-phan-phat-${project.code}`}
+            context={{ project, users, locations: projectLocations, procurements, deliveries, allocations }}
+            previewColumns={[
+              { key: 'code', label: 'Mã đợt' },
+              { key: 'batchName', label: 'Tên đơn hàng' },
+              { key: 'locationLabel', label: 'Điểm nhận' },
+              { key: 'siteReceivedPercent', label: '% Điểm / Gửi nhờ', render: (r) => `${r.siteReceivedPercent}% / ${r.offsiteStoredPercent}%` },
+              { key: 'shippingCost', label: 'CP Vận chuyển', render: (r) => formatVnd(r.shippingCost || 0) }
+            ]}
+            onConfirmImport={(rows) => onBulkImportDeliveries(rows)}
+            onClose={() => setShowImport(false)}
+          />
+        )
       }
-      templateButtonLabel={
-        readyHubBatches.length > 0
-          ? `Tải Excel mẫu từ ${readyHubBatches.length} Lô đã về tập kết (.xlsx)`
-          : 'Tải File Excel mẫu (.xlsx)'
-      }
-      templateFilePrefix={`b2-phan-phat-${project.code}`}
-      context={{ project, users, locations: projectLocations, procurements, deliveries, allocations }}
-      previewColumns={[
-        { key: 'code', label: 'Mã đợt' },
-        { key: 'batchName', label: 'Tên đơn hàng' },
-        { key: 'locationLabel', label: 'Điểm nhận' },
-        { key: 'siteReceivedPercent', label: '% Điểm / Gửi nhờ', render: (r) => `${r.siteReceivedPercent}% / ${r.offsiteStoredPercent}%` },
-        { key: 'shippingCost', label: 'CP Vận chuyển', render: (r) => formatVnd(r.shippingCost || 0) }
-      ]}
-      onConfirmImport={(rows) => onBulkImportDeliveries(rows)}
-      onClose={() => setShowImport(false)}
-    />
-  )
-}
     </div >
   );
 }
