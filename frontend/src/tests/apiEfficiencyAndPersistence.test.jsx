@@ -676,8 +676,8 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(screen.getByText('Đợt 1')).toBeInTheDocument();
     expect(screen.getByText('Đợt 2 · Còn 3 SP chưa giao')).toBeInTheDocument();
     expect(screen.getAllByText(/Còn 3 SP chưa giao/).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByRole('button', { name: /\+ Giao tiếp/i })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: /\+ Giao tiếp/i }));
+    expect(screen.getAllByRole('button', { name: /\+ Tách đợt nhỏ/i })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tách đợt nhỏ/i }));
     expect(screen.getByText(/Tạo đợt Giao nhận mới/i)).toBeInTheDocument();
   });
 });

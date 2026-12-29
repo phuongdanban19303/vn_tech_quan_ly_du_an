@@ -614,12 +614,7 @@ BEGIN
             ORDER BY MIN(ord)
         ));
 
-        v_del_title := LEFT(
-            'Đợt ' || v_lan1.wave_no || ' - Giao nhận ' || v_summary
-            || CASE WHEN v_rec_proc.ordered_date_ddmm <> '' THEN ' - Đặt mua ngày ' || v_rec_proc.ordered_date_ddmm ELSE '' END
-            || CASE WHEN v_rec_proc.buyer_name <> '' THEN ' - Mua bởi: ' || v_rec_proc.buyer_name ELSE '' END,
-            255
-        );
+        v_del_title := LEFT(v_rec_proc.batch_name, 255);
 
         -- Khoi phuc handover_receipt_files_json neu dot truoc da co file cho SP & dia diem tuong ung
         SELECT COALESCE(
