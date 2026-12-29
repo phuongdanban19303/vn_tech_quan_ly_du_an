@@ -17,9 +17,14 @@ import {
   Search,
   Trash2,
   FileText,
+  Eye,
+  MapPin,
   X
 } from 'lucide-react';
 import { exportConstructionHandoverDocx } from '../../domain/handover-word-export.js';
+import { formatConstructionTaskTitle } from '../../domain/fulfillment-procurement.js';
+import { formatDateDdMmYyyy } from '../../utils/dateTimeDefaults.js';
+import Step3ConstructionDetailModal from './Step3ConstructionDetailModal.jsx';
 import {
   CONSTRUCTION_STATUSES,
   buildConstructionDemandSummary,
@@ -105,8 +110,19 @@ export default function Step4ConstructionPanel({
   const [productSearch, setProductSearch] = useState('');
   const [headerSearch, setHeaderSearch] = useState('');
   const [expandedKeys, setExpandedKeys] = useState(() => new Set());
+  const [expandedTicketIds, setExpandedTicketIds] = useState(() => new Set());
   const [expandedTicketItemIds, setExpandedTicketItemIds] = useState(() => new Set());
   const [progressDrafts, setProgressDrafts] = useState({});
+  const [detailTaskId, setDetailTaskId] = useState(null);
+
+  const toggleExpandTicket = (taskId) => {
+    setExpandedTicketIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  };
 
   const toggleExpandTicketItems = (taskId) => {
     setExpandedTicketItemIds((prev) => {
@@ -115,6 +131,28 @@ export default function Step4ConstructionPanel({
       else next.add(taskId);
       return next;
     });
+  };
+
+  const handleExportTaskHandover = async (task, linkedBatch) => {
+    try {
+      setExportingTaskId(task.id);
+      setErrorMsg('');
+      await exportConstructionHandoverDocx({
+        project,
+        task,
+        linkedBatch: linkedBatch || null,
+        locations,
+        users,
+        partners,
+        products,
+        allProducts,
+        allocations
+      });
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể xuất biên bản bàn giao.');
+    } finally {
+      setExportingTaskId(null);
+    }
   };
   const [showCreate, setShowCreate] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -178,10 +216,13 @@ export default function Step4ConstructionPanel({
     const defaultRef = preselectRow?.deliveryBatchId
       ? `del:${preselectRow.deliveryBatchId}`
       : (preselectRow?.procurementBatchId ? `proc:${preselectRow.procurementBatchId}` : '');
-    const defaultTitle = preselectRow
-      ? `Lắp đặt ${preselectRow.productName}`
-      : '';
     const defaultLoc = preselectRow?.locationNodeIds?.[0] || leafLocations[0]?.id || '';
+    const defaultTitle = preselectRow
+      ? formatConstructionTaskTitle({
+          items: [preselectRow],
+          locationName: locMap.get(defaultLoc)?.name || ''
+        })
+      : '';
 
     const initialSelection = {};
     if (preselectRow && preselectRow.unassignedQty > 0) {
@@ -223,12 +264,19 @@ export default function Step4ConstructionPanel({
   const handleSelectBatchRef = (refValue) => {
     if (refValue.startsWith('del:')) {
       const del = delMap.get(refValue.slice(4));
-      setForm((prev) => ({
-        ...prev,
-        selectedBatchRef: refValue,
-        workTitle: del?.batchName || prev.workTitle,
-        locationNodeId: del?.locationNodeId || prev.locationNodeId
-      }));
+      const nextLoc = del?.locationNodeId || '';
+      setForm((prev) => {
+        const resolvedLoc = nextLoc || prev.locationNodeId;
+        return {
+          ...prev,
+          selectedBatchRef: refValue,
+          locationNodeId: resolvedLoc,
+          workTitle: formatConstructionTaskTitle({
+            items: del?.items || [],
+            locationName: locMap.get(resolvedLoc)?.name || ''
+          }) || del?.batchName || prev.workTitle
+        };
+      });
       return;
     }
     if (refValue.startsWith('proc:')) {
@@ -236,7 +284,10 @@ export default function Step4ConstructionPanel({
       setForm((prev) => ({
         ...prev,
         selectedBatchRef: refValue,
-        workTitle: proc?.batchName || prev.workTitle
+        workTitle: formatConstructionTaskTitle({
+          items: proc?.items || [],
+          locationName: locMap.get(prev.locationNodeId)?.name || ''
+        }) || proc?.batchName || prev.workTitle
       }));
       return;
     }
@@ -283,9 +334,10 @@ export default function Step4ConstructionPanel({
         procurementBatchId = form.selectedBatchRef.slice(5);
       }
 
-      const autoTitle = validatedItems.length > 1
-        ? `Lắp đặt ${validatedItems[0].productName} & ${validatedItems.length - 1} SP khác`
-        : (validatedItems.length === 1 ? `Lắp đặt ${validatedItems[0].productName}` : `Thi công ${form.code}`);
+      const autoTitle = formatConstructionTaskTitle({
+        items: validatedItems,
+        locationName: locMap.get(form.locationNodeId)?.name || ''
+      }) || `Thi công ${form.code}`;
 
       await onCreateConstruction({
         code: form.code,
@@ -733,22 +785,43 @@ export default function Step4ConstructionPanel({
               const taskItems = Array.isArray(task.items) ? task.items : [];
 
               const isFocused = focusTarget?.targetId === task.id;
+              const isCardExpanded = expandedTicketIds.has(task.id);
+              const promisedLabel = formatDateDdMmYyyy(task.promisedHandoverAt) || task.promisedHandoverAt || '—';
+              const completedLabel = formatDateDdMmYyyy(task.completedAt) || task.completedAt || '';
               return (
                 <div
                   key={task.id}
                   id={`con-card-${task.id}`}
-                  className={`bg-white rounded-xl p-4 space-y-3 transition ${
+                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${
                     isFocused ? 'border-2 border-indigo-500 ring-4 ring-indigo-100' : 'border border-slate-200'
                   }`}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-slate-500">{task.code}</span>
-                        <span className="text-sm font-bold text-slate-900">
-                          {task.workTitle || linkedDel?.batchName || linkedProc?.batchName || `Thi công ${task.code}`}
-                        </span>
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${st.cls}`}>
+                  {/* Clean 2-Row Compact Header */}
+                  <div className="space-y-1.5">
+                    {/* Row 1: Title + Status Pill <-> Actions + Cost Chip */}
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          aria-expanded={isCardExpanded}
+                          aria-label={`Mở chi tiết phiếu thi công ${task.code}`}
+                          onClick={() => toggleExpandTicket(task.id)}
+                          className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
+                        >
+                          {isCardExpanded ? (
+                            <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                          )}
+                          <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
+                            {task.code}
+                          </span>
+                          <span className="text-sm font-bold text-slate-900">
+                            {task.workTitle || linkedDel?.batchName || linkedProc?.batchName || `Thi công ${task.code}`}
+                          </span>
+                        </button>
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${st.cls}`}>
+                          <span aria-hidden="true" className="text-[9px]">●</span>
                           {st.label}
                         </span>
                         {!isLeader && (
@@ -757,91 +830,37 @@ export default function Step4ConstructionPanel({
                           </span>
                         )}
                         {task.usesExternalWorkers && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-semibold">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-semibold">
                             <Users className="w-3 h-3" />
                             Có NCTM ({task.externalWorkers?.length || 0} thợ)
                           </span>
                         )}
                         {missingNctmDoc && (
-                          <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">
-                            Thiếu Cam kết thanh toán NCTM
+                          <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
+                            Thiếu cam kết NCTM
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-slate-700">
-                        <strong>Điểm thi công:</strong> {loc?.name || task.locationNodeId} •{' '}
-                        <strong>Đối tác thi công:</strong> {installer?.name || 'Thuê NCTM trực tiếp'}
-                        {(linkedDel || linkedProc) && (
-                          <span className="ml-2 text-slate-500">
-                            • Thuộc đơn hàng: <strong className="font-mono">{linkedDel?.code || linkedProc?.code}</strong>
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
-                        <strong>Giám sát phụ trách:</strong>
-                        {isLeader ? (
-                          <select
-                            aria-label={`Giám sát phụ trách ${task.code}`}
-                            value={task.assigneeId || ''}
-                            onChange={(e) => handleReassignAssignee(task.id, e.target.value)}
-                            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-800"
-                          >
-                            {users.filter((u) => u.active !== false).map((u) => (
-                              <option key={u.id} value={u.id}>{u.fullName}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span>{assignee?.fullName || task.assigneeId}</span>
-                        )}
-                        <span>• Cam kết bàn giao: <strong>{task.promisedHandoverAt || '—'}</strong></span>
-                        {task.completedAt && <span className="ml-1 text-emerald-700">• Hoàn thành: <strong>{task.completedAt}</strong></span>}
-                      </div>
-                    </div>
 
-                    {/* Cost Summary */}
-                    <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs min-w-[220px] space-y-0.5">
-                      <div className="flex justify-between text-slate-600">
-                        <span>Chi phí thuê thợ:</span>
-                        <span className="tabular-nums font-medium">{formatVnd(task.laborCost || 0)}</span>
-                      </div>
-                      <div className="flex justify-between text-slate-600">
-                        <span>Phụ cấp &amp; phát sinh ({(task.allowanceExtraCosts || []).length}):</span>
-                        <span className="tabular-nums font-medium">{formatVnd(allowanceSum)}</span>
-                      </div>
-                      <div className="flex justify-between border-t border-slate-200 pt-1 font-bold text-slate-900">
-                        <span>Tổng CP thi công:</span>
-                        <span className="tabular-nums text-blue-700">{formatVnd(task.totalConstructionCost || 0)}</span>
-                      </div>
-                      <div className="pt-1.5 flex flex-wrap justify-end gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setDetailTaskId(task.id)}
+                          aria-label={`Xem chi tiết phiếu thi công ${task.code}`}
+                          title="Xem chi tiết phiếu thi công"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-semibold cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" /> Xem chi tiết
+                        </button>
                         <button
                           type="button"
                           disabled={exportingTaskId === task.id}
-                          onClick={async () => {
-                            try {
-                              setExportingTaskId(task.id);
-                              setErrorMsg('');
-                              await exportConstructionHandoverDocx({
-                                project,
-                                task,
-                                linkedBatch: linkedDel || linkedProc || null,
-                                locations,
-                                users,
-                                partners,
-                                products,
-                                allProducts,
-                                allocations
-                              });
-                            } catch (err) {
-                              setErrorMsg(err?.message || 'Không thể xuất biên bản bàn giao.');
-                            } finally {
-                              setExportingTaskId(null);
-                            }
-                          }}
+                          onClick={() => handleExportTaskHandover(task, linkedDel || linkedProc)}
                           aria-label={`Xuất biên bản bàn giao ${task.code}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer disabled:opacity-60"
                         >
-                          <FileText className="w-3.5 h-3.5" />
-                          {exportingTaskId === task.id ? 'Đang xuất...' : 'Xuất biên bản bàn giao'}
+                          <FileText className="w-3 h-3" />
+                          {exportingTaskId === task.id ? 'Đang xuất...' : 'Xuất biên bản'}
                         </button>
                         {onDeleteConstruction && (isLeader || (task.createdBy && task.createdBy === currentUser?.id)) && (
                           <button
@@ -856,179 +875,254 @@ export default function Step4ConstructionPanel({
                             aria-label={`Xóa phiếu thi công ${task.code}`}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Xóa phiếu
+                            <Trash2 className="w-3 h-3" /> Xóa
                           </button>
                         )}
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">CP thi công:</span>
+                          <span className="font-bold text-blue-900 tabular-nums">{formatVnd(task.totalConstructionCost || 0)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Row 2: Location Pill + Partner + Dates + Items <-> Supervisor */}
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pl-5 text-xs">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 flex-1">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border font-semibold bg-sky-50 text-sky-800 border-sky-200">
+                          <MapPin className="w-3.5 h-3.5 shrink-0" />
+                          <span>Điểm thi công: {loc?.name || task.locationNodeId}</span>
+                        </span>
+                        <span className="text-[11px] text-slate-600">
+                          Đối tác: <strong className="text-slate-800">{installer?.name || 'Thuê NCTM trực tiếp'}</strong>
+                        </span>
+                        {(linkedDel || linkedProc) && (
+                          <span className="text-[11px] text-slate-500">
+                            Đơn: <strong className="font-mono text-slate-700">{linkedDel?.code || linkedProc?.code}</strong>
+                          </span>
+                        )}
+                        <span className="text-[11px] text-slate-600">
+                          Cam kết: <strong className="text-slate-800">{promisedLabel}</strong>
+                        </span>
+                        {completedLabel && (
+                          <span className="text-[11px] text-emerald-700">
+                            Hoàn thành: <strong>{completedLabel}</strong>
+                          </span>
+                        )}
+                        {taskItems.length > 0 && (
+                          <span className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-600 tabular-nums">
+                            {taskItems.length} hạng mục
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end shrink-0">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                          <strong>Giám sát phụ trách</strong>
+                          {isLeader ? (
+                            <select
+                              aria-label={`Giám sát phụ trách ${task.code}`}
+                              value={task.assigneeId || ''}
+                              onChange={(e) => handleReassignAssignee(task.id, e.target.value)}
+                              className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800"
+                            >
+                              {users.filter((u) => u.active !== false).map((u) => (
+                                <option key={u.id} value={u.id}>{u.fullName}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="font-semibold text-slate-800">{assignee?.fullName || task.assigneeId || '—'}</span>
+                          )}
+                        </span>
                       </div>
                     </div>
                   </div>
 
-                  {/* Per-product progress inside this ticket (collapsed by default) */}
-                  {taskItems.length > 0 && (() => {
-                    const isItemsExpanded = expandedTicketItemIds.has(task.id);
-                    return (
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
-                        <div
-                          onClick={() => toggleExpandTicketItems(task.id)}
-                          className="px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-100/70 transition-colors"
-                        >
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                            {isItemsExpanded ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-500" />}
-                            Hạng mục sản phẩm giao đội này ({taskItems.length} dòng)
+                  {/* Collapsible Dropdown Details */}
+                  {isCardExpanded && (
+                    <div className="space-y-2.5 pt-2.5 border-t border-slate-100">
+                      {/* Cost breakdown row */}
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            Chi phí thuê thợ: <strong className="tabular-nums text-slate-900">{formatVnd(task.laborCost || 0)}</strong>
                           </span>
-                          {editable && task.constructionStatus === CONSTRUCTION_STATUSES.DANG_NHAN_LAM && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleSaveTaskProgress(task);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                            >
-                              <Save className="w-3 h-3" />
-                              Lưu tiến độ
-                            </button>
-                          )}
+                          <span>
+                            Phụ cấp &amp; phát sinh ({(task.allowanceExtraCosts || []).length}):{' '}
+                            <strong className="tabular-nums text-slate-900">{formatVnd(allowanceSum)}</strong>
+                          </span>
                         </div>
-                        {isItemsExpanded && (
-                          <div className="px-3 pb-3 pt-1 space-y-1.5 border-t border-slate-200/80">
-                            {taskItems.map((it, idx) => {
-                              const k = `${it.allocationId || it.productId || idx}`;
-                              const draftVal = progressDrafts[task.id]?.[k] ?? it.completedQty ?? 0;
-                              const qty = Number(it.qty || 0);
-                              return (
-                                <div key={k} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
-                                  <span className="font-medium text-slate-900">{it.productName || it.productId || it.allocationId}</span>
-                                  <div className="flex items-center gap-2 tabular-nums">
-                                    <span className="text-slate-500">Đã xong:</span>
-                                    {editable && task.constructionStatus === CONSTRUCTION_STATUSES.DANG_NHAN_LAM ? (
-                                      <input
-                                        type="number"
-                                        min="0"
-                                        max={qty}
-                                        value={draftVal}
-                                        onChange={(e) => {
-                                          const val = Math.max(0, Math.min(qty, Number(e.target.value || 0)));
-                                          setProgressDrafts((prev) => ({
-                                            ...prev,
-                                            [task.id]: { ...(prev[task.id] || {}), [k]: val }
-                                          }));
-                                        }}
-                                        className="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-xs text-right"
-                                      />
-                                    ) : (
-                                      <strong className="text-emerald-700">{it.completedQty ?? 0}</strong>
-                                    )}
-                                    <span className="text-slate-600">/ <strong>{qty}</strong> SP</span>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {task.constructionStatus === CONSTRUCTION_STATUSES.KHONG_LAM_DUOC && task.issueReason && (
-                    <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-900">
-                      <strong>Lý do Không làm được (phần chưa xong đã trả về Chưa giao):</strong> {task.issueReason}
-                    </div>
-                  )}
-
-                  {(task.allowanceExtraCosts || []).length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-800 font-semibold">
-                        <Wrench className="w-3 h-3" />
-                        Nhóm Có LĐ
-                      </span>
-                      {(task.allowanceExtraCosts || []).map((c) => (
-                        <span key={c.id} className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px]">
-                          {c.name}: <strong>{formatVnd(c.amount)}</strong>
+                        <span className="font-bold text-slate-900">
+                          Tổng CP thi công: <span className="tabular-nums text-blue-700">{formatVnd(task.totalConstructionCost || 0)}</span>
                         </span>
-                      ))}
-                    </div>
-                  )}
+                      </div>
 
-                  {task.usesExternalWorkers && (
-                    <div className="rounded-lg bg-purple-50/50 border border-purple-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="space-y-1">
-                        <div className="font-semibold text-purple-900">Danh sách Nhân công thuê ngoài (NCTM):</div>
-                        <div className="flex flex-wrap gap-2">
-                          {(task.externalWorkers || []).map((w, idx) => (
-                            <span key={idx} className="px-2 py-0.5 rounded bg-white border border-purple-200 text-slate-800">
-                              {w.fullName} — <strong>{w.phone}</strong>
+                      {/* Per-product progress inside this ticket */}
+                      {taskItems.length > 0 && (() => {
+                        const isItemsExpanded = expandedTicketItemIds.has(task.id);
+                        return (
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
+                            <div
+                              onClick={() => toggleExpandTicketItems(task.id)}
+                              className="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-100/70 transition-colors"
+                            >
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                                {isItemsExpanded ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-500" />}
+                                Hạng mục sản phẩm giao đội này ({taskItems.length} dòng)
+                              </span>
+                              {editable && task.constructionStatus === CONSTRUCTION_STATUSES.DANG_NHAN_LAM && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSaveTaskProgress(task);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <Save className="w-3 h-3" />
+                                  Lưu tiến độ
+                                </button>
+                              )}
+                            </div>
+                            {isItemsExpanded && (
+                              <div className="px-3 pb-3 pt-1 space-y-1.5 border-t border-slate-200/80">
+                                {taskItems.map((it, idx) => {
+                                  const k = `${it.allocationId || it.productId || idx}`;
+                                  const draftVal = progressDrafts[task.id]?.[k] ?? it.completedQty ?? 0;
+                                  const qty = Number(it.qty || 0);
+                                  return (
+                                    <div key={k} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
+                                      <span className="font-medium text-slate-900">{it.productName || it.productId || it.allocationId}</span>
+                                      <div className="flex items-center gap-2 tabular-nums">
+                                        <span className="text-slate-500">Đã xong:</span>
+                                        {editable && task.constructionStatus === CONSTRUCTION_STATUSES.DANG_NHAN_LAM ? (
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            max={qty}
+                                            value={draftVal}
+                                            onChange={(e) => {
+                                              const val = Math.max(0, Math.min(qty, Number(e.target.value || 0)));
+                                              setProgressDrafts((prev) => ({
+                                                ...prev,
+                                                [task.id]: { ...(prev[task.id] || {}), [k]: val }
+                                              }));
+                                            }}
+                                            className="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-xs text-right"
+                                          />
+                                        ) : (
+                                          <strong className="text-emerald-700">{it.completedQty ?? 0}</strong>
+                                        )}
+                                        <span className="text-slate-600">/ <strong>{qty}</strong> SP</span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {task.constructionStatus === CONSTRUCTION_STATUSES.KHONG_LAM_DUOC && task.issueReason && (
+                        <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-900">
+                          <strong>Lý do Không làm được (phần chưa xong đã trả về Chưa giao):</strong> {task.issueReason}
+                        </div>
+                      )}
+
+                      {(task.allowanceExtraCosts || []).length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-800 font-semibold">
+                            <Wrench className="w-3 h-3" />
+                            Nhóm Có LĐ
+                          </span>
+                          {(task.allowanceExtraCosts || []).map((c) => (
+                            <span key={c.id} className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px]">
+                              {c.name}: <strong>{formatVnd(c.amount)}</strong>
                             </span>
                           ))}
                         </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {latestCommitment ? (
-                          <AttachmentChip
-                            file={latestCommitment}
-                            scope="construction"
-                            entityId={task.id}
-                            ownerAssigneeId={task.assigneeId}
-                          />
-                        ) : (
-                          <span className="text-rose-700 font-medium">Chưa có Cam kết thanh toán</span>
-                        )}
-                        {(isLeader || (editable && !commitmentLocked)) && (
-                          <SmartFileUploader
-                            buttonLabel="Tải Cam kết"
-                            folderButtonLabel="Thư mục"
-                            hint=""
-                            onUploadFile={(file, meta) => handleUploadCommitmentFile(task.id, file, meta)}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  )}
+                      )}
 
-                  {/* Task note */}
-                  {task.note && (
-                    <div className="flex items-start gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700">
-                      <NotebookPen className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
-                      <div><strong>Ghi chú thi công:</strong> {task.note}</div>
-                    </div>
-                  )}
-
-                  {/* Status Actions (hidden once ticket is DA_XONG) */}
-                  {task.constructionStatus !== CONSTRUCTION_STATUSES.DA_XONG && (
-                    <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-slate-500">Chuyển trạng thái thi công:</span>
-                      {editable ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {task.constructionStatus !== CONSTRUCTION_STATUSES.DANG_NHAN_LAM && (
-                            <button
-                              type="button"
-                              onClick={() => onUpdateConstruction(task.id, { constructionStatus: CONSTRUCTION_STATUSES.DANG_NHAN_LAM })}
-                              className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
-                            >
-                              Đang nhận làm
-                            </button>
-                          )}
-                          {task.constructionStatus !== CONSTRUCTION_STATUSES.KHONG_LAM_DUOC && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenFailModal(task)}
-                              className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
-                            >
-                              Không làm được
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleMarkDone(task)}
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Đã xong &amp; Xác nhận bàn giao
-                          </button>
+                      {task.usesExternalWorkers && (
+                        <div className="rounded-lg bg-purple-50/50 border border-purple-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="space-y-1">
+                            <div className="font-semibold text-purple-900">Danh sách Nhân công thuê ngoài (NCTM):</div>
+                            <div className="flex flex-wrap gap-2">
+                              {(task.externalWorkers || []).map((w, idx) => (
+                                <span key={idx} className="px-2 py-0.5 rounded bg-white border border-purple-200 text-slate-800">
+                                  {w.fullName} — <strong>{w.phone}</strong>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {latestCommitment ? (
+                              <AttachmentChip
+                                file={latestCommitment}
+                                scope="construction"
+                                entityId={task.id}
+                                ownerAssigneeId={task.assigneeId}
+                              />
+                            ) : (
+                              <span className="text-rose-700 font-medium">Chưa có Cam kết thanh toán</span>
+                            )}
+                            {(isLeader || (editable && !commitmentLocked)) && (
+                              <SmartFileUploader
+                                buttonLabel="Tải Cam kết"
+                                folderButtonLabel="Thư mục"
+                                hint=""
+                                onUploadFile={(file, meta) => handleUploadCommitmentFile(task.id, file, meta)}
+                              />
+                            )}
+                          </div>
                         </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">Chỉ xem (phiếu giao cho người khác)</span>
+                      )}
+
+                      {/* Task note */}
+                      {task.note && (
+                        <div className="flex items-start gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700">
+                          <NotebookPen className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                          <div><strong>Ghi chú thi công:</strong> {task.note}</div>
+                        </div>
+                      )}
+
+                      {/* Status Actions (hidden once ticket is DA_XONG) */}
+                      {task.constructionStatus !== CONSTRUCTION_STATUSES.DA_XONG && (
+                        <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs text-slate-500">Chuyển trạng thái thi công:</span>
+                          {editable ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {task.constructionStatus !== CONSTRUCTION_STATUSES.DANG_NHAN_LAM && (
+                                <button
+                                  type="button"
+                                  onClick={() => onUpdateConstruction(task.id, { constructionStatus: CONSTRUCTION_STATUSES.DANG_NHAN_LAM })}
+                                  className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  Đang nhận làm
+                                </button>
+                              )}
+                              {task.constructionStatus !== CONSTRUCTION_STATUSES.KHONG_LAM_DUOC && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenFailModal(task)}
+                                  className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  Không làm được
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleMarkDone(task)}
+                                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Đã xong &amp; Xác nhận bàn giao
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Chỉ xem (phiếu giao cho người khác)</span>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -1072,7 +1166,7 @@ export default function Step4ConstructionPanel({
                 type="text"
                 value={form.workTitle}
                 onChange={(e) => setForm({ ...form, workTitle: e.target.value })}
-                placeholder="Để trống sẽ tự đặt theo sản phẩm đã chọn..."
+                placeholder="Để trống sẽ tự đặt: Lắp đặt <Tên SP> tại <Điểm lắp đặt>"
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
               />
             </div>
@@ -1299,6 +1393,26 @@ export default function Step4ConstructionPanel({
           onClose={() => setShowImport(false)}
         />
       )}
+
+      {detailTaskId && (() => {
+        const detailTask = constructions.find((c) => c.id === detailTaskId);
+        if (!detailTask) return null;
+        const linkedBatch = (detailTask.deliveryBatchId ? delMap.get(detailTask.deliveryBatchId) : null)
+          || (detailTask.procurementBatchId ? procMap.get(detailTask.procurementBatchId) : null);
+        return (
+          <Step3ConstructionDetailModal
+            task={detailTask}
+            linkedBatch={linkedBatch}
+            locations={projectLocations}
+            partners={partners}
+            users={users}
+            exporting={exportingTaskId === detailTask.id}
+            onExportHandover={() => handleExportTaskHandover(detailTask, linkedBatch)}
+            onUploadCommitmentFile={(file, meta) => handleUploadCommitmentFile(detailTask.id, file, meta)}
+            onClose={() => setDetailTaskId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

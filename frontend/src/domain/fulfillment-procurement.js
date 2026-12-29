@@ -16,6 +16,10 @@ import {
 } from './bidding-common.js';
 import { PARTNER_TYPES, assertValidPartnerReference, isLeafLocation } from './partners-locations.js';
 import { ORIGIN_TYPES, validateOriginType } from './products.js';
+import { formatDateDdMmYyyy } from '../utils/dateTimeDefaults.js';
+
+const MAX_FULL_TITLE_ITEMS = 3;
+const COMPACT_TITLE_LEAD_COUNT = 2;
 
 export const PROCUREMENT_ROLES = Object.freeze({
   NGUOI_MUA_HANG: 'NGUOI_MUA_HANG',
@@ -591,27 +595,186 @@ export function updateProcurementBatch(
  * @param {Array<{productName?: string, name?: string}>} items
  * @returns {string}
  */
-export function formatProcurementOrderTitle(items = []) {
+function extractUniqueProductNames(items) {
   if (!Array.isArray(items) || items.length === 0) {
-    return '';
+    return [];
   }
   const names = [];
   const seen = new Set();
   for (const item of items) {
-    if (!item || typeof item !== 'object') continue;
+    if (!item || typeof item !== 'object') {
+      continue;
+    }
     const raw = typeof item.productName === 'string'
       ? item.productName
       : (typeof item.name === 'string' ? item.name : '');
     const cleaned = raw.trim();
-    if (!cleaned || seen.has(cleaned)) continue;
+    if (!cleaned || seen.has(cleaned)) {
+      continue;
+    }
     seen.add(cleaned);
     names.push(cleaned);
   }
+  return names;
+}
+
+function summarizeProductNames(names) {
   if (names.length === 0) {
     return '';
   }
-  if (names.length <= 3) {
-    return `Đơn đặt ${names.join(', ')}`;
+  if (names.length <= MAX_FULL_TITLE_ITEMS) {
+    return names.join(', ');
   }
-  return `Đơn đặt ${names[0]}, ${names[1]} & ${names.length - 2} mặt hàng khác`;
+  return `${names[0]}, ${names[1]} & ${names.length - COMPACT_TITLE_LEAD_COUNT} mặt hàng khác`;
+}
+
+/**
+ * Tạo tiêu đề Đơn nhập mua (Bước 1) theo Tên hàng hóa và ngày đặt (không chèn số lượng).
+ * @param {Array<{productName?: string, name?: string}>} items
+ * @param {string} [orderedAt]
+ * @returns {string}
+ */
+export function formatProcurementOrderTitle(items = [], orderedAt = '') {
+  const summary = summarizeProductNames(extractUniqueProductNames(items));
+  if (!summary) {
+    return '';
+  }
+  const dateLabel = formatDateDdMmYyyy(orderedAt);
+  return dateLabel ? `Đơn nhập mua ${summary} - ${dateLabel}` : `Đơn nhập mua ${summary}`;
+}
+
+/**
+ * Tạo tiêu đề Đợt Giao nhận (Bước 2) gắn ngữ cảnh Đợt + Hàng hóa + Ngày đặt B1 + Người mua B1.
+ * @param {{items?: Array, waveNumber?: number, orderedAt?: string, buyerName?: string}} [options]
+ * @returns {string}
+ */
+export function formatDeliveryOrderTitle(options = {}) {
+  if (!options || typeof options !== 'object') {
+    return '';
+  }
+  const summary = summarizeProductNames(extractUniqueProductNames(options.items));
+  if (!summary) {
+    return '';
+  }
+  const wave = Number.isInteger(options.waveNumber) && options.waveNumber > 0
+    ? options.waveNumber
+    : 1;
+  const parts = [`Đợt ${wave}`, `Giao nhận ${summary}`];
+  const dateLabel = formatDateDdMmYyyy(options.orderedAt);
+  if (dateLabel) {
+    parts.push(`Đặt mua ngày ${dateLabel}`);
+  }
+  const buyer = typeof options.buyerName === 'string' ? options.buyerName.trim() : '';
+  if (buyer) {
+    parts.push(`Mua bởi: ${buyer}`);
+  }
+  return parts.join(' - ');
+}
+
+/**
+ * Tạo tiêu đề Phiếu thi công lắp đặt (Bước 3) theo Tên hàng hóa và Điểm lắp đặt.
+ * @param {{items?: Array, locationName?: string}} [options]
+ * @returns {string}
+ */
+export function formatConstructionTaskTitle(options = {}) {
+  if (!options || typeof options !== 'object') {
+    return '';
+  }
+  const summary = summarizeProductNames(extractUniqueProductNames(options.items));
+  if (!summary) {
+    return '';
+  }
+  const location = typeof options.locationName === 'string' ? options.locationName.trim() : '';
+  return location ? `Lắp đặt ${summary} tại ${location}` : `Lắp đặt ${summary}`;
+}
+
+function countProcurementItemMeta(batchItems = [], batch = {}, allocMap = new Map(), productMap = new Map()) {
+  const counts = {
+    VAT: 0,
+    TRUC_TIEP: 0,
+    KHONG_CO: 0,
+    HD_VAO: 0,
+    CO_CQ: 0,
+    GTCNXX: 0,
+    WARRANTY: 0,
+    INSTALL: 0,
+    NON_INSTALL: 0
+  };
+  if (!Array.isArray(batchItems) || batchItems.length === 0) {
+    return counts;
+  }
+  for (const it of batchItems) {
+    if (!it || typeof it !== 'object') continue;
+    const tax = it.taxType || batch?.taxType || 'VAT';
+    if (tax === 'TRUC_TIEP') counts.TRUC_TIEP += 1;
+    else if (tax === 'KHONG_CO') counts.KHONG_CO += 1;
+    else counts.VAT += 1;
+
+    const rawDocs = Array.isArray(it.expectedDocTypes)
+      ? it.expectedDocTypes
+      : (Array.isArray(batch?.expectedDocTypes) ? batch.expectedDocTypes : []);
+    const docSet = new Set(rawDocs.map((d) => (d === 'CO' || d === 'CQ' ? 'CO_CQ' : d)));
+    if (docSet.has('HD_VAO')) counts.HD_VAO += 1;
+    if (docSet.has('CO_CQ')) counts.CO_CQ += 1;
+    if (docSet.has('GTCNXX')) counts.GTCNXX += 1;
+
+    const w = it.hasWarranty !== undefined ? Boolean(it.hasWarranty) : Boolean(batch?.hasWarranty);
+    if (w) counts.WARRANTY += 1;
+
+    const alloc = it.allocationId ? allocMap.get(it.allocationId) : null;
+    const prod = productMap.get(it.productId || alloc?.productId);
+    const needsInstall = it.requiresInstallation !== undefined
+      ? it.requiresInstallation !== false
+      : (prod ? prod.defaultRequiresInstallation !== false : batch?.requiresInstallation !== false);
+    if (needsInstall) counts.INSTALL += 1;
+    else counts.NON_INSTALL += 1;
+  }
+  return counts;
+}
+
+/**
+ * Tổng hợp các badge tóm tắt Thuế, Hồ sơ chứng từ và Bảo hành của 1 đơn nhập mua (không lẫn trạng thái lắp đặt).
+ * @param {Array} batchItems
+ * @param {object} [batch]
+ * @param {Map} [allocMap]
+ * @param {Map} [productMap]
+ * @returns {Array<{label: string, cls: string}>}
+ */
+export function summarizeProcurementItemsMeta(
+  batchItems = [],
+  batch = {},
+  allocMap = new Map(),
+  productMap = new Map()
+) {
+  const counts = countProcurementItemMeta(batchItems, batch, allocMap, productMap);
+  const parts = [];
+  if (counts.VAT > 0) parts.push({ label: `${counts.VAT} VAT`, cls: 'bg-slate-100 text-slate-700 border-slate-200' });
+  if (counts.TRUC_TIEP > 0) parts.push({ label: `${counts.TRUC_TIEP} Thu trực tiếp`, cls: 'bg-amber-50 text-amber-800 border-amber-200' });
+  if (counts.KHONG_CO > 0) parts.push({ label: `${counts.KHONG_CO} Không thuế`, cls: 'bg-slate-50 text-slate-500 border-slate-200' });
+  if (counts.HD_VAO > 0) parts.push({ label: `${counts.HD_VAO} HĐ vào`, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' });
+  if (counts.CO_CQ > 0) parts.push({ label: `${counts.CO_CQ} CO-CQ`, cls: 'bg-purple-50 text-purple-700 border-purple-200' });
+  if (counts.GTCNXX > 0) parts.push({ label: `${counts.GTCNXX} CN xuất xưởng`, cls: 'bg-teal-50 text-teal-700 border-teal-200' });
+  if (counts.WARRANTY > 0) parts.push({ label: `${counts.WARRANTY} Có BH`, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' });
+  return parts;
+}
+
+/**
+ * Tổng hợp các badge trạng thái Có LĐ / Không LĐ của đơn nhập mua (tách riêng khỏi cụm chứng từ).
+ * @param {Array} batchItems
+ * @param {object} [batch]
+ * @param {Map} [allocMap]
+ * @param {Map} [productMap]
+ * @returns {Array<{label: string, cls: string}>}
+ */
+export function summarizeProcurementInstallMeta(
+  batchItems = [],
+  batch = {},
+  allocMap = new Map(),
+  productMap = new Map()
+) {
+  const counts = countProcurementItemMeta(batchItems, batch, allocMap, productMap);
+  const parts = [];
+  if (counts.INSTALL > 0) parts.push({ label: `${counts.INSTALL} Có LĐ`, cls: 'bg-blue-50 text-blue-700 border-blue-200' });
+  if (counts.NON_INSTALL > 0) parts.push({ label: `${counts.NON_INSTALL} Không LĐ`, cls: 'bg-slate-100 text-slate-600 border-slate-200' });
+  return parts;
 }

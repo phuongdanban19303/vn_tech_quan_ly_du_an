@@ -2,7 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Upload, CheckCircle2, AlertTriangle, Warehouse, MapPin, Building2, FileText, ChevronDown, ChevronRight, FileSpreadsheet, Eye, Trash2, ArrowRightCircle, NotebookPen, Truck, Phone, UserCheck, Pencil, Search, X } from 'lucide-react';
 import { DELIVERY_STATUSES, TEMP_TRANSFER_STATUSES } from '../../domain/fulfillment-delivery.js';
-import { DELIVERY_DESTINATION_TYPES } from '../../domain/fulfillment-procurement.js';
+import {
+  DELIVERY_DESTINATION_TYPES,
+  formatDeliveryOrderTitle
+} from '../../domain/fulfillment-procurement.js';
 import {
   PARTNER_TYPES,
   getLeafLocations,
@@ -17,22 +20,18 @@ import {
 import { summarizeStep2DeliveryQuantities } from '../../domain/fulfillment-construction.js';
 import { IMPORT_ENTITY_TYPES } from '../../domain/excel-bulk-import.js';
 import { formatVnd } from '../../utils/formatters.js';
+import { formatDateDdMmYyyy } from '../../utils/dateTimeDefaults.js';
 import { useFileViewer } from '../../contexts/FileViewerContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
-import { isDocumentApprovedLocked } from '../../domain/auth-rbac.js';
 import { prepareUploadedFilePayload } from '../../utils/fileStorage.js';
 import SmartFileUploader from '../Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../Common/AttachmentFolderTree.jsx';
 import LocationTreeSelect from '../Common/LocationTreeSelect.jsx';
 import ExcelImportModal from '../Common/ExcelImportModal.jsx';
-
-const STATUS_META = {
-  [DELIVERY_STATUSES.SCHEDULED]: { label: 'Lên lịch giao', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
-  [DELIVERY_STATUSES.IN_DELIVERY]: { label: 'Đang giao hàng', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  [DELIVERY_STATUSES.DELIVERED]: { label: 'Đã bàn giao', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
-};
+import Step2DeliveryDetailModal from './Step2DeliveryDetailModal.jsx';
+import Step2HandoverReceiptBox from './Step2HandoverReceiptBox.jsx';
 
 const FORWARD_STATUS_META = {
   pending: { label: 'Chờ chuyển đến điểm lắp đặt', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -74,6 +73,27 @@ export default function Step2DeliveryPanel({
   const allocMap = new Map(allocations.map((a) => [a.id, a]));
   const linkedProcIds = new Set((deliveries || []).map((d) => d?.procurementBatchId).filter(Boolean));
   const pendingProcurements = (procurements || []).filter((p) => p && !linkedProcIds.has(p.id));
+
+  const buildDefaultDeliveryTitle = (proc, itemsList = null, waveOffset = 1) => {
+    if (!proc) return '';
+    const existingCount = (deliveries || []).filter((d) => d?.procurementBatchId === proc.id).length;
+    const rawItems = Array.isArray(itemsList) && itemsList.length > 0 ? itemsList : (proc.items || []);
+    const namedItems = rawItems.map((it) => ({
+      ...it,
+      productName: it?.productName || productMap.get(it?.productId)?.name || ''
+    }));
+    const buyerName = proc.assigneeId ? (userMap.get(proc.assigneeId)?.fullName || '') : '';
+    return (
+      formatDeliveryOrderTitle({
+        items: namedItems,
+        waveNumber: existingCount + waveOffset,
+        orderedAt: proc.orderedAt,
+        buyerName
+      }) ||
+      proc.batchName ||
+      `Lô ${proc.code}`
+    );
+  };
 
   const getDriversForSupplier = (supplierId) => {
     const supplier = supplierId ? supplierMap.get(supplierId) : null;
@@ -118,6 +138,16 @@ export default function Step2DeliveryPanel({
   const [distPlannedAt, setDistPlannedAt] = useState(new Date().toISOString().slice(0, 10));
   const [distRows, setDistRows] = useState([]);
   const [distReceipts, setDistReceipts] = useState([]);
+  const [expandedCardIds, setExpandedCardIds] = useState(() => new Set());
+  const toggleExpandCard = (delId) => {
+    setExpandedCardIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(delId)) next.delete(delId);
+      else next.add(delId);
+      return next;
+    });
+  };
+  const [detailDeliveryId, setDetailDeliveryId] = useState(null);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [expandedPendingIds, setExpandedPendingIds] = useState(() => new Set());
   const [expandedReceiptIds, setExpandedReceiptIds] = useState(() => new Set());
@@ -156,6 +186,7 @@ export default function Step2DeliveryPanel({
     }
   }, [focusTarget?.targetId, focusTarget?.stamp]);
   const readyHubBatches = getReadyToDistributeBatches(procurements, deliveries);
+  const detailDelivery = detailDeliveryId ? deliveries.find((d) => d.id === detailDeliveryId) || null : null;
 
   const handleOpenDistribute = (batch) => {
     setErrorMsg('');
@@ -262,7 +293,7 @@ export default function Step2DeliveryPanel({
         payloadRows.push({
           code: nextCode,
           procurementBatchId: distributeBatch.id,
-          batchName: distributeBatch.batchName || `Lô ${distributeBatch.code}`,
+          batchName: buildDefaultDeliveryTitle(distributeBatch, rowItems, i + 1),
           requiresInstallation: distributeBatch.requiresInstallation !== false,
           assigneeId: distAssigneeId || users[0]?.id || '',
           locationNodeId: r.locationNodeId,
@@ -398,7 +429,7 @@ export default function Step2DeliveryPanel({
       await onCreateDelivery({
         code: generateNextDeliveryCode(),
         procurementBatchId: proc.id,
-        batchName: proc.batchName || `Lô ${proc.code}`,
+        batchName: buildDefaultDeliveryTitle(proc, payloadItems),
         requiresInstallation: proc.requiresInstallation !== false,
         assigneeId: nextAssigneeId,
         deliveryDestinationType: destType,
@@ -438,7 +469,7 @@ export default function Step2DeliveryPanel({
       locationNodeId: targetProc?.destinationLocationNodeId || prev.locationNodeId || leafLocations[0]?.id || '',
       hubLocationNote: targetProc?.hubLocationNote || (inheritedDestType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE ? 'Kho chính Công ty' : ''),
       procurementBatchId: targetProc?.id || '',
-      batchName: targetProc?.batchName || '',
+      batchName: targetProc ? buildDefaultDeliveryTitle(targetProc, targetProc.items) : '',
       requiresInstallation: targetProc ? targetProc.requiresInstallation !== false : true,
       senderContactName: defaultDriver?.contactName || '',
       senderContactPhone: defaultDriver?.phone || '',
@@ -517,7 +548,7 @@ export default function Step2DeliveryPanel({
       setForm((prev) => ({
         ...prev,
         procurementBatchId: procId,
-        batchName: selected.batchName || `Lô ${selected.code}`,
+        batchName: buildDefaultDeliveryTitle(selected, selected.items),
         deliveryDestinationType: destType,
         locationNodeId: selected.destinationLocationNodeId || (destType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE ? (leafLocations[0]?.id || '') : ''),
         hubLocationNote: selected.hubLocationNote || (destType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE ? 'Kho chính Công ty' : ''),
@@ -570,10 +601,15 @@ export default function Step2DeliveryPanel({
           tempTransferStatus: offQty > 0 ? (sp.tempTransferStatus || TEMP_TRANSFER_STATUSES.IN_TEMP_WAREHOUSE) : TEMP_TRANSFER_STATUSES.NONE
         };
       });
+      const linkedProc = form.procurementBatchId ? procMap.get(form.procurementBatchId) : null;
+      const resolvedBatchName = form.batchName.trim()
+        || (linkedProc ? buildDefaultDeliveryTitle(linkedProc, payloadItems) : '')
+        || formatDeliveryOrderTitle({ items: payloadItems, waveNumber: 1 })
+        || `Giao nhận ${form.code}`;
       if (editingDelivery) {
         await onUpdateDelivery(editingDelivery.id, {
           procurementBatchId: form.procurementBatchId || null,
-          batchName: form.batchName,
+          batchName: resolvedBatchName,
           requiresInstallation: form.requiresInstallation,
           assigneeId: form.assigneeId,
           deliveryDestinationType: form.deliveryDestinationType,
@@ -598,7 +634,7 @@ export default function Step2DeliveryPanel({
       await onCreateDelivery({
         code: form.code,
         procurementBatchId: form.procurementBatchId || null,
-        batchName: form.batchName,
+        batchName: resolvedBatchName,
         requiresInstallation: form.requiresInstallation,
         assigneeId: form.assigneeId,
         deliveryDestinationType: form.deliveryDestinationType,
@@ -928,7 +964,7 @@ export default function Step2DeliveryPanel({
         }
 
         return (
-          <div className="space-y-3">
+          <div className="space-y-2">
             {unifiedEntries.map((entry) => {
               if (entry.kind === 'pending') {
                 const proc = entry.proc;
@@ -1134,102 +1170,327 @@ export default function Step2DeliveryPanel({
             const loc = locMap.get(del.locationNodeId);
             const assignee = userMap.get(del.assigneeId);
             const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) : null;
-            const statusInfo = STATUS_META[del.status] || STATUS_META.scheduled;
             const sitePct = del.siteReceivedPercent ?? 100;
             const offsitePct = del.offsiteStoredPercent ?? 0;
             const delItems = Array.isArray(del.items) ? del.items : [];
+            const totalQty = delItems.reduce((s, it) => s + Number(it.totalDeliveredQty || 0), 0);
             const inTempQty = delItems.reduce(
               (s, it) => s + (it.tempTransferStatus === TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE ? 0 : Number(it.offsiteStoredQty || 0)),
               0
             );
+            const atSiteQty = Math.max(0, totalQty - inTempQty);
+            const computedSitePct = totalQty > 0 ? Math.round((atSiteQty * 100) / totalQty) : sitePct;
+            const computedTempPct = totalQty > 0 ? Math.max(0, 100 - computedSitePct) : offsitePct;
             const isHubDestination = del.deliveryDestinationType !== DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE;
             const hasTempItems = inTempQty > 0 || (delItems.length === 0 && offsitePct > 0);
             const requiresWarehouseReceiveStep = isHubDestination || hasTempItems;
-            const statusBadgeLabel = del.status === DELIVERY_STATUSES.DELIVERED
-              ? (requiresWarehouseReceiveStep && del.forwardStatus !== 'delivered' ? 'Đã nhận' : 'Đã bàn giao')
-              : statusInfo.label;
+            const isDelivered = del.status === DELIVERY_STATUSES.DELIVERED;
+            const deliveredBadgeLabel = requiresWarehouseReceiveStep && del.forwardStatus !== 'delivered'
+              ? 'Đã nhận'
+              : 'Đã bàn giao';
             const confirmBtnLabel = requiresWarehouseReceiveStep ? 'Đã nhận' : 'Đã bàn giao';
             const extraSum = (del.extraCosts || []).reduce((s, c) => s + (c.amount || 0), 0);
             const needsInstall = del.requiresInstallation !== false;
             const editable = canEditTask(del);
-            const latestReceipt = (del.handoverReceiptFiles || []).length > 0
-              ? del.handoverReceiptFiles[del.handoverReceiptFiles.length - 1]
-              : null;
-            const receiptLocked = latestReceipt ? isDocumentApprovedLocked(latestReceipt) : false;
+            const receiptFiles = Array.isArray(del.handoverReceiptFiles) ? del.handoverReceiptFiles : [];
+            const hasReceivedReceipt = receiptFiles.some(
+              (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
+            );
+            const deliveryDateLabel = formatDateDdMmYyyy(del.deliveredAt || del.plannedDeliveryAt)
+              || del.deliveredAt
+              || del.plannedDeliveryAt
+              || '—';
+            const isCardExpanded = expandedCardIds.has(del.id);
+            const isReceiptOpen = expandedReceiptIds.has(del.id);
+            const showForwardPanel = isDelivered && (
+              isHubDestination ||
+              hasTempItems ||
+              Boolean(del.forwardLocationNodeId || del.forwardCarrierName)
+            );
+            const fwdMeta = FORWARD_STATUS_META[del.forwardStatus || 'pending'] || FORWARD_STATUS_META.pending;
 
             const isFocused = focusTarget?.targetId === del.id;
+            const destBadge = del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE
+              ? {
+                Icon: Building2,
+                cls: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+                label: `TH2 · Về Kho Công ty: ${del.hubLocationNote || 'Kho chính Công ty'}`
+              }
+              : del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB
+                ? {
+                  Icon: Warehouse,
+                  cls: 'bg-amber-50 text-amber-800 border-amber-200',
+                  label: `TH3 · Điểm tập kết khác: ${del.hubLocationNote || 'Kho tập kết'}`
+                }
+                : {
+                  Icon: MapPin,
+                  cls: 'bg-sky-50 text-sky-800 border-sky-200',
+                  label: `TH1 · Điểm lắp đặt: ${loc?.name || del.locationNodeId || 'Điểm trường'}`
+                };
+            const DestIcon = destBadge.Icon;
             return (
               <div
                 key={del.id}
                 id={`del-card-${del.id}`}
-                className={`bg-white rounded-xl p-4 space-y-3 transition ${
+                className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${
                   isFocused ? 'border-2 border-blue-500 ring-4 ring-blue-100' : 'border border-slate-200'
                 }`}
               >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-slate-500">{del.code}</span>
-                      <span className="text-sm font-bold text-slate-900">
-                        {del.batchName || linkedProc?.batchName || `Lô giao nhận ${del.code}`}
-                      </span>
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${statusInfo.cls}`}>
-                        <span aria-hidden="true" className="text-[9px]">●</span>
-                        {statusBadgeLabel}
-                      </span>
-                      {!isLeader && (
-                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${editable ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
-                          {editable ? 'Việc của bạn' : 'Chỉ xem'}
+                {/* Clean 2-Row Compact Header */}
+                <div className="space-y-1.5">
+                  {/* Row 1: Title + Status Pill <-> Action Buttons + Cost Chip */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        aria-expanded={isCardExpanded}
+                        aria-label={`Mở chi tiết đợt giao nhận ${del.code}`}
+                        onClick={() => toggleExpandCard(del.id)}
+                        className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
+                      >
+                        {isCardExpanded ? (
+                          <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
+                          {del.code}
+                        </span>
+                        <span className="text-sm font-bold text-slate-900">
+                          {del.batchName || linkedProc?.batchName || `Lô giao nhận ${del.code}`}
+                        </span>
+                      </button>
+
+                      {/* Only display Đã bàn giao / Đã nhận pill when delivered */}
+                      {isDelivered && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                          <span aria-hidden="true" className="text-[9px]">●</span>
+                          {deliveredBadgeLabel}
                         </span>
                       )}
-                      <span className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-600 text-[11px] font-medium">
-                        {needsInstall ? 'Có lắp đặt' : 'Không lắp đặt'}
-                      </span>
-                      {offsitePct > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
-                          <Warehouse className="w-3 h-3" />
-                          Gửi kho tạm: {offsitePct}%
+                      {!isLeader && (
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-medium ${editable ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
+                          {editable ? 'Việc của bạn' : 'Chỉ xem'}
                         </span>
                       )}
                     </div>
 
-                    <div className="text-xs text-slate-700 flex flex-wrap items-center gap-1.5">
-                      {del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.COMPANY_WAREHOUSE ? (
-                        <>
-                          <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                          <strong>TH2 · Về Kho Công ty: {del.hubLocationNote || 'Kho chính Công ty'}</strong>
-                        </>
-                      ) : del.deliveryDestinationType === DELIVERY_DESTINATION_TYPES.OTHER_HUB ? (
-                        <>
-                          <Warehouse className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <strong>TH3 · Điểm tập kết khác: {del.hubLocationNote || 'Kho tập kết'}</strong>
-                        </>
-                      ) : (
-                        <>
-                          <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                          <strong>TH1 · Điểm lắp đặt: {loc?.name || del.locationNodeId || 'Điểm trường'}</strong>
-                        </>
-                      )}
-                    </div>
-                    <div className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
-                      <strong>Người phụ trách nhận:</strong>
-                      {isLeader ? (
-                        <select
-                          aria-label={`Phụ trách giao nhận ${del.code}`}
-                          value={del.assigneeId || ''}
-                          onChange={(e) => handleReassignAssignee(del.id, e.target.value)}
-                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-800"
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setDetailDeliveryId(del.id)}
+                        aria-label={`Xem chi tiết đợt giao nhận ${del.code}`}
+                        title="Xem chi tiết đợt giao nhận"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <Eye className="w-3 h-3" /> Xem chi tiết
+                      </button>
+                      {(isLeader || editable) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(del)}
+                          aria-label={`Sửa đợt giao nhận ${del.code}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
                         >
-                          {users.filter((u) => u.active !== false).map((u) => (
-                            <option key={u.id} value={u.id}>{u.fullName}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span>{assignee?.fullName || del.assigneeId}</span>
+                          <Pencil className="w-3 h-3" /> Sửa
+                        </button>
                       )}
-                      <span>• Ngày giao: <strong>{del.deliveredAt || del.plannedDeliveryAt || '—'}</strong></span>
-                      {linkedProc && <span className="ml-1 text-slate-500">• Từ đơn B1: <strong>{linkedProc.code}</strong></span>}
+                      {onDeleteDelivery && (isLeader || (del.createdBy && del.createdBy === currentUser?.id)) && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: 'Xác nhận xóa đợt giao nhận',
+                              message: `Bạn có chắc chắn muốn xóa đợt giao nhận "${del.batchName || del.code}"?`
+                            });
+                            if (ok) await onDeleteDelivery(del.id);
+                          }}
+                          aria-label={`Xóa đợt giao nhận ${del.code}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> Xóa
+                        </button>
+                      )}
+                      {editable && !isDelivered && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkDelivered(del)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          {confirmBtnLabel}
+                        </button>
+                      )}
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">CP giao nhận:</span>
+                        <span className="font-bold text-blue-900 tabular-nums">{formatVnd(del.totalDeliveryCost || 0)}</span>
+                      </div>
                     </div>
+                  </div>
+
+                  {/* Row 2: Destination Pill + Date + Counts + Install/Receipt <-> Assignee */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pl-5 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 flex-1">
+                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border font-semibold ${destBadge.cls}`}>
+                        <DestIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{destBadge.label}</span>
+                      </span>
+                      {linkedProc && (
+                        <span className="text-[11px] text-slate-500">
+                          Từ đơn B1: <strong className="font-mono text-slate-700">{linkedProc.code}</strong>
+                        </span>
+                      )}
+                      <span className="text-[11px] text-slate-600">
+                        Ngày giao: <strong className="text-slate-800">{deliveryDateLabel}</strong>
+                      </span>
+                      <span className="text-[11px] text-slate-600 tabular-nums">
+                        Tại điểm nhận:{' '}
+                        <strong className="text-emerald-700">
+                          {totalQty > 0 ? `${atSiteQty}/${totalQty} SP (${computedSitePct}%)` : `${computedSitePct}%`}
+                        </strong>
+                      </span>
+                      {(inTempQty > 0 || (totalQty === 0 && offsitePct > 0)) && (
+                        <span className="text-[11px] text-amber-700 font-semibold tabular-nums">
+                          Gửi kho tạm: {totalQty > 0 ? `${inTempQty}/${totalQty} SP (${computedTempPct}%)` : `${computedTempPct}%`}
+                        </span>
+                      )}
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${needsInstall ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                        {needsInstall ? 'Có LĐ' : 'Không LĐ'}
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                        receiptFiles.length > 0
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-50 text-slate-500 border-slate-200'
+                      }`}>
+                        Biên bản: {hasReceivedReceipt ? 'Đã nhận' : (receiptFiles.length > 0 ? `${receiptFiles.length} file` : 'Chưa có')}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-end shrink-0">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                        <strong>Người phụ trách nhận</strong>
+                        {isLeader ? (
+                          <select
+                            aria-label={`Phụ trách giao nhận ${del.code}`}
+                            value={del.assigneeId || ''}
+                            onChange={(e) => handleReassignAssignee(del.id, e.target.value)}
+                            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800"
+                          >
+                            {users.filter((u) => u.active !== false).map((u) => (
+                              <option key={u.id} value={u.id}>{u.fullName}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="font-semibold text-slate-800">{assignee?.fullName || del.assigneeId}</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Outer Forward Transfer Strip (visible without expanding card for TH2 / TH3 / temp storage) */}
+                {showForwardPanel && (() => {
+                  const fwdLoc = (del.forwardLocationNodeId || (!isHubDestination ? del.locationNodeId : null))
+                    ? locMap.get(del.forwardLocationNodeId || del.locationNodeId)
+                    : null;
+                  const fwdUser = del.forwardAssigneeId ? userMap.get(del.forwardAssigneeId) : null;
+                  const canEditForward = isLeader || editable || (currentUser?.id && currentUser.id === del.forwardAssigneeId);
+                  const fwdDateLabel = formatDateDdMmYyyy(del.forwardPlannedAt) || del.forwardPlannedAt;
+                  return (
+                    <div className="pl-5">
+                      <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 px-3 py-2 space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-indigo-900 inline-flex items-center gap-1">
+                              <Truck className="w-3.5 h-3.5 text-indigo-600" />
+                              {getForwardTitle(del)}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${fwdMeta.cls}`}>
+                              {fwdMeta.label}
+                            </span>
+                          </div>
+                          {canEditForward && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenForwardModal(del)}
+                                className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                {del.forwardCarrierName || del.forwardLocationNodeId ? 'Cập nhật chuyển hàng' : 'Điền thông tin chuyển hàng'}
+                              </button>
+                              {del.forwardStatus !== 'delivered' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkForwardDelivered(del)}
+                                  aria-label={`Đã bàn giao chuyển tiếp ${del.code}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  Đã bàn giao
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-700">
+                          <span>
+                            <strong>Điểm lắp đặt đích:</strong>{' '}
+                            {fwdLoc?.name || del.forwardLocationNodeId || <span className="text-amber-700">Chưa chọn</span>}
+                          </span>
+                          <span>
+                            <strong>Đơn vị / Người vận chuyển:</strong>{' '}
+                            {del.forwardCarrierName || <span className="text-amber-700">Chưa điền</span>}
+                            {del.forwardCarrierPhone && ` (${del.forwardCarrierPhone})`}
+                          </span>
+                          <span>
+                            <strong>Người phụ trách chuyển hàng:</strong>{' '}
+                            {fwdUser?.fullName || del.forwardAssigneeId || <span className="text-amber-700">Chưa gán</span>}
+                          </span>
+                          {Number(del.forwardShippingCost || 0) > 0 && (
+                            <span>
+                              <strong>CP vận chuyển bổ sung:</strong> {formatVnd(del.forwardShippingCost)}
+                            </span>
+                          )}
+                          {fwdDateLabel && (
+                            <span>
+                              <strong>Ngày chuyển:</strong> {fwdDateLabel}
+                            </span>
+                          )}
+                        </div>
+                        {del.forwardNote && (
+                          <div className="inline-flex items-start gap-1 text-[11px] text-slate-700">
+                            <NotebookPen className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
+                            <span>{del.forwardNote}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Collapsible Dropdown Body */}
+                {isCardExpanded && (
+                  <div className="space-y-2.5 pt-2.5 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                      {linkedProc && (
+                        <span>
+                          Từ đơn B1: <strong>{linkedProc.code}</strong> ({linkedProc.batchName})
+                        </span>
+                      )}
+                      <span>
+                        Vận chuyển: <strong className="text-slate-800 tabular-nums">{formatVnd(del.shippingCost || 0)}</strong>
+                      </span>
+                      <span>
+                        Phát sinh ({(del.extraCosts || []).length} khoản):{' '}
+                        <strong className="text-slate-800 tabular-nums">{formatVnd(extraSum)}</strong>
+                      </span>
+                      {(del.extraCosts || []).map((ec) => (
+                        <span key={ec.id} className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
+                          {ec.name}: <strong>{formatVnd(ec.amount)}</strong>
+                        </span>
+                      ))}
+                    </div>
+
                     {(() => {
                       const delDrivers = getDriversForSupplier(linkedProc?.supplierId);
                       const targetLocId = del.locationNodeId || linkedProc?.destinationLocationNodeId || del.forwardLocationNodeId;
@@ -1405,368 +1666,129 @@ export default function Step2DeliveryPanel({
                         </div>
                       );
                     })()}
-                  </div>
 
-                  {/* Cost Summary Box */}
-                  <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs min-w-[210px] space-y-0.5">
-                    <div className="flex justify-between text-slate-600">
-                      <span>Vận chuyển:</span>
-                      <span className="tabular-nums font-medium">{formatVnd(del.shippingCost || 0)}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Phát sinh ({(del.extraCosts || []).length} khoản):</span>
-                      <span className="tabular-nums font-medium">{formatVnd(extraSum)}</span>
-                    </div>
-                    <div className="flex justify-between border-t border-slate-200 pt-1 font-bold text-slate-900">
-                      <span>Tổng CP giao nhận:</span>
-                      <span className="tabular-nums text-blue-700">{formatVnd(del.totalDeliveryCost || 0)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Compact Quantity & Percentage Summary (No cluttered progress bar) */}
-                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2">
-                  {(() => {
-                    const delItems = Array.isArray(del.items) ? del.items : [];
-                    const totalQty = delItems.reduce((s, it) => s + Number(it.totalDeliveredQty || 0), 0);
-                    const inTempQty = delItems.reduce(
-                      (s, it) => s + (it.tempTransferStatus === TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE ? 0 : Number(it.offsiteStoredQty || 0)),
-                      0
-                    );
-                    const atSiteQty = Math.max(0, totalQty - inTempQty);
-                    const computedSitePct = totalQty > 0 ? Math.round((atSiteQty * 100) / totalQty) : sitePct;
-                    const computedTempPct = totalQty > 0 ? Math.max(0, 100 - computedSitePct) : offsitePct;
-                    return (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {delItems.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => toggleExpand(del.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                          >
-                            {expandedIds.has(del.id) ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-                            Xem chi tiết SP ({delItems.length})
-                          </button>
-                        )}
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold tabular-nums">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            Tại điểm nhận: {totalQty > 0 ? `${atSiteQty}/${totalQty} SP (${computedSitePct}%)` : `${computedSitePct}%`}
-                          </span>
-                          {(inTempQty > 0 || (totalQty === 0 && offsitePct > 0)) && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-semibold tabular-nums">
-                              <Warehouse className="w-3.5 h-3.5 text-amber-600" />
-                              Đang gửi kho tạm: {totalQty > 0 ? `${inTempQty}/${totalQty} SP (${computedTempPct}%)` : `${computedTempPct}%`}
-                            </span>
+                    {(del.offsiteWarehouseNote || del.deliveryTermsNote || del.incidentNote) && (
+                      <div className="flex items-start gap-1.5 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                        <NotebookPen className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          {del.offsiteWarehouseNote && (
+                            <div><strong>Ghi chú kho tạm:</strong> {del.offsiteWarehouseNote}</div>
+                          )}
+                          {del.deliveryTermsNote && (
+                            <div><strong>Ghi chú điều kiện giao nhận:</strong> {del.deliveryTermsNote}</div>
+                          )}
+                          {del.incidentNote && (
+                            <div><strong>Ghi chú phát sinh:</strong> {del.incidentNote}</div>
                           )}
                         </div>
                       </div>
-                    );
-                  })()}
-                  {/* Forward transfer to Installation Site: only after receiving at Company Warehouse / Other Hub / Temp Warehouse */}
-                  {del.status === DELIVERY_STATUSES.DELIVERED && (isHubDestination || hasTempItems || Boolean(del.forwardLocationNodeId || del.forwardCarrierName)) && (() => {
-                    const fwdMeta = FORWARD_STATUS_META[del.forwardStatus || 'pending'] || FORWARD_STATUS_META.pending;
-                    const fwdLoc = (del.forwardLocationNodeId || (!isHubDestination ? del.locationNodeId : null))
-                      ? locMap.get(del.forwardLocationNodeId || del.locationNodeId)
-                      : null;
-                    const fwdUser = del.forwardAssigneeId ? userMap.get(del.forwardAssigneeId) : null;
-                    const canEditForward = isLeader || editable || (currentUser?.id && currentUser.id === del.forwardAssigneeId);
-                    return (
-                      <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 space-y-1.5 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-indigo-900 inline-flex items-center gap-1">
-                              <Truck className="w-3.5 h-3.5 text-indigo-600" />
-                              {getForwardTitle(del)}
-                            </span>
-                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${fwdMeta.cls}`}>
-                              {fwdMeta.label}
-                            </span>
-                          </div>
-                          {canEditForward && (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenForwardModal(del)}
-                                className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer"
-                              >
-                                {del.forwardCarrierName || del.forwardLocationNodeId ? 'Cập nhật chuyển hàng' : 'Điền thông tin chuyển hàng'}
-                              </button>
-                              {del.forwardStatus !== 'delivered' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleMarkForwardDelivered(del)}
-                                  aria-label={`Đã bàn giao chuyển tiếp ${del.code}`}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
-                                >
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  Đã bàn giao
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-700">
-                          <span>
-                            <strong>Điểm lắp đặt đích:</strong>{' '}
-                            {fwdLoc?.name || del.forwardLocationNodeId || <span className="text-amber-700">Chưa chọn</span>}
-                          </span>
-                          <span>
-                            <strong>Đơn vị / Người vận chuyển:</strong>{' '}
-                            {del.forwardCarrierName || <span className="text-amber-700">Chưa điền</span>}
-                            {del.forwardCarrierPhone && ` (${del.forwardCarrierPhone})`}
-                          </span>
-                          <span>
-                            <strong>Người phụ trách chuyển hàng:</strong>{' '}
-                            {fwdUser?.fullName || del.forwardAssigneeId || <span className="text-amber-700">Chưa gán</span>}
-                          </span>
-                          {Number(del.forwardShippingCost || 0) > 0 && (
-                            <span>
-                              <strong>CP vận chuyển bổ sung:</strong> {formatVnd(del.forwardShippingCost)}
-                            </span>
-                          )}
-                          {del.forwardPlannedAt && (
-                            <span>
-                              <strong>Ngày chuyển:</strong> {del.forwardPlannedAt}
-                            </span>
-                          )}
-                        </div>
-                        {del.forwardNote && (
-                          <div className="inline-flex items-start gap-1 text-[11px] text-slate-700">
-                            <NotebookPen className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
-                            <span>{del.forwardNote}</span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
+                    )}
 
-                  {(del.offsiteWarehouseNote || del.deliveryTermsNote || del.incidentNote) && (
-                    <div className="flex items-start gap-1.5 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-                      <NotebookPen className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
-                      <div className="space-y-0.5">
-                        {del.offsiteWarehouseNote && (
-                          <div><strong>Ghi chú kho tạm:</strong> {del.offsiteWarehouseNote}</div>
-                        )}
-                        {del.deliveryTermsNote && (
-                          <div><strong>Ghi chú điều kiện giao nhận:</strong> {del.deliveryTermsNote}</div>
-                        )}
-                        {del.incidentNote && (
-                          <div><strong>Ghi chú phát sinh:</strong> {del.incidentNote}</div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {(del.items || []).length > 0 && (
-                    <div className="space-y-2">
-
-                      {expandedIds.has(del.id) && (
-                        <div className="overflow-x-auto border border-slate-200 rounded bg-white">
-                          <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                              <tr>
-                                <th className="py-1.5 px-2.5 font-semibold">Mặt hàng</th>
-                                <th className="py-1.5 px-2.5 font-semibold text-right">Tổng giao</th>
-                                <th className="py-1.5 px-2.5 font-semibold text-right">Nhận tại điểm</th>
-                                <th className="py-1.5 px-2.5 font-semibold text-right">Gửi kho tạm</th>
-                                <th className="py-1.5 px-2.5 font-semibold">Kho tạm &amp; Trạng thái</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {del.items.map((it, idx) => {
-                                const alloc = allocMap.get(it.allocationId);
-                                const prod = alloc ? productMap.get(alloc.productId) : null;
-                                const offQty = Number(it.offsiteStoredQty || 0);
-                                const isTransferred = it.tempTransferStatus === TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE;
-                                return (
-                                  <tr key={idx}>
-                                    <td className="py-1.5 px-2.5 font-medium text-slate-900">{it.productName || prod?.name || it.allocationId}</td>
-                                    <td className="py-1.5 px-2.5 text-right font-bold tabular-nums">{it.totalDeliveredQty}</td>
-                                    <td className="py-1.5 px-2.5 text-right text-emerald-700 font-semibold tabular-nums">{it.siteReceivedQty}</td>
-                                    <td className="py-1.5 px-2.5 text-right text-amber-700 font-semibold tabular-nums">{offQty}</td>
-                                    <td className="py-1.5 px-2.5">
-                                      {offQty === 0 ? (
-                                        <span className="text-[11px] text-emerald-700 font-medium">Đủ tại điểm nhận</span>
-                                      ) : isTransferred ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                                          <CheckCircle2 className="w-3 h-3" />
-                                          Đã chuyển về điểm lắp đặt ({it.offsiteWarehouseNote || del.offsiteWarehouseNote || 'Kho tạm'})
-                                        </span>
-                                      ) : (
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
-                                            <Warehouse className="w-3 h-3" />
-                                            Đang ở kho tạm: {it.offsiteWarehouseNote || del.offsiteWarehouseNote || 'Chưa ghi tên'}
-                                          </span>
-                                          {editable && (
-                                            <button
-                                              type="button"
-                                              onClick={() => handleMarkItemTransferredToSite(del, idx)}
-                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-semibold cursor-pointer"
-                                            >
-                                              <ArrowRightCircle className="w-3 h-3" />
-                                              Đã chuyển về điểm lắp đặt
-                                            </button>
-                                          )}
-                                        </div>
-                                      )}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Collapsible Handover Receipt & Extra costs (Left) + Action buttons (Right) */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
-                    {(del.extraCosts || []).map((ec) => (
-                      <span key={ec.id} className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
-                        {ec.name}: <strong>{formatVnd(ec.amount)}</strong>
-                      </span>
-                    ))}
-                    {(() => {
-                      const receiptFiles = Array.isArray(del.handoverReceiptFiles) ? del.handoverReceiptFiles : [];
-                      const isReceiptOpen = expandedReceiptIds.has(del.id);
-                      const hasReceived = receiptFiles.some(
-                        (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
-                      );
-                      return (
+                    {/* Sub-accordion 1: Product items */}
+                    {delItems.length > 0 && (
+                      <div className="border border-slate-200 rounded-lg overflow-hidden">
                         <button
                           type="button"
-                          onClick={() => toggleReceiptExpand(del.id)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
-                            receiptFiles.length > 0
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                          }`}
+                          onClick={() => toggleExpand(del.id)}
+                          className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer"
                         >
-                          {isReceiptOpen ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
-                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span className="inline-flex items-center gap-1.5">
+                            {expandedIds.has(del.id) ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                            Xem chi tiết SP ({delItems.length})
+                          </span>
+                          <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">
+                            {totalQty > 0 ? `${atSiteQty}/${totalQty} SP (${computedSitePct}%)` : `${computedSitePct}%`}
+                          </span>
+                        </button>
+                        {expandedIds.has(del.id) && (
+                          <div className="overflow-x-auto bg-white border-t border-slate-200">
+                            <table className="w-full text-left text-xs">
+                              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                                <tr>
+                                  <th className="py-1.5 px-2.5 font-semibold">Mặt hàng</th>
+                                  <th className="py-1.5 px-2.5 font-semibold text-right">Tổng giao</th>
+                                  <th className="py-1.5 px-2.5 font-semibold text-right">Nhận tại điểm</th>
+                                  <th className="py-1.5 px-2.5 font-semibold text-right">Gửi kho tạm</th>
+                                  <th className="py-1.5 px-2.5 font-semibold">Kho tạm &amp; Trạng thái</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {del.items.map((it, idx) => {
+                                  const alloc = allocMap.get(it.allocationId);
+                                  const prod = alloc ? productMap.get(alloc.productId) : null;
+                                  const offQty = Number(it.offsiteStoredQty || 0);
+                                  const isTransferred = it.tempTransferStatus === TEMP_TRANSFER_STATUSES.TRANSFERRED_TO_SITE;
+                                  return (
+                                    <tr key={idx}>
+                                      <td className="py-1.5 px-2.5 font-medium text-slate-900">{it.productName || prod?.name || it.allocationId}</td>
+                                      <td className="py-1.5 px-2.5 text-right font-bold tabular-nums">{it.totalDeliveredQty}</td>
+                                      <td className="py-1.5 px-2.5 text-right text-emerald-700 font-semibold tabular-nums">{it.siteReceivedQty}</td>
+                                      <td className="py-1.5 px-2.5 text-right text-amber-700 font-semibold tabular-nums">{offQty}</td>
+                                      <td className="py-1.5 px-2.5">
+                                        {offQty === 0 ? (
+                                          <span className="text-[11px] text-emerald-700 font-medium">Đủ tại điểm nhận</span>
+                                        ) : isTransferred ? (
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                                            <CheckCircle2 className="w-3 h-3" />
+                                            Đã chuyển về điểm lắp đặt ({it.offsiteWarehouseNote || del.offsiteWarehouseNote || 'Kho tạm'})
+                                          </span>
+                                        ) : (
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+                                              <Warehouse className="w-3 h-3" />
+                                              Đang ở kho tạm: {it.offsiteWarehouseNote || del.offsiteWarehouseNote || 'Chưa ghi tên'}
+                                            </span>
+                                            {editable && (
+                                              <button
+                                                type="button"
+                                                onClick={() => handleMarkItemTransferredToSite(del, idx)}
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-semibold cursor-pointer"
+                                              >
+                                                <ArrowRightCircle className="w-3 h-3" />
+                                                Đã chuyển về điểm lắp đặt
+                                              </button>
+                                            )}
+                                          </div>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Sub-accordion 2: Handover receipt files */}
+                    <div className="border border-slate-200 rounded-lg overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => toggleReceiptExpand(del.id)}
+                        className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          {isReceiptOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                          <FileText className="w-3.5 h-3.5 text-blue-600" />
                           <span>
                             Biên bản bàn giao
-                            {hasReceived
+                            {hasReceivedReceipt
                               ? ' (Đã nhận)'
                               : receiptFiles.length > 0
                                 ? ` (${receiptFiles.length} file)`
                                 : ' (Chưa có)'}
                           </span>
-                        </button>
-                      );
-                    })()}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(isLeader || editable) && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(del)}
-                        aria-label={`Sửa đợt giao nhận ${del.code}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        Sửa
+                        </span>
                       </button>
-                    )}
-                    {onDeleteDelivery && (isLeader || (del.createdBy && del.createdBy === currentUser?.id)) && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await confirm({
-                            title: 'Xác nhận xóa đợt giao nhận',
-                            message: `Bạn có chắc chắn muốn xóa đợt giao nhận "${del.batchName || del.code}"?`
-                          });
-                          if (ok) await onDeleteDelivery(del.id);
-                        }}
-                        aria-label={`Xóa đợt giao nhận ${del.code}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Xóa
-                      </button>
-                    )}
-                    {editable && del.status !== DELIVERY_STATUSES.DELIVERED && (
-                      <button
-                        type="button"
-                        onClick={() => handleMarkDelivered(del)}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        {confirmBtnLabel}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {expandedReceiptIds.has(del.id) && (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                      {Array.isArray(del.handoverReceiptFiles) && del.handoverReceiptFiles.length > 0 ? (
-                        del.handoverReceiptFiles.map((receiptFile, rIdx) => {
-                          const isReceived = receiptFile?.fileType === 'HARD_COPY' || receiptFile?.storageRef === 'hardcopy://physical';
-                          if (isReceived) {
-                            return (
-                              <span
-                                key={receiptFile.id || receiptFile.fileId || rIdx}
-                                className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
-                              >
-                                <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                Đã nhận
-                                {(isLeader || editable) && onRemoveAttachment && (
-                                  <button
-                                    type="button"
-                                    aria-label="Xóa đánh dấu Đã nhận"
-                                    title="Bỏ đánh dấu Đã nhận"
-                                    onClick={async () => {
-                                      const ok = await confirm({
-                                        title: 'Bỏ đánh dấu Đã nhận',
-                                        message: 'Bạn có chắc chắn muốn bỏ đánh dấu "Đã nhận"?'
-                                      });
-                                      if (ok) onRemoveAttachment('delivery', del.id, receiptFile.id);
-                                    }}
-                                    className="ml-0.5 text-emerald-700 hover:text-rose-600 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                )}
-                              </span>
-                            );
-                          }
-                          return (
-                            <AttachmentChip
-                              key={receiptFile.id || receiptFile.fileId || rIdx}
-                              file={receiptFile}
-                              scope="delivery"
-                              entityId={del.id}
-                              ownerAssigneeId={del.assigneeId}
-                              hideApproval
-                            />
-                          );
-                        })
-                      ) : (
-                        <span className="text-xs text-amber-700 font-medium">Chưa có Biên bản bàn giao</span>
+                      {isReceiptOpen && (
+                        <Step2HandoverReceiptBox
+                          delivery={del}
+                          editable={editable}
+                          onUploadReceiptFile={handleUploadReceiptFile}
+                        />
                       )}
                     </div>
-                    {(isLeader || (editable && !receiptLocked)) && (
-                      <SmartFileUploader
-                        buttonLabel="Tải Biên bản bàn giao"
-                        folderButtonLabel="Thư mục"
-                        allowHardCopy={!(del.handoverReceiptFiles || []).some(
-                          (f) => f?.fileType === 'HARD_COPY' || f?.storageRef === 'hardcopy://physical'
-                        )}
-                        hardCopyButtonLabel="Đã nhận"
-                        hardCopyLabel="Đã nhận"
-                        hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
-                        hint=""
-                        existingFiles={del.handoverReceiptFiles || []}
-                        onUploadFile={(file, meta) => handleUploadReceiptFile(del.id, file, meta)}
-                      />
-                    )}
                   </div>
                 )}
               </div>
@@ -1998,23 +2020,26 @@ export default function Step2DeliveryPanel({
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white disabled:bg-slate-100"
               >
                 <option value="">— Tự nhập tên đơn hàng độc lập —</option>
-                {procurements.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    [{p.code}] {p.batchName || p.code} ({p.requiresInstallation === false ? 'Không LĐ' : 'Có LĐ'})
-                  </option>
-                ))}
+                {procurements.map((p) => {
+                  const buyer = p.assigneeId ? (userMap.get(p.assigneeId)?.fullName || '') : '';
+                  const meta = [buyer ? `Mua bởi: ${buyer}` : '', p.requiresInstallation === false ? 'Không LĐ' : 'Có LĐ'].filter(Boolean).join(' · ');
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.batchName || p.code} ({meta})
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đơn hàng giao nhận <span className="text-rose-500">*</span></label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đơn hàng giao nhận</label>
                 <input
                   type="text"
-                  required
                   value={form.batchName}
                   onChange={(e) => setForm({ ...form, batchName: e.target.value })}
-                  placeholder="VD: Lô Chăn màn bán trú..."
+                  placeholder="Để trống sẽ tự đặt: Đợt K - Giao nhận <Tên SP> - Đặt mua ngày ... - Mua bởi: ..."
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
                 />
               </div>
@@ -2626,6 +2651,23 @@ export default function Step2DeliveryPanel({
           </form>
         </div>
       )}
+      {detailDelivery && (
+        <Step2DeliveryDetailModal
+          delivery={detailDelivery}
+          linkedProc={detailDelivery.procurementBatchId ? procMap.get(detailDelivery.procurementBatchId) : null}
+          locations={projectLocations}
+          products={products}
+          allocations={allocations}
+          users={users}
+          onUploadReceiptFile={handleUploadReceiptFile}
+          onMarkItemTransferredToSite={handleMarkItemTransferredToSite}
+          onOpenForwardModal={handleOpenForwardModal}
+          onMarkForwardDelivered={handleMarkForwardDelivered}
+          onEdit={handleOpenEdit}
+          onClose={() => setDetailDeliveryId(null)}
+        />
+      )}
+
       {onBulkImportDeliveries && (
         <ExcelImportModal
           open={showImport}

@@ -51,3 +51,18 @@ export function fromDatetimeLocalToIsoVn(localStr) {
   }
   return str;
 }
+
+export function formatDateDdMmYyyy(value) {
+  if (!value || typeof value !== 'string') {
+    return '';
+  }
+  const local = toDatetimeLocalVnWithDefault(value, false);
+  if (!local || local.length < 10) {
+    return '';
+  }
+  const [yyyy, mm, dd] = local.slice(0, 10).split('-');
+  if (!yyyy || !mm || !dd) {
+    return '';
+  }
+  return `${dd}/${mm}/${yyyy}`;
+}

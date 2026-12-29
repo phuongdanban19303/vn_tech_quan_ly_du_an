@@ -37,15 +37,14 @@ const TAX_OPTIONS = [
 const DOC_FLAG_OPTIONS = [
   { id: 'HD_VAO', label: 'HĐ đầu vào' },
   { id: 'CO_CQ', label: 'CO-CQ' },
-  { id: 'GTCNXX', label: 'CN xuất xưởng' },
-  { id: 'KHAC', label: 'Giấy tờ khác' }
+  { id: 'GTCNXX', label: 'CN xuất xưởng' }
 ];
 
 function normalizeDocFlags(docs = []) {
   const result = new Set();
   for (const d of Array.isArray(docs) ? docs : []) {
     if (d === 'CO' || d === 'CQ' || d === 'CO_CQ') result.add('CO_CQ');
-    else if (d) result.add(d);
+    else if (d && d !== 'KHAC') result.add(d);
   }
   return Array.from(result);
 }
@@ -292,7 +291,7 @@ export default function Step1OrderFormModal({
       ? ORIGIN_SCOPES.MIXED
       : (hasImported ? ORIGIN_SCOPES.IMPORTED : ORIGIN_SCOPES.DOMESTIC_VN);
     const requiresInstallation = selectedEntries.some((it) => it.requiresInstallation !== false);
-    const autoName = form.batchName.trim() || formatProcurementOrderTitle(selectedEntries);
+    const autoName = form.batchName.trim() || formatProcurementOrderTitle(selectedEntries, form.orderedAt);
 
     const destType = form.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE;
     if (destType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && !form.destinationLocationNodeId) {
@@ -399,7 +398,7 @@ export default function Step1OrderFormModal({
                 type="text"
                 value={form.batchName}
                 onChange={(e) => setForm({ ...form, batchName: e.target.value })}
-                placeholder="VD: Đơn đặt Tivi 65 inch, Tivi 85 inch, Giá treo tivi"
+                placeholder="Để trống sẽ tự đặt: Đơn nhập mua <Tên SP> - dd/MM/yyyy"
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
               />
             </div>

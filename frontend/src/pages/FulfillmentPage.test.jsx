@@ -23,6 +23,7 @@ describe('T9: FulfillmentPage — Quy trình 4 Bước Cấp hàng & Thi công',
     expect(screen.getByText(/NM-YB04-01/i)).toBeInTheDocument();
     expect(screen.getByText(/Lô Smart TV Samsung 65 inch/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Import Excel/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Mở chi tiết đơn NM-YB04-01/i }));
     fireEvent.click(screen.getAllByRole('button', { name: /Chi tiết mặt hàng trong đơn/i })[0]);
     expect(screen.getAllByText(/Tivi 65 inch/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/NM-YB04-02/i)).toBeInTheDocument();
@@ -37,7 +38,8 @@ describe('T9: FulfillmentPage — Quy trình 4 Bước Cấp hàng & Thi công',
     // Bước 2: Giao nhận theo Lô hàng (chia kho tạm theo 50% / 50% + xem chi tiết SP)
     fireEvent.click(screen.getByRole('button', { name: /B2\. Giao nhận/i }));
     expect(screen.getByText(/GN-YB04-01/i)).toBeInTheDocument();
-    expect(screen.getByText(/Gửi kho tạm: 50%/i)).toBeInTheDocument();
+    expect(screen.getByText(/Gửi kho tạm: 112\/379 SP \(30%\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Mở chi tiết đợt giao nhận GN-YB04-01/i }));
     expect(screen.getAllByRole('button', { name: /Xem chi tiết SP/i }).length).toBeGreaterThan(0);
 
     // Bước 3: Thi công theo Sản phẩm & Nhiều đội thợ (workTitle, NCTM, 3 trạng thái, chi phí thi công)

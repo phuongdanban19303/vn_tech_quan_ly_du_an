@@ -304,8 +304,9 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
         batchName: 'Lô TV',
         assigneeId: 'u1',
         locationNodeId: 'loc-1',
+        plannedDeliveryAt: '2026-12-24',
         status: 'scheduled',
-        items: [],
+        items: [{ allocationId: 'al-1', productId: 'p1', productName: 'Tivi 65 inch', totalDeliveredQty: 5, siteReceivedQty: 5, offsiteStoredQty: 0 }],
         handoverReceiptFiles: []
       }
     ];
@@ -328,7 +329,17 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       )
     );
 
-    // Upload on existing card
+    // Không hiển thị pill "Lên lịch giao", "Đang giao hàng" hoặc câu dài "Chuyển tiếp:" bên ngoài; ngày hiển thị dd/MM/yyyy
+    expect(screen.queryByText(/Lên lịch giao|Đang giao hàng/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Chuyển tiếp:/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/CP giao nhận:/i)).toBeInTheDocument();
+    expect(screen.getByText(/24\/12\/2026/)).toBeInTheDocument();
+
+    // Mặc định đóng dropdown: không hiển thị khung Biên bản bàn giao hay Xem chi tiết SP bên ngoài
+    expect(screen.queryByRole('button', { name: /Xem chi tiết SP/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Mở chi tiết đợt giao nhận GN-P1-01/i }));
+
+    // Upload on expanded card
     fireEvent.click(screen.getByRole('button', { name: /Biên bản bàn giao/i }));
     const cardInput = document.querySelector('input[type="file"][multiple]');
     const cardFile = new File(['hello'], 'bien-ban-ban-giao-diem1.pdf', { type: 'application/pdf' });
@@ -336,9 +347,16 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     await waitFor(() => expect(onAddDeliveryFile).toHaveBeenCalledTimes(1));
     expect(onAddDeliveryFile.mock.calls[0][1].fileName).toBe('bien-ban-ban-giao-diem1.pdf');
 
+    // Mở Popup Xem chi tiết đợt giao nhận bằng icon mắt
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết đợt giao nhận GN-P1-01/i }));
+    expect(screen.getByText(/Chi tiết Đợt Giao nhận — GN-P1-01/i)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Đã nhận/i }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /^Đóng$/i }));
+    expect(screen.queryByText(/Chi tiết Đợt Giao nhận — GN-P1-01/i)).not.toBeInTheDocument();
+
     // Upload inside Create Delivery modal
     fireEvent.click(screen.getByRole('button', { name: /Tạo đợt giao nhận/i }));
-    fireEvent.change(screen.getByPlaceholderText(/Lô Chăn màn bán trú/i), { target: { value: 'Lô mới có BB' } });
+    fireEvent.change(screen.getByPlaceholderText(/Đợt K - Giao nhận/i), { target: { value: 'Lô mới có BB' } });
     const modalFileInput = screen.getByLabelText('Tải Biên bản bàn giao khi tạo');
     const modalFile = new File(['pdf'], 'bb-ban-giao-moi.pdf', { type: 'application/pdf' });
     fireEvent.change(modalFileInput, { target: { files: [modalFile] } });
@@ -450,7 +468,7 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(onCreateDelivery.mock.calls[0][0].receiverContactName).toBe('Bác Bảo Vệ');
     expect(onCreateDelivery.mock.calls[0][0].receiverContactPhone).toBe('0977333444');
 
-    // Forward transfer panel appears after delivery is received at Company Warehouse (without "2.1" prefix)
+    // Thanh chuyển tiếp (Chuyển hàng từ Kho Công ty đến Điểm lắp đặt) hiện ngay bên ngoài card để dễ theo dõi & thao tác
     expect(screen.getByText(/Chuyển hàng từ Kho Công ty đến Điểm lắp đặt/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Điền thông tin chuyển hàng/i }));
     fireEvent.change(screen.getByLabelText('Đơn vị vận chuyển chuyển hàng'), { target: { value: 'car-1' } });

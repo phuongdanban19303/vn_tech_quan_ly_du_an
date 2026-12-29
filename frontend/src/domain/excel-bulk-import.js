@@ -118,7 +118,6 @@ function extractItemMetaFromMappedRow(row, mapping) {
     expectedDocTypes.push('CO_CQ');
   }
   if (parseExcelCheckFlag(cellVal(row, mapping, 'docGtcnxx'))) expectedDocTypes.push('GTCNXX');
-  if (parseExcelCheckFlag(cellVal(row, mapping, 'docKhac'))) expectedDocTypes.push('KHAC');
   const hasWarranty = parseExcelCheckFlag(cellVal(row, mapping, 'hasWarranty'));
   return { taxType, expectedDocTypes, hasWarranty };
 }
@@ -197,7 +196,6 @@ const COLUMN_MATCHERS = {
       if (h === 'co') return 'docCo';
       if (h === 'cq') return 'docCq';
       if (h.includes('xuat xuong') || h.includes('cnxx') || h === 'gtcnxx') return 'docGtcnxx';
-      if (h.includes('giay to khac') || h === 'khac') return 'docKhac';
       if (h.includes('bao hanh') || h === 'warranty') return 'hasWarranty';
       if (h.includes('lo trinh') || h === 'route') return 'routeNote';
       if (h.includes('ghi chu') || h === 'note') return 'note';
@@ -364,9 +362,9 @@ export function buildEntityCsvTemplate(entityType) {
 
   const templates = {
     [IMPORT_ENTITY_TYPES.PROCUREMENT]: [
-      'Mã lô,Tên lô hàng,Nguồn gốc,Phân loại LĐ,Quy mô,Nhà cung cấp,Người phụ trách,Vai trò,Ngày đặt mua,Ngày NCC hứa giao,Thuế NCC,Hóa đơn đầu vào,CO,CQ,Giấy CN xuất xưởng,Giấy tờ khác,Có bảo hành,Lộ trình,Ghi chú',
-      'NM-MAU-01,Lô Smart TV Samsung 65 inch,Nhập khẩu,Có LĐ,30 chiếc TV,Samsung,Trần Thị Hương,Kế toán mua hàng,2026-12-01,2026-12-10,VAT,x,x,x,,,x,Kho Bắc Ninh về Ba Vì,Đủ CO-CQ',
-      'NM-MAU-02,Lô Chăn màn bán trú,SX tại VN,Không LĐ,200 bộ chăn màn,Samsung,Nguyễn Văn Minh,Người mua hàng,2026-12-02,2026-12-12,Không có thuế,,x,,,x,,Xưởng Chương Mỹ về trường,Giao thẳng điểm trường'
+      'Mã lô,Tên lô hàng,Nguồn gốc,Phân loại LĐ,Quy mô,Nhà cung cấp,Người phụ trách,Vai trò,Ngày đặt mua,Ngày NCC hứa giao,Thuế NCC,Hóa đơn đầu vào,CO,CQ,Giấy CN xuất xưởng,Có bảo hành,Lộ trình,Ghi chú',
+      'NM-MAU-01,Lô Smart TV Samsung 65 inch,Nhập khẩu,Có LĐ,30 chiếc TV,Samsung,Trần Thị Hương,Kế toán mua hàng,2026-12-01,2026-12-10,VAT,x,x,x,,x,Kho Bắc Ninh về Ba Vì,Đủ CO-CQ',
+      'NM-MAU-02,Lô Chăn màn bán trú,SX tại VN,Không LĐ,200 bộ chăn màn,Samsung,Nguyễn Văn Minh,Người mua hàng,2026-12-02,2026-12-12,Không có thuế,,x,,,x,Xưởng Chương Mỹ về trường,Giao thẳng điểm trường'
     ],
     [IMPORT_ENTITY_TYPES.DELIVERY]: [
       'Mã đợt,Mã lô B1,Tên lô hàng,Phân loại LĐ,Điểm nhận,Người phụ trách,Ngày dự kiến giao,% Tại điểm,% Gửi kho tạm,Ghi chú kho tạm,CP Vận chuyển,Khoản phát sinh,Số tiền phát sinh',
@@ -454,7 +452,6 @@ export function buildSmartEntityTemplateRows(entityType, context = {}) {
         'CO',
         'CQ',
         'Giấy CN xuất xưởng',
-        'Giấy tờ khác',
         'Có bảo hành'
       ];
       const dataRows = unprocured.map((item) => [
@@ -471,7 +468,6 @@ export function buildSmartEntityTemplateRows(entityType, context = {}) {
         todayIso,
         '',
         'VAT',
-        '',
         '',
         '',
         '',
@@ -1174,12 +1170,11 @@ export function buildProcurementItemsTemplateRows(products = []) {
     'Hóa đơn đầu vào',
     'CO-CQ',
     'Giấy CN xuất xưởng',
-    'Giấy tờ khác',
     'Có bảo hành'
   ];
   const activeProds = (Array.isArray(products) ? products : []).filter((p) => p && p.active !== false);
   if (activeProds.length === 0) {
-    return [header, ['TV-65-SS', 'Smart Tivi Samsung 65 inch', 'Chiếc', 10, 14500000, 'VAT', 'x', 'x', '', '', 'x']];
+    return [header, ['TV-65-SS', 'Smart Tivi Samsung 65 inch', 'Chiếc', 10, 14500000, 'VAT', 'x', 'x', '', 'x']];
   }
   return [
     header,
@@ -1189,7 +1184,6 @@ export function buildProcurementItemsTemplateRows(products = []) {
       p.unit || 'Chiếc',
       '',
       Number(p.unitPriceVat || 0),
-      '',
       '',
       '',
       '',
@@ -1241,8 +1235,6 @@ export function parseProcurementItemsRows(rows, products = [], allocations = [])
         m.docCq = idx;
       } else if ((h.includes('xuat xuong') || h.includes('cnxx') || h === 'gtcnxx') && m.docGtcnxx === undefined) {
         m.docGtcnxx = idx;
-      } else if ((h.includes('giay to khac') || h === 'khac') && m.docKhac === undefined) {
-        m.docKhac = idx;
       } else if ((h.includes('bao hanh') || h === 'warranty') && m.hasWarranty === undefined) {
         m.hasWarranty = idx;
       }
