@@ -1500,18 +1500,18 @@ export default function Step2DeliveryPanel({
                       }`}>
                       Biên bản: {hasReceivedReceipt ? 'Đã nhận' : (receiptFiles.length > 0 ? `${receiptFiles.length} file` : 'Chưa có')}
                     </span>
-                    {waveProgress && (
+                    {waveProgress && !(del.status === DELIVERY_STATUSES.SCHEDULED && !waveProgress.canDeliverMore) && (
                       <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${waveBadgeCls}`}>
                         {waveProgress.label}
                       </span>
                     )}
-                    {linkedProc && (isLeader || editable) && (waveProgress?.canDeliverMore || ((!waveProgress || waveProgress.totalWaves <= 1 || del.status !== 'delivered') && totalQty >= 2)) && (
+                    {del.status !== DELIVERY_STATUSES.SCHEDULED && waveProgress?.canDeliverMore && linkedProc && (isLeader || editable) && (
                       <button
                         type="button"
-                        onClick={() => (waveProgress?.canDeliverMore ? handleOpenCreate(linkedProc) : handleOpenSplitWave(del, linkedProc))}
+                        onClick={() => handleOpenCreate(linkedProc)}
                         className="px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-semibold cursor-pointer"
                       >
-                        + Tách đợt nhỏ
+                        + Tạo phiếu nhận tiếp
                       </button>
                     )}
                     {editable && del.status === DELIVERY_STATUSES.SCHEDULED && (
@@ -2094,7 +2094,7 @@ export default function Step2DeliveryPanel({
                             onClick={() => handleOpenCreate(proc)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
                           >
-                            + Thêm đợt nhỏ
+                            + Tạo phiếu nhận tiếp
                           </button>
                         )}
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs">

@@ -242,8 +242,8 @@ describe('SPEC-029: Auto Step 2 Delivery from Step 1 & Grouped Sub-Waves in Step
     expect(screen.getByText('GN-10-1')).toBeInTheDocument();
     expect(screen.getByText('GN-10-2')).toBeInTheDocument();
 
-    // Click "+ Thêm đợt nhỏ" -> opens Create modal prefilled with NM-10 and remaining qty (22)
-    fireEvent.click(screen.getAllByRole('button', { name: /\+ Thêm đợt nhỏ/i })[0]);
+    // Click "+ Tạo phiếu nhận tiếp" -> opens Create modal prefilled with NM-10 and remaining qty (22)
+    fireEvent.click(screen.getAllByRole('button', { name: /\+ Tạo phiếu nhận tiếp/i })[0]);
     expect(screen.getByText(/Tạo đợt Giao nhận mới/i)).toBeInTheDocument();
     const qtyInput = screen.getByLabelText(/SL nhận Giá treo tivi/i);
     expect(Number(qtyInput.value)).toBe(22);
@@ -308,8 +308,7 @@ describe('SPEC-029: Auto Step 2 Delivery from Step 1 & Grouped Sub-Waves in Step
     expect(screen.getByText('GN-10-2')).toBeInTheDocument();
   });
 
-  it('F5: keeps Step 1 batchName and splits a 100%-allocated single wave via "+ Tách đợt nhỏ"', async () => {
-    const onUpdateDelivery = vi.fn().mockResolvedValue({});
+  it('F5: hides "+ Tạo phiếu nhận tiếp" & "Đã giao hết" on scheduled wave, then shows "+ Tạo phiếu nhận tiếp" when partial qty is received', async () => {
     const onCreateDelivery = vi.fn().mockResolvedValue({});
     const procurements = [
       {
@@ -322,66 +321,78 @@ describe('SPEC-029: Auto Step 2 Delivery from Step 1 & Grouped Sub-Waves in Step
         items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Tivi 65 inch', qty: 10 }]
       }
     ];
-    const deliveries = [
-      {
-        id: 'del-full-1',
-        projectId: 'proj-1',
-        code: 'GN-20-1',
-        procurementBatchId: 'proc-full',
-        batchName: 'Đơn nhập mua Tivi 65 inch - 29/12/2026',
-        deliveryDestinationType: 'DIRECT_TO_SITE',
-        locationNodeId: 'loc-a',
-        assigneeId: 'user-1',
-        status: 'scheduled',
-        items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Tivi 65 inch', totalDeliveredQty: 10, siteReceivedQty: 10, offsiteStoredQty: 0 }]
-      }
-    ];
+    const scheduledWave = {
+      id: 'del-full-1',
+      projectId: 'proj-1',
+      code: 'GN-20-1',
+      procurementBatchId: 'proc-full',
+      batchName: 'Đơn nhập mua Tivi 65 inch - 29/12/2026',
+      deliveryDestinationType: 'DIRECT_TO_SITE',
+      locationNodeId: 'loc-a',
+      assigneeId: 'user-1',
+      status: 'scheduled',
+      items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Tivi 65 inch', totalDeliveredQty: 10, siteReceivedQty: 10, offsiteStoredQty: 0 }]
+    };
 
-    render(
+    const { rerender } = render(
       wrap(
         <Step2DeliveryPanel
           project={PROJECT}
           procurements={procurements}
-          deliveries={deliveries}
+          deliveries={[scheduledWave]}
           allocations={[]}
           products={[]}
           partners={PARTNERS}
           locations={LOCATIONS}
           users={[LEADER]}
           onCreateDelivery={onCreateDelivery}
-          onUpdateDelivery={onUpdateDelivery}
+          onUpdateDelivery={vi.fn()}
           onAddDeliveryFile={vi.fn()}
         />
       )
     );
 
-    const splitBtn = screen.getByRole('button', { name: /\+ Tách đợt nhỏ/i });
-    fireEvent.click(splitBtn);
+    expect(screen.queryByRole('button', { name: /\+ Tạo phiếu nhận tiếp/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đã giao hết/i)).not.toBeInTheDocument();
 
-    expect(screen.getByText(/Tách đợt nhỏ từ \[GN-20-1\]/i)).toBeInTheDocument();
+    // Sau khi người nhận lập phiếu nhận 5/10 SP -> chuyển sang in_delivery và hiện "+ Tạo phiếu nhận tiếp"
+    rerender(
+      wrap(
+        <Step2DeliveryPanel
+          project={PROJECT}
+          procurements={procurements}
+          deliveries={[{
+            ...scheduledWave,
+            status: 'in_delivery',
+            items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Tivi 65 inch', totalDeliveredQty: 5, siteReceivedQty: 5, offsiteStoredQty: 0 }]
+          }]}
+          allocations={[]}
+          products={[]}
+          partners={PARTNERS}
+          locations={LOCATIONS}
+          users={[LEADER]}
+          onCreateDelivery={onCreateDelivery}
+          onUpdateDelivery={vi.fn()}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    const nextWaveBtn = screen.getByRole('button', { name: /\+ Tạo phiếu nhận tiếp/i });
+    fireEvent.click(nextWaveBtn);
     const qtyInput = screen.getByLabelText(/SL nhận Tivi 65 inch/i);
     expect(Number(qtyInput.value)).toBe(5);
 
     fireEvent.click(screen.getByRole('button', { name: /Lưu đợt giao nhận/i }));
-
     await vi.waitFor(() => {
-      expect(onUpdateDelivery).toHaveBeenCalledTimes(1);
-      expect(onCreateDelivery).toHaveBeenCalledTimes(1);
+      expect(onCreateDelivery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          procurementBatchId: 'proc-full',
+          batchName: 'Đơn nhập mua Tivi 65 inch - 29/12/2026',
+          items: [expect.objectContaining({ totalDeliveredQty: 5, siteReceivedQty: 5 })]
+        })
+      );
     });
-
-    expect(onUpdateDelivery).toHaveBeenCalledWith(
-      'del-full-1',
-      expect.objectContaining({
-        items: [expect.objectContaining({ totalDeliveredQty: 5, siteReceivedQty: 5 })]
-      })
-    );
-    expect(onCreateDelivery).toHaveBeenCalledWith(
-      expect.objectContaining({
-        procurementBatchId: 'proc-full',
-        batchName: 'Đơn nhập mua Tivi 65 inch - 29/12/2026',
-        items: [expect.objectContaining({ totalDeliveredQty: 5, siteReceivedQty: 5 })]
-      })
-    );
   });
 
   it('F6: scheduled Step 2 order shows "Tạo phiếu nhận" in row 2 and hides "Đã nhận" until receipt is created (in_delivery)', async () => {
