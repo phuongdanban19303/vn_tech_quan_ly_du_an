@@ -383,4 +383,84 @@ describe('SPEC-029: Auto Step 2 Delivery from Step 1 & Grouped Sub-Waves in Step
       })
     );
   });
+
+  it('F6: scheduled Step 2 order shows "Tạo phiếu nhận" in row 2 and hides "Đã nhận" until receipt is created (in_delivery)', async () => {
+    const onUpdateDelivery = vi.fn().mockResolvedValue({});
+    const procurements = [
+      {
+        id: 'proc-sched',
+        code: 'NM-30',
+        batchName: 'Đơn nhập mua Máy xay thịt',
+        assigneeId: 'user-1',
+        deliveryDestinationType: 'COMPANY_WAREHOUSE',
+        hubLocationNote: 'Kho chính Công ty',
+        items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Máy xay thịt', qty: 4 }]
+      }
+    ];
+    const scheduledDel = {
+      id: 'del-sched-1',
+      projectId: 'proj-1',
+      code: 'GN-30-1',
+      procurementBatchId: 'proc-sched',
+      batchName: 'Đơn nhập mua Máy xay thịt',
+      deliveryDestinationType: 'COMPANY_WAREHOUSE',
+      hubLocationNote: 'Kho chính Công ty',
+      assigneeId: 'user-1',
+      status: 'scheduled',
+      items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Máy xay thịt', totalDeliveredQty: 4, siteReceivedQty: 4, offsiteStoredQty: 0 }]
+    };
+
+    const { rerender } = render(
+      wrap(
+        <Step2DeliveryPanel
+          project={PROJECT}
+          procurements={procurements}
+          deliveries={[scheduledDel]}
+          allocations={[]}
+          products={[]}
+          partners={PARTNERS}
+          locations={LOCATIONS}
+          users={[LEADER]}
+          onCreateDelivery={vi.fn()}
+          onUpdateDelivery={onUpdateDelivery}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    expect(screen.queryByRole('button', { name: /Đã nhận/i })).not.toBeInTheDocument();
+    const createReceiptBtn = screen.getByRole('button', { name: /Tạo phiếu nhận/i });
+    fireEvent.click(createReceiptBtn);
+
+    expect(screen.getByText(/Tạo phiếu nhận \[GN-30-1\]/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Lưu phiếu nhận/i }));
+
+    await vi.waitFor(() => {
+      expect(onUpdateDelivery).toHaveBeenCalledWith(
+        'del-sched-1',
+        expect.objectContaining({ status: 'in_delivery' })
+      );
+    });
+
+    rerender(
+      wrap(
+        <Step2DeliveryPanel
+          project={PROJECT}
+          procurements={procurements}
+          deliveries={[{ ...scheduledDel, status: 'in_delivery' }]}
+          allocations={[]}
+          products={[]}
+          partners={PARTNERS}
+          locations={LOCATIONS}
+          users={[LEADER]}
+          onCreateDelivery={vi.fn()}
+          onUpdateDelivery={onUpdateDelivery}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    expect(screen.queryByRole('button', { name: /Tạo phiếu nhận/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Đã nhận/i })).toBeInTheDocument();
+  });
 });
