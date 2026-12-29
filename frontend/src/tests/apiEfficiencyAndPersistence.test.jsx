@@ -329,15 +329,17 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       )
     );
 
-    // Không hiển thị pill "Lên lịch giao", "Đang giao hàng" hoặc câu dài "Chuyển tiếp:" bên ngoài; ngày hiển thị dd/MM/yyyy
+    // Không hiển thị pill "Lên lịch giao", "Đang giao hàng" hoặc các note chi tiết (Ngày giao, Tại điểm nhận, Có LĐ) bên ngoài
     expect(screen.queryByText(/Lên lịch giao|Đang giao hàng/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Chuyển tiếp:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ngày giao:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tại điểm nhận:/i)).not.toBeInTheDocument();
     expect(screen.getByText(/CP giao nhận:/i)).toBeInTheDocument();
-    expect(screen.getByText(/24\/12\/2026/)).toBeInTheDocument();
 
     // Mặc định đóng dropdown: không hiển thị khung Biên bản bàn giao hay Xem chi tiết SP bên ngoài
     expect(screen.queryByRole('button', { name: /Xem chi tiết SP/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Mở chi tiết đợt giao nhận GN-P1-01/i }));
+    expect(screen.getByText(/24\/12\/2026/)).toBeInTheDocument();
 
     // Upload on expanded card
     fireEvent.click(screen.getByRole('button', { name: /Biên bản bàn giao/i }));
@@ -451,11 +453,13 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       )
     );
 
-    // Pending B1 order appears directly in the unified list without the old "chờ Giao nhận" box
+    // Pending B1 order appears directly in the unified list in compact 2-row form (contacts & items hidden in dropdown)
     expect(screen.queryByText(/Đơn hàng từ Bước 1 chờ Giao nhận/i)).not.toBeInTheDocument();
     expect(screen.getByText('NM-01')).toBeInTheDocument();
+    expect(screen.queryByText(/Người giao \(NCC\):/i)).not.toBeInTheDocument();
     expect(screen.queryByText('TV65')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Chi tiết mặt hàng trong đơn \(1 mặt hàng\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Mở chi tiết đơn B1 chờ giao nhận NM-01/i }));
+    expect(screen.getByText(/Người giao \(NCC\):/i)).toBeInTheDocument();
     expect(screen.getByText('TV65')).toBeInTheDocument();
 
     // Selecting Phụ trách directly creates the Step 2 delivery with inherited contacts & destination

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -47,6 +47,8 @@ import {
 } from '../../domain/project-bom-import.js';
 import { formatVnd } from '../../utils/formatters.js';
 import { formatDateDdMmYyyy } from '../../utils/dateTimeDefaults.js';
+import PaginationBar from '../Common/PaginationBar.jsx';
+import { DEFAULT_PAGE_SIZE, paginateItems } from '../../utils/pagination.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useConfirm } from '../../contexts/ConfirmContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
@@ -111,6 +113,7 @@ export default function Step1ProcurementPanel({
   onDeleteProcurement,
   onImportBom,
   onJumpToStep,
+  focusTarget = null,
   headerActionsNode = null
 }) {
   const { isLeader, canEditTask, currentUser, onRemoveAttachment } = useAuth();
@@ -120,6 +123,10 @@ export default function Step1ProcurementPanel({
   const [assigneeFilter, setAssigneeFilter] = useState('all');
   const [productSearch, setProductSearch] = useState('');
   const [productStatusFilter, setProductStatusFilter] = useState('all'); // all | shortage | met
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersPageSize, setOrdersPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [productsPage, setProductsPage] = useState(1);
+  const [productsPageSize, setProductsPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [expandedCardIds, setExpandedCardIds] = useState(() => new Set());
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [expandedDocsIds, setExpandedDocsIds] = useState(() => new Set());
@@ -215,6 +222,40 @@ export default function Step1ProcurementPanel({
       return true;
     });
   }, [productSummary, productStatusFilter, productSearch, headerSearch]);
+
+  const paginatedOrders = useMemo(
+    () => paginateItems(visibleOrders, ordersPage, ordersPageSize),
+    [visibleOrders, ordersPage, ordersPageSize]
+  );
+
+  const paginatedProducts = useMemo(
+    () => paginateItems(filteredProductSummary, productsPage, productsPageSize),
+    [filteredProductSummary, productsPage, productsPageSize]
+  );
+
+  useEffect(() => {
+    setOrdersPage(1);
+  }, [headerSearch, assigneeFilter]);
+
+  useEffect(() => {
+    setProductsPage(1);
+  }, [headerSearch, productSearch, productStatusFilter]);
+
+  useEffect(() => {
+    if (!focusTarget?.targetId) return;
+    setViewMode('orders');
+    const idx = visibleOrders.findIndex((b) => b.id === focusTarget.targetId);
+    if (idx >= 0) {
+      setOrdersPage(Math.floor(idx / ordersPageSize) + 1);
+    }
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`po-card-${focusTarget.targetId}`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [focusTarget?.targetId, focusTarget?.stamp, visibleOrders, ordersPageSize]);
 
   const toggleExpandCard = (batchId) => {
     setExpandedCardIds((prev) => {
@@ -464,7 +505,7 @@ export default function Step1ProcurementPanel({
               Chưa có Đơn nhập mua nào. Hãy bấm <strong>Tạo đơn nhập mua</strong> để chọn mặt hàng từ Danh mục SP ({products.length} SP).
             </div>
           ) : (
-            visibleOrders.map((batch) => {
+            paginatedOrders.pageItems.map((batch) => {
               const st = STATUS_META[batch.status] || STATUS_META.ordered;
               const scopeMeta = ORIGIN_SCOPE_META[batch.originScope] || ORIGIN_SCOPE_META.DOMESTIC_VN;
               const destMeta = getDestinationMeta(batch, locMap);
@@ -497,8 +538,15 @@ export default function Step1ProcurementPanel({
               const promisedDateLabel = formatDateDdMmYyyy(batch.supplierPromisedAt) || batch.supplierPromisedAt || '—';
               const receivedDateLabel = formatDateDdMmYyyy(batch.receivedAt) || batch.receivedAt;
 
+              const isFocused = focusTarget?.targetId === batch.id;
               return (
-                <div key={batch.id} className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 space-y-2 shadow-xs">
+                <div
+                  key={batch.id}
+                  id={`po-card-${batch.id}`}
+                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 shadow-xs transition ${
+                    isFocused ? 'border-2 border-blue-500 ring-4 ring-blue-100' : 'border border-slate-200'
+                  }`}
+                >
                   {/* Top Summary Header (Compact single-band horizontal layout when collapsed) */}
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
                     <div className="space-y-1 min-w-0 flex-1">
@@ -543,7 +591,7 @@ export default function Step1ProcurementPanel({
                         )}
                       </div>
 
-                      {/* Destination Badge + Promised Date + Installation & Docs Meta (Visible even when collapsed) */}
+                      {/* Destination Badge + Promised Date (Visible even when collapsed) */}
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs pl-5">
                         <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border font-semibold ${destMeta.badgeCls}`}>
                           <DestIcon className="w-3.5 h-3.5 shrink-0" />
@@ -553,16 +601,6 @@ export default function Step1ProcurementPanel({
                           NCC hẹn giao:{' '}
                           <strong className={isLate ? 'text-rose-700' : 'text-slate-700'}>{promisedDateLabel}</strong>
                         </span>
-                        {installMetaSummary.map((part) => (
-                          <span key={part.label} className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${part.cls}`}>
-                            {part.label}
-                          </span>
-                        ))}
-                        {itemMetaSummary.map((part) => (
-                          <span key={part.label} className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${part.cls}`}>
-                            {part.label}
-                          </span>
-                        ))}
                       </div>
                     </div>
 
@@ -738,8 +776,13 @@ export default function Step1ProcurementPanel({
                           {isItemsExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                           Chi tiết mặt hàng trong đơn ({batchItems.length} mặt hàng)
                         </span>
-                        {itemMetaSummary.length > 0 && (
+                        {(itemMetaSummary.length > 0 || installMetaSummary.length > 0) && (
                           <span className="flex flex-wrap items-center gap-1 text-[10px]">
+                            {installMetaSummary.map((part) => (
+                              <span key={part.label} className={`px-1.5 py-0.5 rounded border font-semibold ${part.cls}`}>
+                                {part.label}
+                              </span>
+                            ))}
                             {itemMetaSummary.map((part) => (
                               <span key={part.label} className={`px-1.5 py-0.5 rounded border font-semibold ${part.cls}`}>
                                 {part.label}
@@ -847,6 +890,20 @@ export default function Step1ProcurementPanel({
               );
             })
           )}
+          <PaginationBar
+            currentPage={paginatedOrders.currentPage}
+            totalPages={paginatedOrders.totalPages}
+            totalItems={paginatedOrders.totalItems}
+            pageSize={paginatedOrders.pageSize}
+            startItem={paginatedOrders.startItem}
+            endItem={paginatedOrders.endItem}
+            itemLabel="đơn nhập mua"
+            onPageChange={setOrdersPage}
+            onPageSizeChange={(size) => {
+              setOrdersPageSize(size);
+              setOrdersPage(1);
+            }}
+          />
         </div>
       )}
 
@@ -907,7 +964,7 @@ export default function Step1ProcurementPanel({
                     </td>
                   </tr>
                 ) : (
-                  filteredProductSummary.map((row) => (
+                  paginatedProducts.pageItems.map((row) => (
                     <tr key={row.productId} className="hover:bg-slate-50/70 align-top">
                       <td className="py-2.5 px-3 font-mono font-semibold text-slate-700">{row.sku}</td>
                       <td className="py-2.5 px-3">
@@ -964,6 +1021,21 @@ export default function Step1ProcurementPanel({
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            currentPage={paginatedProducts.currentPage}
+            totalPages={paginatedProducts.totalPages}
+            totalItems={paginatedProducts.totalItems}
+            pageSize={paginatedProducts.pageSize}
+            startItem={paginatedProducts.startItem}
+            endItem={paginatedProducts.endItem}
+            itemLabel="mặt hàng"
+            className="rounded-none border-x-0 border-b-0"
+            onPageChange={setProductsPage}
+            onPageSizeChange={(size) => {
+              setProductsPageSize(size);
+              setProductsPage(1);
+            }}
+          />
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Upload, CheckCircle2, AlertTriangle, Warehouse, MapPin, Building2, FileText, ChevronDown, ChevronRight, FileSpreadsheet, Eye, Trash2, ArrowRightCircle, NotebookPen, Truck, Phone, UserCheck, Pencil, Search, X } from 'lucide-react';
 import { DELIVERY_STATUSES, TEMP_TRANSFER_STATUSES } from '../../domain/fulfillment-delivery.js';
@@ -32,6 +32,8 @@ import LocationTreeSelect from '../Common/LocationTreeSelect.jsx';
 import ExcelImportModal from '../Common/ExcelImportModal.jsx';
 import Step2DeliveryDetailModal from './Step2DeliveryDetailModal.jsx';
 import Step2HandoverReceiptBox from './Step2HandoverReceiptBox.jsx';
+import PaginationBar from '../Common/PaginationBar.jsx';
+import { DEFAULT_PAGE_SIZE, paginateItems } from '../../utils/pagination.js';
 
 const FORWARD_STATUS_META = {
   pending: { label: 'Chờ chuyển đến điểm lắp đặt', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -177,14 +179,100 @@ export default function Step2DeliveryPanel({
   });
   const [errorMsg, setErrorMsg] = useState('');
   const [headerSearch, setHeaderSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+
+  const unifiedEntries = useMemo(() => {
+    const procOrderMap = new Map((procurements || []).map((p, idx) => [p.id, idx]));
+    const allEntries = [
+      ...pendingProcurements.map((proc) => ({
+        kind: 'pending',
+        key: `pending-${proc.id}`,
+        proc,
+        sortOrder: procOrderMap.get(proc.id) ?? 999999,
+        subOrder: 0
+      })),
+      ...(deliveries || []).map((del, idx) => ({
+        kind: 'delivery',
+        key: del.id,
+        del,
+        sortOrder: del.procurementBatchId ? (procOrderMap.get(del.procurementBatchId) ?? 999999) : 999999,
+        subOrder: idx
+      }))
+    ].sort((a, b) => (a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.subOrder - b.subOrder));
+
+    const q = headerSearch.trim().toLowerCase();
+    if (!q) return allEntries;
+    return allEntries.filter((entry) => {
+      if (entry.kind === 'pending') {
+        const p = entry.proc;
+        const supplierName = supplierMap.get(p.supplierId)?.name || '';
+        const itemText = (Array.isArray(p.items) ? p.items : [])
+          .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.note || ''}`)
+          .join(' ');
+        return [p.code, p.batchName, p.note, p.routeNote, p.hubLocationNote, supplierName, itemText]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+      }
+      const d = entry.del;
+      const linkedProc = d.procurementBatchId ? procMap.get(d.procurementBatchId) : null;
+      const locName = locMap.get(d.locationNodeId)?.name || '';
+      const delItemText = (Array.isArray(d.items) ? d.items : [])
+        .map((it) => {
+          const al = it.allocationId ? allocMap.get(it.allocationId) : null;
+          const prod = (al?.productId && productMap.get(al.productId)) || (it.productId && productMap.get(it.productId));
+          return `${it.sku || prod?.sku || ''} ${it.productName || prod?.name || ''} ${it.offsiteWarehouseNote || ''}`;
+        })
+        .join(' ');
+      const procItemText = (Array.isArray(linkedProc?.items) ? linkedProc.items : [])
+        .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.note || ''}`)
+        .join(' ');
+      return [
+        d.code,
+        d.batchName,
+        d.incidentNote,
+        d.offsiteWarehouseNote,
+        d.forwardNote,
+        locName,
+        linkedProc?.code,
+        linkedProc?.batchName,
+        delItemText,
+        procItemText
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [procurements, pendingProcurements, deliveries, headerSearch, supplierMap, procMap, locMap, allocMap, productMap]);
+
+  const paginatedEntries = useMemo(
+    () => paginateItems(unifiedEntries, page, pageSize),
+    [unifiedEntries, page, pageSize]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [headerSearch]);
 
   useEffect(() => {
     if (!focusTarget?.targetId) return;
-    const el = document.getElementById(`del-card-${focusTarget.targetId}`);
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const idx = unifiedEntries.findIndex(
+      (e) => (e.kind === 'pending' ? e.proc.id : e.del.id) === focusTarget.targetId
+    );
+    if (idx >= 0) {
+      setPage(Math.floor(idx / pageSize) + 1);
     }
-  }, [focusTarget?.targetId, focusTarget?.stamp]);
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`del-card-${focusTarget.targetId}`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [focusTarget?.targetId, focusTarget?.stamp, unifiedEntries, pageSize]);
   const readyHubBatches = getReadyToDistributeBatches(procurements, deliveries);
   const detailDelivery = detailDeliveryId ? deliveries.find((d) => d.id === detailDeliveryId) || null : null;
 
@@ -890,71 +978,6 @@ export default function Step2DeliveryPanel({
 
       {/* Unified list: Step 1 orders (unassigned or already converted to Step 2 deliveries) in stable order */}
       {(() => {
-        const procOrderMap = new Map((procurements || []).map((p, idx) => [p.id, idx]));
-        const allEntries = [
-          ...pendingProcurements.map((proc) => ({
-            kind: 'pending',
-            key: `pending-${proc.id}`,
-            proc,
-            sortOrder: procOrderMap.get(proc.id) ?? 999999,
-            subOrder: 0
-          })),
-          ...deliveries.map((del, idx) => ({
-            kind: 'delivery',
-            key: del.id,
-            del,
-            sortOrder: del.procurementBatchId ? (procOrderMap.get(del.procurementBatchId) ?? 999999) : 999999,
-            subOrder: idx
-          }))
-        ].sort((a, b) => (a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.subOrder - b.subOrder));
-
-        const q = headerSearch.trim().toLowerCase();
-        const unifiedEntries = !q
-          ? allEntries
-          : allEntries.filter((entry) => {
-              if (entry.kind === 'pending') {
-                const p = entry.proc;
-                const supplierName = supplierMap.get(p.supplierId)?.name || '';
-                const itemText = (Array.isArray(p.items) ? p.items : [])
-                  .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.note || ''}`)
-                  .join(' ');
-                return [p.code, p.batchName, p.note, p.routeNote, p.hubLocationNote, supplierName, itemText]
-                  .filter(Boolean)
-                  .join(' ')
-                  .toLowerCase()
-                  .includes(q);
-              }
-              const d = entry.del;
-              const linkedProc = d.procurementBatchId ? procMap.get(d.procurementBatchId) : null;
-              const locName = locMap.get(d.locationNodeId)?.name || '';
-              const delItemText = (Array.isArray(d.items) ? d.items : [])
-                .map((it) => {
-                  const al = it.allocationId ? allocMap.get(it.allocationId) : null;
-                  const prod = (al?.productId && productMap.get(al.productId)) || (it.productId && productMap.get(it.productId));
-                  return `${it.sku || prod?.sku || ''} ${it.productName || prod?.name || ''} ${it.offsiteWarehouseNote || ''}`;
-                })
-                .join(' ');
-              const procItemText = (Array.isArray(linkedProc?.items) ? linkedProc.items : [])
-                .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.note || ''}`)
-                .join(' ');
-              return [
-                d.code,
-                d.batchName,
-                d.incidentNote,
-                d.offsiteWarehouseNote,
-                d.forwardNote,
-                locName,
-                linkedProc?.code,
-                linkedProc?.batchName,
-                delItemText,
-                procItemText
-              ]
-                .filter(Boolean)
-                .join(' ')
-                .toLowerCase()
-                .includes(q);
-            });
-
         if (unifiedEntries.length === 0) {
           return (
             <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
@@ -965,7 +988,7 @@ export default function Step2DeliveryPanel({
 
         return (
           <div className="space-y-2">
-            {unifiedEntries.map((entry) => {
+            {paginatedEntries.pageItems.map((entry) => {
               if (entry.kind === 'pending') {
                 const proc = entry.proc;
                 const destLabel = formatDestinationLabel(proc);
@@ -993,16 +1016,33 @@ export default function Step2DeliveryPanel({
                 return (
                   <div
                     key={entry.key}
-                    className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs"
+                    id={`del-card-${proc.id}`}
+                    className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 space-y-2 text-xs"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1.5 min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[11px] font-bold text-slate-700">
-                            {proc.code}
+                    <div className="space-y-1">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            aria-label={`Mở chi tiết đơn B1 chờ giao nhận ${proc.code}`}
+                            onClick={() => togglePendingExpand(proc.id)}
+                            className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
+                          >
+                            {isExpanded ? (
+                              <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                            )}
+                            <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
+                              {proc.code}
+                            </span>
+                            <span className="text-sm font-bold text-slate-900">{proc.batchName || proc.code}</span>
+                          </button>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                            Chờ giao nhận
                           </span>
-                          <span className="text-sm font-bold text-slate-900">{proc.batchName || proc.code}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px]">
+                          <span className="px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200 text-slate-600 text-[10px]">
                             {itemsCount} mặt hàng
                           </span>
                           {proc.deliveryDestinationType !== DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && (
@@ -1011,153 +1051,150 @@ export default function Step2DeliveryPanel({
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                          {destLabel && (
-                            <span className="inline-flex items-center gap-1">
-                              <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
-                              <span>Địa điểm NCC bàn giao (B1): <strong>{destLabel}</strong></span>
-                            </span>
-                          )}
-                          {supplierObj && (
-                            <span>
-                              NCC: <strong>{supplierObj.name}</strong>
-                            </span>
-                          )}
+
+                        <div className="flex items-center justify-end gap-2 shrink-0">
+                          <span className="font-semibold text-slate-700 text-[11px]">Phụ trách:</span>
+                          <select
+                            aria-label={`Phụ trách giao nhận ${proc.code}`}
+                            value=""
+                            onChange={(e) => handleQuickAssignPendingProc(proc, e.target.value)}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 font-medium min-w-[180px]"
+                          >
+                            <option value="">-- Chọn nhân sự nhận việc --</option>
+                            {assignableUsers.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.fullName}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <span className="font-semibold text-slate-700">Phụ trách:</span>
-                        <select
-                          aria-label={`Phụ trách giao nhận ${proc.code}`}
-                          value=""
-                          onChange={(e) => handleQuickAssignPendingProc(proc, e.target.value)}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 font-medium min-w-[170px]"
-                        >
-                          <option value="">-- Chọn nhân sự nhận việc --</option>
-                          {assignableUsers.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.fullName}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Outer 3-contact bar: Người giao (NCC) + Người nhận tại điểm lắp đặt */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px]">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <strong className="text-slate-700">Người giao (NCC):</strong>
-                        {drivers.length > 0 ? (
-                          <select
-                            aria-label={`Chọn người giao hàng ${proc.code}`}
-                            value={formatContactOptionValue({ contactName: selectedDriverName, phone: selectedDriverPhone })}
-                            onChange={(e) => {
-                              const parsed = parseContactOptionValue(e.target.value);
-                              setPendingDraftContacts((prev) => ({
-                                ...prev,
-                                [proc.id]: {
-                                  ...(prev[proc.id] || {}),
-                                  senderContactName: parsed.contactName,
-                                  senderContactPhone: parsed.phone
-                                }
-                              }));
-                            }}
-                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
-                          >
-                            {drivers.map((drv, idx) => (
-                              <option key={`${drv.contactName}-${idx}`} value={formatContactOptionValue(drv)}>
-                                {drv.contactName || 'Lái xe'}{drv.phone ? ` (${drv.phone})` : ''}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="text-slate-500">Chưa cấu hình người vận chuyển ở NCC</span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <strong className="text-slate-700">Người nhận tại điểm LĐ:</strong>
-                        {receivers.length > 0 ? (
-                          <select
-                            aria-label={`Chọn người nhận tại điểm lắp đặt ${proc.code}`}
-                            value={formatContactOptionValue({ contactName: selectedReceiverName, phone: selectedReceiverPhone })}
-                            onChange={(e) => {
-                              const parsed = parseContactOptionValue(e.target.value);
-                              setPendingDraftContacts((prev) => ({
-                                ...prev,
-                                [proc.id]: {
-                                  ...(prev[proc.id] || {}),
-                                  receiverContactName: parsed.contactName,
-                                  receiverContactPhone: parsed.phone
-                                }
-                              }));
-                            }}
-                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
-                          >
-                            {receivers.map((rec, idx) => (
-                              <option key={`${rec.contactName}-${idx}`} value={formatContactOptionValue(rec)}>
-                                {rec.contactName || 'Người nhận'}{rec.phone ? ` (${rec.phone})` : ''}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="text-slate-500">Chưa cấu hình ở Cây địa điểm</span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Collapsible Product Details Dropdown (matching Step 1) */}
-                    {procItems.length > 0 && (
-                      <div className="border border-slate-200 rounded-lg overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => togglePendingExpand(proc.id)}
-                          className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-700 cursor-pointer"
-                        >
-                          <span className="inline-flex items-center gap-1.5">
-                            {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                            Chi tiết mặt hàng trong đơn ({procItems.length} mặt hàng)
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 pl-5">
+                        {destLabel && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
+                            <span>Địa điểm NCC bàn giao (B1): <strong className="text-slate-800">{destLabel}</strong></span>
                           </span>
-                          <span className="tabular-nums text-blue-700 font-bold">
+                        )}
+                        {supplierObj && (
+                          <span>
+                            NCC: <strong className="text-slate-800">{supplierObj.name}</strong>
+                          </span>
+                        )}
+                        {totalAmount > 0 && (
+                          <span className="tabular-nums text-blue-700 font-semibold">
                             {formatVnd(totalAmount)}
                           </span>
-                        </button>
+                        )}
+                      </div>
+                    </div>
 
-                        {isExpanded && (
-                          <div className="overflow-x-auto bg-white">
-                            <table className="w-full text-[11px]">
-                              <thead className="bg-slate-50 text-slate-500 border-t border-b border-slate-200">
-                                <tr>
-                                  <th className="px-2.5 py-1.5 text-left">Mã SP</th>
-                                  <th className="px-2.5 py-1.5 text-left">Tên sản phẩm</th>
-                                  <th className="px-2.5 py-1.5 text-left">ĐVT</th>
-                                  <th className="px-2.5 py-1.5 text-right">SL</th>
-                                  <th className="px-2.5 py-1.5 text-right">Đơn giá</th>
-                                  <th className="px-2.5 py-1.5 text-right">Thành tiền</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {procItems.map((it, idx) => {
-                                  const prod = it.productId ? productMap.get(it.productId) : null;
-                                  const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
-                                    ? Number(it.lineTotal)
-                                    : (Number(it.qty || 0) * Number(it.unitPrice || 0));
-                                  return (
-                                    <tr key={`${it.productId || idx}-${idx}`}>
-                                      <td className="px-2.5 py-1.5 font-mono text-slate-500">{it.productCode || prod?.code || '—'}</td>
-                                      <td className="px-2.5 py-1.5 font-medium text-slate-800">{it.productName || prod?.name || 'Sản phẩm'}</td>
-                                      <td className="px-2.5 py-1.5 text-slate-600">{it.unit || prod?.unit || '—'}</td>
-                                      <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums">{it.qty || 0}</td>
-                                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">{formatVnd(it.unitPrice || 0)}</td>
-                                      <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-blue-700">{formatVnd(lineTotal)}</td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
+                    {/* Collapsible Details: Contacts + Product Items Table */}
+                    {isExpanded && (
+                      <div className="space-y-2 pt-2 border-t border-slate-100">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <strong className="text-slate-700">Người giao (NCC):</strong>
+                            {drivers.length > 0 ? (
+                              <select
+                                aria-label={`Chọn người giao hàng ${proc.code}`}
+                                value={formatContactOptionValue({ contactName: selectedDriverName, phone: selectedDriverPhone })}
+                                onChange={(e) => {
+                                  const parsed = parseContactOptionValue(e.target.value);
+                                  setPendingDraftContacts((prev) => ({
+                                    ...prev,
+                                    [proc.id]: {
+                                      ...(prev[proc.id] || {}),
+                                      senderContactName: parsed.contactName,
+                                      senderContactPhone: parsed.phone
+                                    }
+                                  }));
+                                }}
+                                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
+                              >
+                                {drivers.map((drv, idx) => (
+                                  <option key={`${drv.contactName}-${idx}`} value={formatContactOptionValue(drv)}>
+                                    {drv.contactName || 'Lái xe'}{drv.phone ? ` (${drv.phone})` : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-slate-500">Chưa cấu hình người vận chuyển ở NCC</span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <strong className="text-slate-700">Người nhận tại điểm LĐ:</strong>
+                            {receivers.length > 0 ? (
+                              <select
+                                aria-label={`Chọn người nhận tại điểm lắp đặt ${proc.code}`}
+                                value={formatContactOptionValue({ contactName: selectedReceiverName, phone: selectedReceiverPhone })}
+                                onChange={(e) => {
+                                  const parsed = parseContactOptionValue(e.target.value);
+                                  setPendingDraftContacts((prev) => ({
+                                    ...prev,
+                                    [proc.id]: {
+                                      ...(prev[proc.id] || {}),
+                                      receiverContactName: parsed.contactName,
+                                      receiverContactPhone: parsed.phone
+                                    }
+                                  }));
+                                }}
+                                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-800"
+                              >
+                                {receivers.map((rec, idx) => (
+                                  <option key={`${rec.contactName}-${idx}`} value={formatContactOptionValue(rec)}>
+                                    {rec.contactName || 'Người nhận'}{rec.phone ? ` (${rec.phone})` : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-slate-500">Chưa cấu hình ở Cây địa điểm</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {procItems.length > 0 && (
+                          <div className="border border-slate-200 rounded-lg overflow-hidden">
+                            <div className="px-3 py-1.5 bg-slate-50 flex items-center justify-between text-[11px] font-semibold text-slate-700 border-b border-slate-200">
+                              <span>Chi tiết mặt hàng trong đơn ({procItems.length} mặt hàng)</span>
+                              <span className="tabular-nums text-blue-700 font-bold">{formatVnd(totalAmount)}</span>
+                            </div>
+                            <div className="overflow-x-auto bg-white">
+                              <table className="w-full text-[11px]">
+                                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                                  <tr>
+                                    <th className="px-2.5 py-1.5 text-left">Mã SP</th>
+                                    <th className="px-2.5 py-1.5 text-left">Tên sản phẩm</th>
+                                    <th className="px-2.5 py-1.5 text-left">ĐVT</th>
+                                    <th className="px-2.5 py-1.5 text-right">SL</th>
+                                    <th className="px-2.5 py-1.5 text-right">Đơn giá</th>
+                                    <th className="px-2.5 py-1.5 text-right">Thành tiền</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {procItems.map((it, idx) => {
+                                    const prod = it.productId ? productMap.get(it.productId) : null;
+                                    const lineTotal = it.lineTotal !== undefined && it.lineTotal !== null
+                                      ? Number(it.lineTotal)
+                                      : (Number(it.qty || 0) * Number(it.unitPrice || 0));
+                                    return (
+                                      <tr key={`${it.productId || idx}-${idx}`}>
+                                        <td className="px-2.5 py-1.5 font-mono text-slate-500">{it.productCode || prod?.code || '—'}</td>
+                                        <td className="px-2.5 py-1.5 font-medium text-slate-800">{it.productName || prod?.name || 'Sản phẩm'}</td>
+                                        <td className="px-2.5 py-1.5 text-slate-600">{it.unit || prod?.unit || '—'}</td>
+                                        <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums">{it.qty || 0}</td>
+                                        <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">{formatVnd(it.unitPrice || 0)}</td>
+                                        <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-blue-700">{formatVnd(lineTotal)}</td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1328,35 +1365,18 @@ export default function Step2DeliveryPanel({
                     </div>
                   </div>
 
-                  {/* Row 2: Destination Pill + Date + Counts + Install/Receipt <-> Assignee */}
+                  {/* Row 2: Destination Pill + Temp Warning + Receipt <-> Assignee */}
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pl-5 text-xs">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 flex-1">
                       <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border font-semibold ${destBadge.cls}`}>
                         <DestIcon className="w-3.5 h-3.5 shrink-0" />
                         <span>{destBadge.label}</span>
                       </span>
-                      {linkedProc && (
-                        <span className="text-[11px] text-slate-500">
-                          Từ đơn B1: <strong className="font-mono text-slate-700">{linkedProc.code}</strong>
-                        </span>
-                      )}
-                      <span className="text-[11px] text-slate-600">
-                        Ngày giao: <strong className="text-slate-800">{deliveryDateLabel}</strong>
-                      </span>
-                      <span className="text-[11px] text-slate-600 tabular-nums">
-                        Tại điểm nhận:{' '}
-                        <strong className="text-emerald-700">
-                          {totalQty > 0 ? `${atSiteQty}/${totalQty} SP (${computedSitePct}%)` : `${computedSitePct}%`}
-                        </strong>
-                      </span>
                       {(inTempQty > 0 || (totalQty === 0 && offsitePct > 0)) && (
                         <span className="text-[11px] text-amber-700 font-semibold tabular-nums">
                           Gửi kho tạm: {totalQty > 0 ? `${inTempQty}/${totalQty} SP (${computedTempPct}%)` : `${computedTempPct}%`}
                         </span>
                       )}
-                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${needsInstall ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                        {needsInstall ? 'Có LĐ' : 'Không LĐ'}
-                      </span>
                       <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
                         receiptFiles.length > 0
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -1477,6 +1497,18 @@ export default function Step2DeliveryPanel({
                           Từ đơn B1: <strong>{linkedProc.code}</strong> ({linkedProc.batchName})
                         </span>
                       )}
+                      <span>
+                        Ngày giao: <strong className="text-slate-800">{deliveryDateLabel}</strong>
+                      </span>
+                      <span className="tabular-nums">
+                        Tại điểm nhận:{' '}
+                        <strong className="text-emerald-700">
+                          {totalQty > 0 ? `${atSiteQty}/${totalQty} SP (${computedSitePct}%)` : `${computedSitePct}%`}
+                        </strong>
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${needsInstall ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                        {needsInstall ? 'Có LĐ' : 'Không LĐ'}
+                      </span>
                       <span>
                         Vận chuyển: <strong className="text-slate-800 tabular-nums">{formatVnd(del.shippingCost || 0)}</strong>
                       </span>
@@ -1794,6 +1826,20 @@ export default function Step2DeliveryPanel({
               </div>
               );
             })}
+            <PaginationBar
+              currentPage={paginatedEntries.currentPage}
+              totalPages={paginatedEntries.totalPages}
+              totalItems={paginatedEntries.totalItems}
+              pageSize={paginatedEntries.pageSize}
+              startItem={paginatedEntries.startItem}
+              endItem={paginatedEntries.endItem}
+              itemLabel="đơn giao nhận"
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </div>
         );
       })()}

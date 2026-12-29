@@ -25,6 +25,8 @@ import { exportConstructionHandoverDocx } from '../../domain/handover-word-expor
 import { formatConstructionTaskTitle } from '../../domain/fulfillment-procurement.js';
 import { formatDateDdMmYyyy } from '../../utils/dateTimeDefaults.js';
 import Step3ConstructionDetailModal from './Step3ConstructionDetailModal.jsx';
+import PaginationBar from '../Common/PaginationBar.jsx';
+import { DEFAULT_PAGE_SIZE, paginateItems } from '../../utils/pagination.js';
 import {
   CONSTRUCTION_STATUSES,
   buildConstructionDemandSummary,
@@ -114,6 +116,10 @@ export default function Step4ConstructionPanel({
   const [expandedTicketItemIds, setExpandedTicketItemIds] = useState(() => new Set());
   const [progressDrafts, setProgressDrafts] = useState({});
   const [detailTaskId, setDetailTaskId] = useState(null);
+  const [productsPage, setProductsPage] = useState(1);
+  const [productsPageSize, setProductsPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [ticketsPage, setTicketsPage] = useState(1);
+  const [ticketsPageSize, setTicketsPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const toggleExpandTicket = (taskId) => {
     setExpandedTicketIds((prev) => {
@@ -163,9 +169,87 @@ export default function Step4ConstructionPanel({
   const [exportingTaskId, setExportingTaskId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const filteredMerged = useMemo(() => {
+    const mergedList = demandSummary.mergedProducts || [];
+    const q = headerSearch.trim().toLowerCase();
+    return mergedList.filter((row) => {
+      if (filterLocationId !== 'all' && !(row.locationNodeIds || []).includes(filterLocationId)) {
+        return false;
+      }
+      if (filterAssignState === 'unassigned' && row.unassignedQty <= 0) return false;
+      if (filterAssignState === 'assigned' && row.unassignedQty > 0) return false;
+      if (q) {
+        const locNames = (row.locationNodeIds || []).map((id) => locMap.get(id)?.name || '').join(' ');
+        const haystack = [row.sku, row.productName, (row.orderCodes || []).join(' '), locNames]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [demandSummary.mergedProducts, headerSearch, filterLocationId, filterAssignState, locMap]);
+
+  const visibleConstructions = useMemo(() => {
+    const q = headerSearch.trim().toLowerCase();
+    if (!q) return constructions;
+    return constructions.filter((task) => {
+      const locName = locMap.get(task.locationNodeId)?.name || '';
+      const installerName = installerMap.get(task.installerId)?.name || '';
+      const refDel = task.deliveryBatchId ? delMap.get(task.deliveryBatchId) : null;
+      const refProc = task.procurementBatchId ? procMap.get(task.procurementBatchId) : null;
+      const itemText = (Array.isArray(task.items) ? task.items : [])
+        .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.productId || ''} ${it.allocationId || ''}`)
+        .join(' ');
+      const extraText = (Array.isArray(task.allowanceExtraCosts) ? task.allowanceExtraCosts : [])
+        .map((c) => c.name || '')
+        .join(' ');
+      const haystack = [
+        task.code,
+        task.workTitle,
+        task.note,
+        task.issueReason,
+        locName,
+        installerName,
+        refDel?.code,
+        refDel?.batchName,
+        refProc?.code,
+        refProc?.batchName,
+        itemText,
+        extraText
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [constructions, headerSearch, locMap, installerMap, delMap, procMap]);
+
+  const paginatedMerged = useMemo(
+    () => paginateItems(filteredMerged, productsPage, productsPageSize),
+    [filteredMerged, productsPage, productsPageSize]
+  );
+
+  const paginatedTickets = useMemo(
+    () => paginateItems(visibleConstructions, ticketsPage, ticketsPageSize),
+    [visibleConstructions, ticketsPage, ticketsPageSize]
+  );
+
+  useEffect(() => {
+    setProductsPage(1);
+  }, [headerSearch, filterLocationId, filterAssignState]);
+
+  useEffect(() => {
+    setTicketsPage(1);
+  }, [headerSearch]);
+
   useEffect(() => {
     if (!focusTarget?.targetId) return;
     setViewTab('tickets');
+    const idx = visibleConstructions.findIndex((t) => t.id === focusTarget.targetId);
+    if (idx >= 0) {
+      setTicketsPage(Math.floor(idx / ticketsPageSize) + 1);
+    }
     const timer = setTimeout(() => {
       const el = document.getElementById(`con-card-${focusTarget.targetId}`);
       if (el && typeof el.scrollIntoView === 'function') {
@@ -173,7 +257,7 @@ export default function Step4ConstructionPanel({
       }
     }, 50);
     return () => clearTimeout(timer);
-  }, [focusTarget?.targetId, focusTarget?.stamp]);
+  }, [focusTarget?.targetId, focusTarget?.stamp, visibleConstructions, ticketsPageSize]);
 
   const [form, setForm] = useState({
     code: `TC-${project.code}-${String(constructions.length + 1).padStart(2, '0')}`,
@@ -219,9 +303,9 @@ export default function Step4ConstructionPanel({
     const defaultLoc = preselectRow?.locationNodeIds?.[0] || leafLocations[0]?.id || '';
     const defaultTitle = preselectRow
       ? formatConstructionTaskTitle({
-          items: [preselectRow],
-          locationName: locMap.get(defaultLoc)?.name || ''
-        })
+        items: [preselectRow],
+        locationName: locMap.get(defaultLoc)?.name || ''
+      })
       : '';
 
     const initialSelection = {};
@@ -561,23 +645,6 @@ export default function Step4ConstructionPanel({
       {/* TAB 1: Merged Products across all orders */}
       {viewTab === 'products' && (() => {
         const mergedList = demandSummary.mergedProducts || [];
-        const q = headerSearch.trim().toLowerCase();
-        const filteredMerged = mergedList.filter((row) => {
-          if (filterLocationId !== 'all' && !(row.locationNodeIds || []).includes(filterLocationId)) {
-            return false;
-          }
-          if (filterAssignState === 'unassigned' && row.unassignedQty <= 0) return false;
-          if (filterAssignState === 'assigned' && row.unassignedQty > 0) return false;
-          if (q) {
-            const locNames = (row.locationNodeIds || []).map((id) => locMap.get(id)?.name || '').join(' ');
-            const haystack = [row.sku, row.productName, (row.orderCodes || []).join(' '), locNames]
-              .filter(Boolean)
-              .join(' ')
-              .toLowerCase();
-            if (!haystack.includes(q)) return false;
-          }
-          return true;
-        });
 
         if (mergedList.length === 0) {
           return (
@@ -608,7 +675,7 @@ export default function Step4ConstructionPanel({
                         Không có mặt hàng nào khớp bộ lọc.
                       </td>
                     </tr>
-                  ) : filteredMerged.map((row) => {
+                  ) : paginatedMerged.pageItems.map((row) => {
                     const isExpanded = expandedKeys.has(row.key);
                     return (
                       <React.Fragment key={row.key}>
@@ -720,46 +787,27 @@ export default function Step4ConstructionPanel({
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              currentPage={paginatedMerged.currentPage}
+              totalPages={paginatedMerged.totalPages}
+              totalItems={paginatedMerged.totalItems}
+              pageSize={paginatedMerged.pageSize}
+              startItem={paginatedMerged.startItem}
+              endItem={paginatedMerged.endItem}
+              itemLabel="mặt hàng"
+              className="rounded-none border-x-0 border-b-0"
+              onPageChange={setProductsPage}
+              onPageSizeChange={(size) => {
+                setProductsPageSize(size);
+                setProductsPage(1);
+              }}
+            />
           </div>
         );
       })()}
 
       {/* TAB 2: Tickets / Teams */}
       {viewTab === 'tickets' && (() => {
-        const q = headerSearch.trim().toLowerCase();
-        const visibleConstructions = !q
-          ? constructions
-          : constructions.filter((task) => {
-              const locName = locMap.get(task.locationNodeId)?.name || '';
-              const installerName = installerMap.get(task.installerId)?.name || '';
-              const refDel = task.deliveryBatchId ? delMap.get(task.deliveryBatchId) : null;
-              const refProc = task.procurementBatchId ? procMap.get(task.procurementBatchId) : null;
-              const itemText = (Array.isArray(task.items) ? task.items : [])
-                .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.productId || ''} ${it.allocationId || ''}`)
-                .join(' ');
-              const extraText = (Array.isArray(task.allowanceExtraCosts) ? task.allowanceExtraCosts : [])
-                .map((c) => c.name || '')
-                .join(' ');
-              const haystack = [
-                task.code,
-                task.workTitle,
-                task.note,
-                task.issueReason,
-                locName,
-                installerName,
-                refDel?.code,
-                refDel?.batchName,
-                refProc?.code,
-                refProc?.batchName,
-                itemText,
-                extraText
-              ]
-                .filter(Boolean)
-                .join(' ')
-                .toLowerCase();
-              return haystack.includes(q);
-            });
-
         return visibleConstructions.length === 0 ? (
           <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
             {constructions.length === 0
@@ -768,7 +816,7 @@ export default function Step4ConstructionPanel({
           </div>
         ) : (
           <div className="space-y-3">
-            {visibleConstructions.map((task) => {
+            {paginatedTickets.pageItems.map((task) => {
               const st = CONSTRUCTION_STATUS_META[task.constructionStatus] || CONSTRUCTION_STATUS_META.dang_nhan_lam;
               const loc = locMap.get(task.locationNodeId);
               const installer = installerMap.get(task.installerId);
@@ -792,9 +840,8 @@ export default function Step4ConstructionPanel({
                 <div
                   key={task.id}
                   id={`con-card-${task.id}`}
-                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${
-                    isFocused ? 'border-2 border-indigo-500 ring-4 ring-indigo-100' : 'border border-slate-200'
-                  }`}
+                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${isFocused ? 'border-2 border-indigo-500 ring-4 ring-indigo-100' : 'border border-slate-200'
+                    }`}
                 >
                   {/* Clean 2-Row Compact Header */}
                   <div className="space-y-1.5">
@@ -1129,6 +1176,20 @@ export default function Step4ConstructionPanel({
                 </div>
               );
             })}
+            <PaginationBar
+              currentPage={paginatedTickets.currentPage}
+              totalPages={paginatedTickets.totalPages}
+              totalItems={paginatedTickets.totalItems}
+              pageSize={paginatedTickets.pageSize}
+              startItem={paginatedTickets.startItem}
+              endItem={paginatedTickets.endItem}
+              itemLabel="phiếu thi công"
+              onPageChange={setTicketsPage}
+              onPageSizeChange={(size) => {
+                setTicketsPageSize(size);
+                setTicketsPage(1);
+              }}
+            />
           </div>
         );
       })()}
@@ -1142,181 +1203,181 @@ export default function Step4ConstructionPanel({
           ? availableRows.filter((r) => (r.productName || '').toLowerCase().includes(q) || (r.orderCodes || []).join(',').toLowerCase().includes(q))
           : availableRows;
         return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={handleCreate} className={`w-full ${hasAvailableRows ? 'max-w-6xl' : 'max-w-3xl'} bg-white rounded-xl p-5 space-y-4 shadow-xl border border-slate-200 max-h-[92vh] overflow-y-auto`}>
-            <h3 className="text-base font-bold text-slate-900">Tạo phiếu Thi công / Giao đội thợ (Bước 3)</h3>
-            <div className={`grid grid-cols-1 ${hasAvailableRows ? 'lg:grid-cols-12 gap-5 items-start' : 'gap-3'}`}>
-              <div className={hasAvailableRows ? 'lg:col-span-6 space-y-3' : 'space-y-3'}>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mã phiếu <span className="text-rose-500">*</span></label>
-                <input type="text" required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Giám sát phụ trách (1 người) <span className="text-rose-500">*</span></label>
-                <select required value={form.assigneeId} onChange={(e) => setForm({ ...form, assigneeId: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
-                  {users.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}
-                </select>
-              </div>
-            </div>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+            <form onSubmit={handleCreate} className={`w-full ${hasAvailableRows ? 'max-w-6xl' : 'max-w-3xl'} bg-white rounded-xl p-5 space-y-4 shadow-xl border border-slate-200 max-h-[92vh] overflow-y-auto`}>
+              <h3 className="text-base font-bold text-slate-900">Tạo phiếu Thi công / Giao đội thợ (Bước 3)</h3>
+              <div className={`grid grid-cols-1 ${hasAvailableRows ? 'lg:grid-cols-12 gap-5 items-start' : 'gap-3'}`}>
+                <div className={hasAvailableRows ? 'lg:col-span-6 space-y-3' : 'space-y-3'}>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Mã phiếu <span className="text-rose-500">*</span></label>
+                      <input type="text" required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Giám sát phụ trách (1 người) <span className="text-rose-500">*</span></label>
+                      <select required value={form.assigneeId} onChange={(e) => setForm({ ...form, assigneeId: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
+                        {users.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}
+                      </select>
+                    </div>
+                  </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phiếu / hạng mục thi công</label>
-              <input
-                type="text"
-                value={form.workTitle}
-                onChange={(e) => setForm({ ...form, workTitle: e.target.value })}
-                placeholder="Để trống sẽ tự đặt: Lắp đặt <Tên SP> tại <Điểm lắp đặt>"
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-              />
-            </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phiếu / hạng mục thi công</label>
+                    <input
+                      type="text"
+                      value={form.workTitle}
+                      onChange={(e) => setForm({ ...form, workTitle: e.target.value })}
+                      placeholder="Để trống sẽ tự đặt: Lắp đặt <Tên SP> tại <Điểm lắp đặt>"
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                    />
+                  </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm thi công (Nút lá) <span className="text-rose-500">*</span></label>
-              <LocationTreeSelect locations={projectLocations} value={form.locationNodeId} onChange={(val) => setForm({ ...form, locationNodeId: val })} leafOnly ariaLabel="Điểm thi công" />
-            </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Điểm thi công (Nút lá) <span className="text-rose-500">*</span></label>
+                    <LocationTreeSelect locations={projectLocations} value={form.locationNodeId} onChange={(val) => setForm({ ...form, locationNodeId: val })} leafOnly ariaLabel="Điểm thi công" />
+                  </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Đối tác thi công</label>
-                <select value={form.installerId} onChange={(e) => setForm({ ...form, installerId: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
-                  <option value="">— Thuê NCTM trực tiếp —</option>
-                  {installers.map((ins) => <option key={ins.id} value={ins.id}>{ins.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Ngày thợ cam kết bàn giao</label>
-                <input type="date" value={form.promisedHandoverAt} onChange={(e) => setForm({ ...form, promisedHandoverAt: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
-              </div>
-            </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Đối tác thi công</label>
+                      <select value={form.installerId} onChange={(e) => setForm({ ...form, installerId: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
+                        <option value="">— Thuê NCTM trực tiếp —</option>
+                        {installers.map((ins) => <option key={ins.id} value={ins.id}>{ins.name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Ngày thợ cam kết bàn giao</label>
+                      <input type="date" value={form.promisedHandoverAt} onChange={(e) => setForm({ ...form, promisedHandoverAt: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
+                    </div>
+                  </div>
 
-            <label className="flex items-center gap-2 text-xs font-semibold text-purple-800 pt-1">
-              <input type="checkbox" checked={form.usesExternalWorkers} onChange={(e) => setForm({ ...form, usesExternalWorkers: e.target.checked })} />
-              Sử dụng Nhân công thuê ngoài (NCTM)
-            </label>
-            {form.usesExternalWorkers && (
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-purple-50 border border-purple-200">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Họ tên thợ NCTM <span className="text-rose-500">*</span></label>
-                  <input type="text" required value={form.workerName} onChange={(e) => setForm({ ...form, workerName: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">SĐT thợ NCTM <span className="text-rose-500">*</span></label>
-                  <input type="text" required value={form.workerPhone} onChange={(e) => setForm({ ...form, workerPhone: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">CP Thi công / Thợ (đ)</label>
-                <input type="number" min="0" value={form.laborCost} onChange={(e) => setForm({ ...form, laborCost: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Khoản phụ cấp / phát sinh</label>
-                <input type="text" value={form.allowanceName} onChange={(e) => setForm({ ...form, allowanceName: e.target.value })} placeholder="Đi lại, vật tư phụ..." className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Số tiền phụ cấp (đ)</label>
-                <input type="number" min="0" value={form.allowanceAmount} onChange={(e) => setForm({ ...form, allowanceAmount: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums" />
-              </div>
-            </div>
-              </div>
-
-              {hasAvailableRows && (
-                <div className="lg:col-span-6">
-                  <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">
-                        Chọn các sản phẩm &amp; chia SL giao cho đội thợ này <span className="text-rose-500">*</span>
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const allMap = {};
-                            for (const r of availableRows) {
-                              allMap[r.key] = { checked: true, qty: selectedItemMap[r.key]?.qty || r.unassignedQty };
-                            }
-                            setSelectedItemMap(allMap);
-                          }}
-                          className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
-                        >
-                          Chọn tất cả ({availableRows.length})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedItemMap({})}
-                          className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
-                        >
-                          Bỏ chọn
-                        </button>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-purple-800 pt-1">
+                    <input type="checkbox" checked={form.usesExternalWorkers} onChange={(e) => setForm({ ...form, usesExternalWorkers: e.target.checked })} />
+                    Sử dụng Nhân công thuê ngoài (NCTM)
+                  </label>
+                  {form.usesExternalWorkers && (
+                    <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-purple-50 border border-purple-200">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Họ tên thợ NCTM <span className="text-rose-500">*</span></label>
+                        <input type="text" required value={form.workerName} onChange={(e) => setForm({ ...form, workerName: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">SĐT thợ NCTM <span className="text-rose-500">*</span></label>
+                        <input type="text" required value={form.workerPhone} onChange={(e) => setForm({ ...form, workerPhone: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
                       </div>
                     </div>
-                    {availableRows.length > 5 && (
-                      <input
-                        type="text"
-                        value={productSearch}
-                        onChange={(e) => setProductSearch(e.target.value)}
-                        placeholder="Tìm nhanh sản phẩm..."
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                    )}
-                    <div className="space-y-1.5 max-h-[400px] overflow-y-auto">
-                      {visibleRows.map((row) => {
-                        const entry = selectedItemMap[row.key] || { checked: false, qty: row.unassignedQty };
-                        return (
-                          <div key={row.key} className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
-                            <label className="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
-                              <input
-                                type="checkbox"
-                                className="shrink-0"
-                                checked={Boolean(entry.checked)}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setSelectedItemMap((prev) => ({
-                                    ...prev,
-                                    [row.key]: { checked, qty: prev[row.key]?.qty || row.unassignedQty }
-                                  }));
-                                }}
-                              />
-                              <span className="font-semibold text-slate-900 truncate">{row.productName}</span>
-                              <span className="text-[11px] text-amber-700 shrink-0 whitespace-nowrap">(Còn {row.unassignedQty}/{row.requiredQty})</span>
-                            </label>
-                            {entry.checked && (
-                              <label className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[11px] text-slate-600">SL giao:</span>
-                                <input
-                                  type="number"
-                                  min="1"
-                                  max={row.unassignedQty}
-                                  aria-label={`SL giao ${row.productName}`}
-                                  value={entry.qty}
-                                  onChange={(e) => {
-                                    const nextQty = Math.max(1, Math.min(row.unassignedQty, Number(e.target.value || 1)));
-                                    setSelectedItemMap((prev) => ({
-                                      ...prev,
-                                      [row.key]: { ...entry, qty: nextQty }
-                                    }));
-                                  }}
-                                  className="w-16 rounded border border-blue-300 px-1.5 py-0.5 text-xs text-right tabular-nums"
-                                />
-                              </label>
-                            )}
-                          </div>
-                        );
-                      })}
+                  )}
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">CP Thi công / Thợ (đ)</label>
+                      <input type="number" min="0" value={form.laborCost} onChange={(e) => setForm({ ...form, laborCost: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Khoản phụ cấp / phát sinh</label>
+                      <input type="text" value={form.allowanceName} onChange={(e) => setForm({ ...form, allowanceName: e.target.value })} placeholder="Đi lại, vật tư phụ..." className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Số tiền phụ cấp (đ)</label>
+                      <input type="number" min="0" value={form.allowanceAmount} onChange={(e) => setForm({ ...form, allowanceAmount: e.target.value })} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums" />
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onClick={() => setShowCreate(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu phiếu thi công</button>
-            </div>
-          </form>
-        </div>
+
+                {hasAvailableRows && (
+                  <div className="lg:col-span-6">
+                    <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          Chọn các sản phẩm &amp; chia SL giao cho đội thợ này <span className="text-rose-500">*</span>
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const allMap = {};
+                              for (const r of availableRows) {
+                                allMap[r.key] = { checked: true, qty: selectedItemMap[r.key]?.qty || r.unassignedQty };
+                              }
+                              setSelectedItemMap(allMap);
+                            }}
+                            className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Chọn tất cả ({availableRows.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedItemMap({})}
+                            className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Bỏ chọn
+                          </button>
+                        </div>
+                      </div>
+                      {availableRows.length > 5 && (
+                        <input
+                          type="text"
+                          value={productSearch}
+                          onChange={(e) => setProductSearch(e.target.value)}
+                          placeholder="Tìm nhanh sản phẩm..."
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      )}
+                      <div className="space-y-1.5 max-h-[400px] overflow-y-auto">
+                        {visibleRows.map((row) => {
+                          const entry = selectedItemMap[row.key] || { checked: false, qty: row.unassignedQty };
+                          return (
+                            <div key={row.key} className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
+                              <label className="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
+                                <input
+                                  type="checkbox"
+                                  className="shrink-0"
+                                  checked={Boolean(entry.checked)}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setSelectedItemMap((prev) => ({
+                                      ...prev,
+                                      [row.key]: { checked, qty: prev[row.key]?.qty || row.unassignedQty }
+                                    }));
+                                  }}
+                                />
+                                <span className="font-semibold text-slate-900 truncate">{row.productName}</span>
+                                <span className="text-[11px] text-amber-700 shrink-0 whitespace-nowrap">(Còn {row.unassignedQty}/{row.requiredQty})</span>
+                              </label>
+                              {entry.checked && (
+                                <label className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[11px] text-slate-600">SL giao:</span>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max={row.unassignedQty}
+                                    aria-label={`SL giao ${row.productName}`}
+                                    value={entry.qty}
+                                    onChange={(e) => {
+                                      const nextQty = Math.max(1, Math.min(row.unassignedQty, Number(e.target.value || 1)));
+                                      setSelectedItemMap((prev) => ({
+                                        ...prev,
+                                        [row.key]: { ...entry, qty: nextQty }
+                                      }));
+                                    }}
+                                    className="w-16 rounded border border-blue-300 px-1.5 py-0.5 text-xs text-right tabular-nums"
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onClick={() => setShowCreate(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
+                <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">Lưu phiếu thi công</button>
+              </div>
+            </form>
+          </div>
         );
       })()}
 

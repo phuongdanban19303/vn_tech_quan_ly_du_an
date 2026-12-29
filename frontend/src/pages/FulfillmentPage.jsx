@@ -317,6 +317,7 @@ export default function FulfillmentPage({
             setActiveStep(mapped);
             setFocusTarget(targetId ? { step: mapped, targetId, stamp: Date.now() } : null);
           }}
+          focusTarget={focusTarget?.step === 1 ? focusTarget : null}
           headerActionsNode={headerActionsNode}
         />
       )}

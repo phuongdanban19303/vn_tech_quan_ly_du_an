@@ -209,18 +209,13 @@ describe('SPEC-013 F5: Step1ProcurementPanel Purchase Orders, Pricing, 2 Views &
     expect(screen.getByText(/20\/12\/2026/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Chốt Đã bàn giao/i })).not.toBeInTheDocument();
 
-    // Khi card đang đóng dropdown, cụm badge tóm tắt chứng từ (1 VAT, 1 HĐ vào, 1 CO-CQ, 1 Có BH) nằm ở hàng dưới cùng Địa điểm & Lắp đặt (không chen vào hàng tiêu đề)
+    // Mặt ngoài card chỉ giữ thông tin gọn (Địa điểm giao hàng, NCC hẹn giao, Phụ trách mua hàng); bỏ cụm note tài liệu/LĐ ở ngoài
     expect(screen.getAllByText(/Phụ trách mua hàng/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('1 HĐ vào').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('1 CO-CQ').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('1 Có BH').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('1 Có LĐ').length).toBeGreaterThan(0);
+    expect(screen.queryByText('1 HĐ vào')).not.toBeInTheDocument();
+    expect(screen.queryByText('1 CO-CQ')).not.toBeInTheDocument();
+    expect(screen.queryByText('1 Có BH')).not.toBeInTheDocument();
+    expect(screen.queryByText('1 Có LĐ')).not.toBeInTheDocument();
     expect(screen.queryByText(/1 Khác/i)).not.toBeInTheDocument();
-    const rowWithLocation = screen.getByText(/Địa điểm giao hàng: Điểm trường A/i).closest('div');
-    expect(rowWithLocation?.textContent).toContain('1 HĐ vào');
-    expect(rowWithLocation?.textContent).toContain('1 CO-CQ');
-    expect(rowWithLocation?.textContent).toContain('1 Có BH');
-    expect(rowWithLocation?.textContent).toContain('1 Có LĐ');
 
     // Mặc định phần chi tiết giữa card đóng gọn trong dropdown
     expect(screen.queryByText(/Ghi chú test đơn 01/i)).not.toBeInTheDocument();
