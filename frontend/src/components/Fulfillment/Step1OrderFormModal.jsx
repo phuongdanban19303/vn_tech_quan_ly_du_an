@@ -15,7 +15,8 @@ import {
 import {
   DELIVERY_DESTINATION_TYPES,
   ORIGIN_SCOPES,
-  PROCUREMENT_ROLES
+  PROCUREMENT_ROLES,
+  formatProcurementOrderTitle
 } from '../../domain/fulfillment-procurement.js';
 import {
   buildProcurementItemsTemplateRows,
@@ -291,11 +292,7 @@ export default function Step1OrderFormModal({
       ? ORIGIN_SCOPES.MIXED
       : (hasImported ? ORIGIN_SCOPES.IMPORTED : ORIGIN_SCOPES.DOMESTIC_VN);
     const requiresInstallation = selectedEntries.some((it) => it.requiresInstallation !== false);
-    const autoName = form.batchName.trim() || (
-      selectedEntries.length <= 2
-        ? `Đơn ${selectedEntries.map((i) => i.productName).join(', ')}`
-        : `Đơn ${selectedEntries[0].productName} & ${selectedEntries.length - 1} MH khác`
-    );
+    const autoName = form.batchName.trim() || formatProcurementOrderTitle(selectedEntries);
 
     const destType = form.deliveryDestinationType || DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE;
     if (destType === DELIVERY_DESTINATION_TYPES.DIRECT_TO_SITE && !form.destinationLocationNodeId) {
@@ -402,7 +399,7 @@ export default function Step1OrderFormModal({
                 type="text"
                 value={form.batchName}
                 onChange={(e) => setForm({ ...form, batchName: e.target.value })}
-                placeholder="VD: Đơn Điện máy Samsung (Đợt 1 - Minh phụ trách)"
+                placeholder="VD: Đơn đặt Tivi 65 inch, Tivi 85 inch, Giá treo tivi"
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
               />
             </div>

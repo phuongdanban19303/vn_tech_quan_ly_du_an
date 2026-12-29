@@ -581,3 +581,37 @@ export function updateProcurementBatch(
     note: updates.note !== undefined ? optionalString(updates.note, 'Ghi chú nhập mua') : current.note
   };
 }
+
+/**
+ * Format automatic Step 1 order title strictly from product names.
+ * Examples:
+ * - 1 item: "Đơn đặt Tivi 65 inch"
+ * - 2-3 items: "Đơn đặt Tivi 65 inch, Tivi 85 inch, Giá treo tivi"
+ * - >3 items: "Đơn đặt Bàn cho trẻ, Ghế cho trẻ & 2 mặt hàng khác"
+ * @param {Array<{productName?: string, name?: string}>} items
+ * @returns {string}
+ */
+export function formatProcurementOrderTitle(items = []) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return '';
+  }
+  const names = [];
+  const seen = new Set();
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = typeof item.productName === 'string'
+      ? item.productName
+      : (typeof item.name === 'string' ? item.name : '');
+    const cleaned = raw.trim();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    names.push(cleaned);
+  }
+  if (names.length === 0) {
+    return '';
+  }
+  if (names.length <= 3) {
+    return `Đơn đặt ${names.join(', ')}`;
+  }
+  return `Đơn đặt ${names[0]}, ${names[1]} & ${names.length - 2} mặt hàng khác`;
+}
