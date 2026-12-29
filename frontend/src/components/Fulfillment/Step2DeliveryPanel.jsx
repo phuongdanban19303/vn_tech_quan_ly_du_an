@@ -14,6 +14,7 @@ import {
 } from '../../domain/partners-locations.js';
 import {
   buildDistributionDraftsFromBatch,
+  buildStep2GroupedEntries,
   computeProcurementDeliveryBalances,
   getReadyToDistributeBatches,
   summarizeDeliveryWaveProgress
@@ -142,6 +143,15 @@ export default function Step2DeliveryPanel({
   const [distRows, setDistRows] = useState([]);
   const [distReceipts, setDistReceipts] = useState([]);
   const [expandedCardIds, setExpandedCardIds] = useState(() => new Set());
+  const [expandedGroupIds, setExpandedGroupIds] = useState(() => new Set());
+  const toggleExpandGroup = (groupKey) => {
+    setExpandedGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      return next;
+    });
+  };
   const toggleExpandCard = (delId) => {
     setExpandedCardIds((prev) => {
       const next = new Set(prev);
@@ -184,41 +194,27 @@ export default function Step2DeliveryPanel({
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const unifiedEntries = useMemo(() => {
-    const procOrderMap = new Map((procurements || []).map((p, idx) => [p.id, idx]));
-    const allEntries = [
-      ...pendingProcurements.map((proc) => ({
-        kind: 'pending',
-        key: `pending-${proc.id}`,
-        proc,
-        sortOrder: procOrderMap.get(proc.id) ?? 999999,
-        subOrder: 0
-      })),
-      ...(deliveries || []).map((del, idx) => ({
-        kind: 'delivery',
-        key: del.id,
-        del,
-        sortOrder: del.procurementBatchId ? (procOrderMap.get(del.procurementBatchId) ?? 999999) : 999999,
-        subOrder: idx
-      }))
-    ].sort((a, b) => (a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.subOrder - b.subOrder));
+    const allGrouped = buildStep2GroupedEntries({
+      procurements,
+      deliveries,
+      pendingProcurements
+    });
 
-    const q = headerSearch.trim().toLowerCase();
-    if (!q) return allEntries;
-    return allEntries.filter((entry) => {
-      if (entry.kind === 'pending') {
-        const p = entry.proc;
-        const supplierName = supplierMap.get(p.supplierId)?.name || '';
-        const itemText = (Array.isArray(p.items) ? p.items : [])
-          .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.note || ''}`)
-          .join(' ');
-        return [p.code, p.batchName, p.note, p.routeNote, p.hubLocationNote, supplierName, itemText]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-          .includes(q);
-      }
-      const d = entry.del;
-      const linkedProc = d.procurementBatchId ? procMap.get(d.procurementBatchId) : null;
+    const matchesProc = (p, q) => {
+      if (!p) return false;
+      const supplierName = supplierMap.get(p.supplierId)?.name || '';
+      const itemText = (Array.isArray(p.items) ? p.items : [])
+        .map((it) => `${it.sku || ''} ${it.productName || ''} ${it.note || ''}`)
+        .join(' ');
+      return [p.code, p.batchName, p.note, p.routeNote, p.hubLocationNote, supplierName, itemText]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    };
+
+    const matchesDel = (d, linkedProc, q) => {
+      if (!d) return false;
       const locName = locMap.get(d.locationNodeId)?.name || '';
       const delItemText = (Array.isArray(d.items) ? d.items : [])
         .map((it) => {
@@ -246,8 +242,19 @@ export default function Step2DeliveryPanel({
         .join(' ')
         .toLowerCase()
         .includes(q);
+    };
+
+    const q = headerSearch.trim().toLowerCase();
+    if (!q) return allGrouped;
+    return allGrouped.filter((entry) => {
+      if (entry.kind === 'pending') {
+        return matchesProc(entry.proc, q);
+      }
+      if (entry.proc && matchesProc(entry.proc, q)) return true;
+      return (entry.waves || []).some((d) => matchesDel(d, entry.proc || (d.procurementBatchId ? procMap.get(d.procurementBatchId) : null), q));
     });
-  }, [procurements, pendingProcurements, deliveries, headerSearch, supplierMap, procMap, locMap, allocMap, productMap]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [procurements, deliveries, headerSearch, partners, locations, products, allocations]);
 
   const paginatedEntries = useMemo(
     () => paginateItems(unifiedEntries, page, pageSize),
@@ -260,11 +267,22 @@ export default function Step2DeliveryPanel({
 
   useEffect(() => {
     if (!focusTarget?.targetId) return;
-    const idx = unifiedEntries.findIndex(
-      (e) => (e.kind === 'pending' ? e.proc.id : e.del.id) === focusTarget.targetId
-    );
+    const idx = unifiedEntries.findIndex((e) => {
+      if (e.kind === 'pending') return e.proc?.id === focusTarget.targetId;
+      return e.proc?.id === focusTarget.targetId || (e.waves || []).some((w) => w.id === focusTarget.targetId);
+    });
     if (idx >= 0) {
-      setPage(Math.floor(idx / pageSize) + 1);
+      const nextPage = Math.floor(idx / pageSize) + 1;
+      setPage((prev) => (prev === nextPage ? prev : nextPage));
+      const targetEntry = unifiedEntries[idx];
+      if (targetEntry?.kind === 'group' && targetEntry.isMultiWave) {
+        setExpandedGroupIds((prev) => {
+          if (prev.has(targetEntry.key)) return prev;
+          const next = new Set(prev);
+          next.add(targetEntry.key);
+          return next;
+        });
+      }
     }
     const timer = setTimeout(() => {
       const el = document.getElementById(`del-card-${focusTarget.targetId}`);
@@ -987,10 +1005,7 @@ export default function Step2DeliveryPanel({
           );
         }
 
-        return (
-          <div className="space-y-2">
-            {paginatedEntries.pageItems.map((entry) => {
-              if (entry.kind === 'pending') {
+        const renderPendingProcCard = (entry) => {
                 const proc = entry.proc;
                 const destLabel = formatDestinationLabel(proc);
                 const procItems = Array.isArray(proc.items) ? proc.items : [];
@@ -1202,9 +1217,9 @@ export default function Step2DeliveryPanel({
                     )}
                   </div>
                 );
-              }
+        };
 
-              const del = entry.del;
+        const renderDeliveryCard = (del) => {
             const loc = locMap.get(del.locationNodeId);
             const assignee = userMap.get(del.assigneeId);
             const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) : null;
@@ -1895,6 +1910,135 @@ export default function Step2DeliveryPanel({
                   </div>
                 )}
               </div>
+              );
+        };
+
+        return (
+          <div className="space-y-2">
+            {paginatedEntries.pageItems.map((entry) => {
+              if (entry.kind === 'pending') {
+                return renderPendingProcCard(entry);
+              }
+              if (!entry.isMultiWave) {
+                return renderDeliveryCard(entry.waves[0]);
+              }
+
+              const isGroupExpanded = expandedGroupIds.has(entry.key);
+              const proc = entry.proc;
+              const repWave = entry.waves[0];
+              const groupEditable = entry.waves.some((w) => canEditTask(w));
+              const isGroupFocused = focusTarget?.targetId && (
+                proc?.id === focusTarget.targetId || entry.waves.some((w) => w.id === focusTarget.targetId)
+              );
+              const assigneeNames = Array.from(
+                new Set(
+                  entry.waves
+                    .map((w) => userMap.get(w.assigneeId)?.fullName || '')
+                    .filter(Boolean)
+                )
+              );
+
+              return (
+                <div
+                  key={entry.key}
+                  id={proc?.id ? `del-card-${proc.id}` : undefined}
+                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${
+                    isGroupFocused ? 'border-2 border-blue-500 ring-4 ring-blue-100' : 'border border-slate-200'
+                  }`}
+                >
+                  {/* Unified Parent Order Card (1 card per Step 1 Order when split into >=2 waves) */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          aria-expanded={isGroupExpanded}
+                          aria-label={`Mở các đợt giao của đơn ${proc?.code || repWave?.code}`}
+                          onClick={() => toggleExpandGroup(entry.key)}
+                          className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
+                        >
+                          {isGroupExpanded ? (
+                            <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                          )}
+                          <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
+                            {proc?.code || repWave?.code}
+                          </span>
+                          <span className="text-sm font-bold text-slate-900">
+                            {proc?.batchName || repWave?.batchName || `Đơn ${proc?.code || repWave?.code}`}
+                          </span>
+                        </button>
+
+                        <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-indigo-50 text-indigo-700 border-indigo-200">
+                          {entry.waves.length} đợt giao
+                        </span>
+
+                        {entry.allWavesDelivered && entry.remainingQty === 0 ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                            <span aria-hidden="true" className="text-[9px]">●</span>
+                            Đã bàn giao
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-slate-100 text-slate-700 border-slate-200">
+                            {entry.deliveredWavesCount}/{entry.waves.length} đợt xong
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                        {entry.remainingQty > 0 && proc && (isLeader || groupEditable) && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCreate(proc)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            + Thêm đợt nhỏ
+                          </button>
+                        )}
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">CP giao nhận:</span>
+                          <span className="font-bold text-blue-900 tabular-nums">{formatVnd(entry.totalGroupCost || 0)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pl-5 text-xs">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 flex-1">
+                        <span className="text-[11px] text-slate-700 tabular-nums">
+                          Đã chia giao:{' '}
+                          <strong className="text-slate-900">
+                            {entry.totalDeliveredQty}
+                            {entry.totalOrderedQty > 0 ? `/${entry.totalOrderedQty}` : ''} SP
+                          </strong>
+                        </span>
+                        {entry.remainingQty > 0 ? (
+                          <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-amber-50 text-amber-800 border-amber-200">
+                            Còn {entry.remainingQty} SP chưa giao
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                            Đã giao hết
+                          </span>
+                        )}
+                      </div>
+
+                      {assigneeNames.length > 0 && (
+                        <div className="text-[11px] text-slate-600 shrink-0">
+                          <strong>Phụ trách:</strong>{' '}
+                          <span className="font-semibold text-slate-800">{assigneeNames.join(', ')}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Child sub-waves inside expanded parent order card */}
+                  {isGroupExpanded && (
+                    <div className="pl-3 pt-2 border-t border-slate-100 space-y-2">
+                      {entry.waves.map((del) => renderDeliveryCard(del))}
+                    </div>
+                  )}
+                </div>
               );
             })}
             <PaginationBar

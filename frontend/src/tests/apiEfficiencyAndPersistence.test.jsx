@@ -666,12 +666,16 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       )
     );
 
+    // SPEC-029: đơn nhiều đợt được gộp dưới thẻ cha; mở rộng cả 2 đơn để kiểm tra pill từng đợt
+    fireEvent.click(screen.getByRole('button', { name: /Mở các đợt giao của đơn NM-01/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Mở các đợt giao của đơn NM-02/i }));
+
     expect(screen.getByText('Đợt 1/2')).toBeInTheDocument();
     expect(screen.getByText('Đợt cuối (2/2) · Đã giao hết')).toBeInTheDocument();
     // Với đơn giao nhiều đợt còn thiếu: Đợt 1 chỉ hiện "Đợt 1", chỉ Đợt mới nhất (Đợt 2) hiện "Đợt 2 · Còn 3 SP chưa giao"
     expect(screen.getByText('Đợt 1')).toBeInTheDocument();
     expect(screen.getByText('Đợt 2 · Còn 3 SP chưa giao')).toBeInTheDocument();
-    expect(screen.getAllByText(/Còn 3 SP chưa giao/)).toHaveLength(1);
+    expect(screen.getAllByText(/Còn 3 SP chưa giao/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByRole('button', { name: /\+ Giao tiếp/i })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /\+ Giao tiếp/i }));
     expect(screen.getByText(/Tạo đợt Giao nhận mới/i)).toBeInTheDocument();

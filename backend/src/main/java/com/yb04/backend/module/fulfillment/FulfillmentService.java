@@ -360,7 +360,137 @@ public class FulfillmentService {
         ProcurementBatchEntity saved = procurementRepository.save(entity);
         projectsService.ensureProjectMember(projectId, assigneeId);
         projectDocumentsService.syncFromProcurementBatch(saved, assigneeId);
+        if (!Boolean.FALSE.equals(body.get("autoCreateDelivery"))) {
+            createDefaultDeliveryForProcurement(saved, supplier, actor);
+        }
         return saved;
+    }
+
+    private void createDefaultDeliveryForProcurement(
+            ProcurementBatchEntity proc,
+            PartnerEntity supplier,
+            UserEntity actor
+    ) {
+        if (proc == null || proc.getId() == null) {
+            return;
+        }
+        String projectId = proc.getProjectId();
+        String procCode = proc.getCode() != null ? proc.getCode().toUpperCase(Locale.ROOT) : "";
+        String baseCode = procCode.startsWith("NM-") ? ("GN-" + procCode.substring(3)) : ("GN-" + procCode);
+        String candidateCode = baseCode;
+        int suffix = 1;
+        while (deliveryRepository.existsByProjectIdAndCodeIgnoreCase(projectId, candidateCode)) {
+            candidateCode = baseCode + "-" + String.format("%02d", suffix);
+            suffix += 1;
+        }
+
+        String destType = proc.getDeliveryDestinationType() != null && !proc.getDeliveryDestinationType().isBlank()
+                ? proc.getDeliveryDestinationType()
+                : "DIRECT_TO_SITE";
+        String locationNodeId = proc.getDestinationLocationNodeId();
+        String hubNote = ValidationUtils.optionalString(proc.getHubLocationNote());
+
+        if ("DIRECT_TO_SITE".equals(destType) && (locationNodeId == null || locationNodeId.isBlank())) {
+            destType = "COMPANY_WAREHOUSE";
+            hubNote = DEFAULT_COMPANY_WAREHOUSE_LABEL;
+        } else if ("COMPANY_WAREHOUSE".equals(destType) && hubNote.isBlank()) {
+            hubNote = DEFAULT_COMPANY_WAREHOUSE_LABEL;
+        } else if ("OTHER_HUB".equals(destType) && hubNote.isBlank()) {
+            hubNote = "Kho tập kết (" + procCode + ")";
+        }
+
+        String senderName = "";
+        String senderPhone = "";
+        if (supplier != null && supplier.getContacts() != null) {
+            for (Map<String, Object> c : supplier.getContacts()) {
+                if ("DRIVER".equalsIgnoreCase(asString(c.get("contactRole")))) {
+                    senderName = ValidationUtils.optionalString(asString(c.get("contactName")));
+                    senderPhone = ValidationUtils.optionalString(asString(c.get("phone")));
+                    break;
+                }
+            }
+        }
+
+        String receiverName = ValidationUtils.optionalString(proc.getDestinationContactName());
+        String receiverPhone = ValidationUtils.optionalString(proc.getDestinationContactPhone());
+        if (locationNodeId != null && !locationNodeId.isBlank()) {
+            for (LocationNodeEntity node : locationsService.findAll(projectId)) {
+                if (locationNodeId.equals(node.getId()) && node.getContacts() != null && !node.getContacts().isEmpty()) {
+                    Map<String, Object> picked = node.getContacts().get(0);
+                    for (Map<String, Object> c : node.getContacts()) {
+                        if ("RECEIVER".equalsIgnoreCase(asString(c.get("contactRole")))) {
+                            picked = c;
+                            break;
+                        }
+                    }
+                    if (receiverName.isBlank()) {
+                        receiverName = ValidationUtils.optionalString(asString(picked.get("contactName")));
+                    }
+                    if (receiverPhone.isBlank()) {
+                        receiverPhone = ValidationUtils.optionalString(asString(picked.get("phone")));
+                    }
+                    break;
+                }
+            }
+        }
+
+        List<Map<String, Object>> delItems = new ArrayList<>();
+        if (proc.getItems() != null) {
+            for (Map<String, Object> it : proc.getItems()) {
+                int qty = asInt(it.get("qty")) != null ? Math.max(0, asInt(it.get("qty"))) : 0;
+                if (qty <= 0) continue;
+                Map<String, Object> delIt = new LinkedHashMap<>();
+                delIt.put("allocationId", it.get("allocationId"));
+                delIt.put("productId", it.get("productId"));
+                delIt.put("productName", ValidationUtils.optionalString(asString(it.get("productName"))));
+                delIt.put("requiresInstallation", it.get("requiresInstallation") != null
+                        ? Boolean.TRUE.equals(it.get("requiresInstallation"))
+                        : Boolean.TRUE.equals(proc.getRequiresInstallation()));
+                delIt.put("totalDeliveredQty", qty);
+                delIt.put("siteReceivedQty", qty);
+                delIt.put("offsiteStoredQty", 0);
+                delIt.put("offsiteWarehouseNote", "");
+                delIt.put("tempTransferStatus", "none");
+                delItems.add(delIt);
+            }
+        }
+
+        DeliveryBatchEntity del = new DeliveryBatchEntity();
+        del.setId("del-" + UUID.randomUUID().toString().substring(0, 8));
+        del.setProjectId(projectId);
+        del.setCode(candidateCode);
+        del.setProcurementBatchId(proc.getId());
+        del.setBatchName(proc.getBatchName());
+        del.setRequiresInstallation(proc.getRequiresInstallation() != null ? proc.getRequiresInstallation() : true);
+        del.setSiteReceivedPercent(100);
+        del.setOffsiteStoredPercent(0);
+        del.setOffsiteWarehouseNote("");
+        del.setAssigneeId(proc.getAssigneeId());
+        del.setDeliveryDestinationType(destType);
+        del.setHubLocationNote(hubNote);
+        del.setLocationNodeId(locationNodeId);
+        del.setSenderContactName(senderName);
+        del.setSenderContactPhone(senderPhone);
+        del.setReceiverContactName(receiverName);
+        del.setReceiverContactPhone(receiverPhone);
+        del.setForwardStatus("pending");
+        del.setForwardShippingCost(0.0);
+        del.setForwardNote("");
+        String plannedAt = proc.getSupplierPromisedAt() != null && !proc.getSupplierPromisedAt().isBlank()
+                ? proc.getSupplierPromisedAt()
+                : proc.getOrderedAt();
+        del.setPlannedDeliveryAt(plannedAt);
+        del.setDeliveryTermsNote("");
+        del.setIncidentNote("");
+        del.setItems(delItems);
+        del.setShippingCost(0.0);
+        del.setExtraCosts(new ArrayList<>());
+        del.setTotalDeliveryCost(0.0);
+        del.setHandoverReceiptFiles(new ArrayList<>());
+        del.setStatus("scheduled");
+        del.setCreatedBy(actor != null ? actor.getId() : proc.getCreatedBy());
+        deliveryRepository.save(del);
+        syncAllocationsForProject(projectId);
     }
 
     @Transactional
@@ -370,6 +500,15 @@ public class FulfillmentService {
                 .filter(b -> b.getProjectId().equals(projectId))
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy đợt nhập mua \"" + batchId + "\"."));
         assertAdminOrCreator(batch.getCreatedBy(), "đơn nhập mua");
+        List<DeliveryBatchEntity> linkedDeliveries = new ArrayList<>();
+        for (DeliveryBatchEntity d : deliveryRepository.findByProjectId(projectId)) {
+            if (batchId.equals(d.getProcurementBatchId()) && !"delivered".equals(d.getStatus())) {
+                linkedDeliveries.add(d);
+            }
+        }
+        if (!linkedDeliveries.isEmpty()) {
+            deliveryRepository.deleteAll(linkedDeliveries);
+        }
         procurementRepository.delete(batch);
         syncAllocationsForProject(projectId);
         return Map.of("deleted", true, "id", batchId);

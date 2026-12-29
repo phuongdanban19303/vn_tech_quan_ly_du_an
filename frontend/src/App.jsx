@@ -1987,16 +1987,14 @@ export default function App() {
                   () => (backendMode === 'live'
                     ? backendAdapter.createProcurement(activeProject.id, input)
                     : store.addProcurement(activeProject.id, input)),
-                  'Đã tạo Lô nhập mua (Bước 1).',
-                  { sync: 'upsert:procurements' }
+                  'Đã tạo Lô nhập mua (Bước 1) và khởi tạo đơn Giao nhận Bước 2.'
                 )
               }
               onBulkImportProcurements={(rows) => {
                 if (backendMode === 'live') {
                   return runAction(
                     () => backendAdapter.bulkCreateProcurements(activeProject.id, rows),
-                    `Đã import ${rows.length} lô nhập mua vào PostgreSQL.`,
-                    { sync: 'upsert:procurements' }
+                    `Đã import ${rows.length} lô nhập mua vào PostgreSQL.`
                   );
                 }
                 const res = store.bulkAddProcurements(activeProject.id, rows);

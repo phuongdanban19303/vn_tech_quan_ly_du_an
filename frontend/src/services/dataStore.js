@@ -1371,7 +1371,82 @@ export function createDataStore({ empty = false } = {}) {
           existingBatches: state.procurements || []
         }
       );
-      state = { ...state, procurements: [...(state.procurements || []), created] };
+      const nextProcs = [...(state.procurements || []), created];
+      let nextDeliveries = state.deliveries || [];
+
+      if (input?.autoCreateDelivery !== false && !nextDeliveries.some((d) => d?.procurementBatchId === created.id)) {
+        const baseCode = String(created.code || '').startsWith('NM-')
+          ? `GN-${String(created.code).slice(3)}`
+          : `GN-${String(created.code || nextDeliveries.length + 1)}`;
+        const usedCodes = new Set(nextDeliveries.map((d) => String(d?.code || '').toUpperCase()));
+        let delCode = baseCode.toUpperCase();
+        let suffix = 1;
+        while (usedCodes.has(delCode)) {
+          delCode = `${baseCode.toUpperCase()}-${String(suffix).padStart(2, '0')}`;
+          suffix += 1;
+        }
+
+        const supplier = (state.partners || []).find((p) => p.id === created.supplierId);
+        const driver = (supplier?.contacts || []).find((c) => String(c.contactRole || '').toUpperCase() === 'DRIVER');
+        const loc = created.destinationLocationNodeId
+          ? (state.locations || []).find((l) => l.id === created.destinationLocationNodeId)
+          : null;
+        const receiver = (loc?.contacts || []).find((c) => String(c.contactRole || '').toUpperCase() === 'RECEIVER')
+          || (loc?.contacts || [])[0];
+
+        const deliveryItems = (created.items || []).map((it) => ({
+          allocationId: it.allocationId || null,
+          productId: it.productId || null,
+          productName: it.productName || '',
+          requiresInstallation: it.requiresInstallation !== undefined ? Boolean(it.requiresInstallation) : Boolean(created.requiresInstallation),
+          totalDeliveredQty: Number(it.qty || 0),
+          siteReceivedQty: Number(it.qty || 0),
+          offsiteStoredQty: 0,
+          offsiteWarehouseNote: '',
+          tempTransferStatus: 'none'
+        }));
+
+        const destType = created.deliveryDestinationType || 'DIRECT_TO_SITE';
+        const defaultDestNodeId = destType === 'DIRECT_TO_SITE'
+          ? (created.destinationLocationNodeId || (state.locations || []).find((l) => l.projectId === projectId && l.levelType === 'FACILITY')?.id || null)
+          : (created.destinationLocationNodeId || null);
+        const resolvedDestType = destType === 'DIRECT_TO_SITE' && !defaultDestNodeId ? 'COMPANY_WAREHOUSE' : destType;
+        const defaultHubNote = resolvedDestType === 'COMPANY_WAREHOUSE'
+          ? (created.hubLocationNote || 'Kho chính Công ty')
+          : (resolvedDestType === 'OTHER_HUB' ? (created.hubLocationNote || `Kho tập kết (${created.code})`) : '');
+
+        const defaultDelivery = createDeliveryBatch(
+          {
+            projectId,
+            code: delCode,
+            procurementBatchId: created.id,
+            batchName: created.batchName,
+            requiresInstallation: created.requiresInstallation !== false,
+            deliveryDestinationType: resolvedDestType,
+            hubLocationNote: defaultHubNote,
+            locationNodeId: resolvedDestType === 'DIRECT_TO_SITE' ? defaultDestNodeId : null,
+            assigneeId: created.assigneeId,
+            senderContactName: driver?.contactName || '',
+            senderContactPhone: driver?.phone || '',
+            receiverContactName: receiver?.contactName || created.destinationContactName || '',
+            receiverContactPhone: receiver?.phone || created.destinationContactPhone || '',
+            plannedDeliveryAt: created.supplierPromisedAt || created.orderedAt || new Date().toISOString().slice(0, 10),
+            status: 'scheduled',
+            items: deliveryItems
+          },
+          {
+            users: state.users,
+            locations: state.locations,
+            allocations: state.allocations,
+            procurements: nextProcs,
+            existingDeliveries: nextDeliveries
+          }
+        );
+        nextDeliveries = [...nextDeliveries, defaultDelivery];
+      }
+
+      const nextAllocs = syncProjectAllocations(state.allocations, projectId, nextDeliveries, state.constructions || []);
+      state = { ...state, procurements: nextProcs, deliveries: nextDeliveries, allocations: nextAllocs };
       persist();
       return created;
     },
@@ -1436,13 +1511,17 @@ export function createDataStore({ empty = false } = {}) {
       if (!current) {
         throw new Error(`Không tìm thấy đơn nhập mua "${batchId}".`);
       }
-      const actor = getActor();
-      if (!isLeader(actor) && (!current.createdBy || current.createdBy !== actor?.id)) {
+      const actor = getActiveActor();
+      if (actor && actor.systemRole !== SYSTEM_ROLES.LEADER && (!current.createdBy || current.createdBy !== actor.id)) {
         throw new Error('Chỉ Admin hoặc người tạo đơn nhập mua mới được phép xóa.');
       }
       const nextProcs = list.filter((b) => b.id !== batchId);
-      const nextAllocs = syncProjectAllocations(state.allocations, current.projectId, state.deliveries || [], state.constructions || []);
-      state = { ...state, procurements: nextProcs, allocations: nextAllocs };
+      const referencedInStep3 = new Set((state.constructions || []).map((c) => c?.deliveryBatchId).filter(Boolean));
+      const nextDeliveries = (state.deliveries || []).filter(
+        (d) => !(d?.procurementBatchId === batchId && d.status !== 'delivered' && !referencedInStep3.has(d.id))
+      );
+      const nextAllocs = syncProjectAllocations(state.allocations, current.projectId, nextDeliveries, state.constructions || []);
+      state = { ...state, procurements: nextProcs, deliveries: nextDeliveries, allocations: nextAllocs };
       persist();
       return { deleted: true, id: batchId };
     },
@@ -1518,8 +1597,8 @@ export function createDataStore({ empty = false } = {}) {
       if (!current) {
         throw new Error(`Không tìm thấy đợt giao nhận "${batchId}".`);
       }
-      const actor = getActor();
-      if (!isLeader(actor) && (!current.createdBy || current.createdBy !== actor?.id)) {
+      const actor = getActiveActor();
+      if (actor && actor.systemRole !== SYSTEM_ROLES.LEADER && (!current.createdBy || current.createdBy !== actor.id)) {
         throw new Error('Chỉ Admin hoặc người tạo đợt giao nhận mới được phép xóa.');
       }
       const nextDeliveries = list.filter((d) => d.id !== batchId);
@@ -1605,8 +1684,8 @@ export function createDataStore({ empty = false } = {}) {
       if (!current) {
         throw new Error(`Không tìm thấy phiếu thi công "${taskId}".`);
       }
-      const actor = getActor();
-      if (!isLeader(actor) && (!current.createdBy || current.createdBy !== actor?.id)) {
+      const actor = getActiveActor();
+      if (actor && actor.systemRole !== SYSTEM_ROLES.LEADER && (!current.createdBy || current.createdBy !== actor.id)) {
         throw new Error('Chỉ Admin hoặc người tạo phiếu thi công mới được phép xóa.');
       }
       const nextConstructions = list.filter((c) => c.id !== taskId);

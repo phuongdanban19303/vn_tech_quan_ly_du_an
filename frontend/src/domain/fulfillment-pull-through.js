@@ -586,3 +586,83 @@ export function summarizeDeliveryWaveProgress(delivery, procBatch, allDeliveries
     canDeliverMore: false
   };
 }
+
+function summarizeGroupQuantities(proc, waves) {
+  if (proc) {
+    const balances = computeProcurementDeliveryBalances(proc, waves);
+    const totalOrderedQty = balances.reduce((s, b) => s + (b.orderedQty || 0), 0);
+    const totalDeliveredQty = balances.reduce((s, b) => s + (b.alreadyDeliveredQty || 0), 0);
+    const remainingQty = balances.reduce((s, b) => s + (b.remainingQty || 0), 0);
+    return { totalOrderedQty, totalDeliveredQty, remainingQty };
+  }
+  const totalDeliveredQty = waves.reduce(
+    (s, w) => s + (Array.isArray(w?.items) ? w.items.reduce((s2, it) => s2 + Number(it?.totalDeliveredQty ?? it?.qty ?? 0), 0) : 0),
+    0
+  );
+  return { totalOrderedQty: totalDeliveredQty, totalDeliveredQty, remainingQty: 0 };
+}
+
+/**
+ * Groups Step 2 delivery waves under their parent Step 1 procurement order
+ * so each Step 1 order renders as 1 unified card in Step 2.
+ */
+export function buildStep2GroupedEntries({ procurements = [], deliveries = [], pendingProcurements = [] } = {}) {
+  const safeProcs = Array.isArray(procurements) ? procurements.filter(Boolean) : [];
+  const safeDels = Array.isArray(deliveries) ? deliveries.filter(Boolean) : [];
+  const safePending = Array.isArray(pendingProcurements) ? pendingProcurements.filter(Boolean) : [];
+
+  const procMap = new Map(safeProcs.map((p) => [p.id, p]));
+  const procOrderMap = new Map(safeProcs.map((p, idx) => [p.id, idx]));
+
+  const wavesByGroupKey = new Map();
+  const groupOrder = [];
+
+  for (const del of safeDels) {
+    const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) || null : null;
+    const groupKey = linkedProc ? `group-${linkedProc.id}` : `group-${del.id}`;
+    if (!wavesByGroupKey.has(groupKey)) {
+      wavesByGroupKey.set(groupKey, {
+        kind: 'group',
+        key: groupKey,
+        proc: linkedProc,
+        waves: [],
+        sortOrder: linkedProc ? (procOrderMap.get(linkedProc.id) ?? 999999) : 999999,
+        firstIdx: groupOrder.length
+      });
+      groupOrder.push(groupKey);
+    }
+    wavesByGroupKey.get(groupKey).waves.push(del);
+  }
+
+  const entries = Array.from(wavesByGroupKey.values()).map((grp) => {
+    const { totalOrderedQty, totalDeliveredQty, remainingQty } = summarizeGroupQuantities(grp.proc, grp.waves);
+    const totalGroupCost = grp.waves.reduce((s, w) => s + Number(w?.totalDeliveryCost || 0), 0);
+    const deliveredWavesCount = grp.waves.filter((w) => w?.status === 'delivered').length;
+    return {
+      ...grp,
+      isMultiWave: grp.waves.length > 1,
+      totalOrderedQty,
+      totalDeliveredQty,
+      remainingQty,
+      totalGroupCost,
+      deliveredWavesCount,
+      allWavesDelivered: grp.waves.length > 0 && deliveredWavesCount === grp.waves.length
+    };
+  });
+
+  for (const proc of safePending) {
+    const groupKey = `group-${proc.id}`;
+    if (wavesByGroupKey.has(groupKey)) continue;
+    entries.push({
+      kind: 'pending',
+      key: `pending-${proc.id}`,
+      proc,
+      waves: [],
+      sortOrder: procOrderMap.get(proc.id) ?? 999999,
+      firstIdx: entries.length
+    });
+  }
+
+  entries.sort((a, b) => (a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.firstIdx - b.firstIdx));
+  return entries;
+}
