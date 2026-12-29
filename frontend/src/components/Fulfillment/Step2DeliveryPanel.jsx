@@ -2087,6 +2087,15 @@ export default function Step2DeliveryPanel({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandGroup(entry.key)}
+                          aria-label={`Xem chi tiết các đợt nhận của đơn ${proc?.code || entry.key}`}
+                          title="Xem chi tiết các đợt nhận trong đơn"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-semibold cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" /> {isGroupExpanded ? 'Thu gọn' : 'Xem chi tiết'}
+                        </button>
                         {entry.remainingQty > 0 && proc && (isLeader || groupEditable) && (
                           <button
                             type="button"
@@ -2094,6 +2103,25 @@ export default function Step2DeliveryPanel({
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
                           >
                             + Tạo phiếu nhận tiếp
+                          </button>
+                        )}
+                        {onDeleteDelivery && (isLeader || entry.waves.every((w) => w.createdBy && w.createdBy === currentUser?.id)) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: 'Xác nhận xóa toàn bộ đợt giao nhận',
+                                message: `Bạn có chắc chắn muốn xóa toàn bộ ${entry.waves.length} đợt giao nhận của đơn "${proc?.batchName || proc?.code || entry.key}"?`
+                              });
+                              if (!ok) return;
+                              for (const w of entry.waves) {
+                                await onDeleteDelivery(w.id);
+                              }
+                            }}
+                            aria-label={`Xóa các đợt giao nhận của đơn ${proc?.code || entry.key}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Xóa
                           </button>
                         )}
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs">
@@ -2116,9 +2144,13 @@ export default function Step2DeliveryPanel({
                           <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-amber-50 text-amber-800 border-amber-200">
                             Còn {entry.remainingQty} SP chưa giao
                           </span>
-                        ) : (
+                        ) : entry.allWavesDelivered ? (
                           <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
                             Đã giao hết
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-blue-50 text-blue-700 border-blue-200">
+                            Đã chia đủ SL
                           </span>
                         )}
                       </div>
