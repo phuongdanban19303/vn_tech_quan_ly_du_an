@@ -1443,10 +1443,18 @@ export default function Step2DeliveryPanel({
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(del)}
-                        aria-label={`Sửa đợt giao nhận ${del.code}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                        aria-label={del.status === DELIVERY_STATUSES.SCHEDULED ? `Tạo phiếu nhận ${del.code}` : `Sửa đợt giao nhận ${del.code}`}
+                        className={
+                          del.status === DELIVERY_STATUSES.SCHEDULED
+                            ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer'
+                            : 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer'
+                        }
                       >
-                        <Pencil className="w-3 h-3" /> Sửa
+                        {del.status === DELIVERY_STATUSES.SCHEDULED ? (
+                          <>Tạo phiếu nhận</>
+                        ) : (
+                          <><Pencil className="w-3 h-3" /> Sửa</>
+                        )}
                       </button>
                     )}
                     {onDeleteDelivery && (isLeader || (del.createdBy && del.createdBy === currentUser?.id)) && (
@@ -1512,15 +1520,6 @@ export default function Step2DeliveryPanel({
                         className="px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-semibold cursor-pointer"
                       >
                         + Tạo phiếu nhận tiếp
-                      </button>
-                    )}
-                    {editable && del.status === DELIVERY_STATUSES.SCHEDULED && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(del)}
-                        className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-semibold cursor-pointer"
-                      >
-                        Tạo phiếu nhận
                       </button>
                     )}
                   </div>
@@ -3023,54 +3022,58 @@ export default function Step2DeliveryPanel({
               <button type="button" onClick={() => setEditingForward(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer">Hủy</button>
               <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">Lưu thông tin chuyển hàng</button>
             </div>
-          </form>
-        </div>
+          </form >
+        </div >
       )}
-      {detailDelivery && (
-        <Step2DeliveryDetailModal
-          delivery={detailDelivery}
-          linkedProc={detailDelivery.procurementBatchId ? procMap.get(detailDelivery.procurementBatchId) : null}
-          locations={projectLocations}
-          products={products}
-          allocations={allocations}
-          users={users}
-          onUploadReceiptFile={handleUploadReceiptFile}
-          onMarkItemTransferredToSite={handleMarkItemTransferredToSite}
-          onOpenForwardModal={handleOpenForwardModal}
-          onMarkForwardDelivered={handleMarkForwardDelivered}
-          onEdit={handleOpenEdit}
-          onClose={() => setDetailDeliveryId(null)}
-        />
-      )}
+{
+  detailDelivery && (
+    <Step2DeliveryDetailModal
+      delivery={detailDelivery}
+      linkedProc={detailDelivery.procurementBatchId ? procMap.get(detailDelivery.procurementBatchId) : null}
+      locations={projectLocations}
+      products={products}
+      allocations={allocations}
+      users={users}
+      onUploadReceiptFile={handleUploadReceiptFile}
+      onMarkItemTransferredToSite={handleMarkItemTransferredToSite}
+      onOpenForwardModal={handleOpenForwardModal}
+      onMarkForwardDelivered={handleMarkForwardDelivered}
+      onEdit={handleOpenEdit}
+      onClose={() => setDetailDeliveryId(null)}
+    />
+  )
+}
 
-      {onBulkImportDeliveries && (
-        <ExcelImportModal
-          open={showImport}
-          entityType={IMPORT_ENTITY_TYPES.DELIVERY}
-          title="Import Phân phát & Giao nhận (Bước 2) từ Excel"
-          subtitle={
-            readyHubBatches.length > 0
-              ? `File mẫu đã điền sẵn ${readyHubBatches.length} Lô đã về Điểm tập kết từ Bước 1 — chỉ cần chọn Điểm nhỏ nhận hàng, CP vận chuyển và điền Tỷ lệ gửi nhờ (%) nếu điểm nhỏ không đáp ứng được.`
-              : 'Nhập nhanh nhiều đợt giao nhận, tỷ lệ gửi nhờ bên khác và chi phí vận chuyển.'
-          }
-          templateButtonLabel={
-            readyHubBatches.length > 0
-              ? `Tải Excel mẫu từ ${readyHubBatches.length} Lô đã về tập kết (.xlsx)`
-              : 'Tải File Excel mẫu (.xlsx)'
-          }
-          templateFilePrefix={`b2-phan-phat-${project.code}`}
-          context={{ project, users, locations: projectLocations, procurements, deliveries, allocations }}
-          previewColumns={[
-            { key: 'code', label: 'Mã đợt' },
-            { key: 'batchName', label: 'Tên đơn hàng' },
-            { key: 'locationLabel', label: 'Điểm nhận' },
-            { key: 'siteReceivedPercent', label: '% Điểm / Gửi nhờ', render: (r) => `${r.siteReceivedPercent}% / ${r.offsiteStoredPercent}%` },
-            { key: 'shippingCost', label: 'CP Vận chuyển', render: (r) => formatVnd(r.shippingCost || 0) }
-          ]}
-          onConfirmImport={(rows) => onBulkImportDeliveries(rows)}
-          onClose={() => setShowImport(false)}
-        />
-      )}
-    </div>
+{
+  onBulkImportDeliveries && (
+    <ExcelImportModal
+      open={showImport}
+      entityType={IMPORT_ENTITY_TYPES.DELIVERY}
+      title="Import Phân phát & Giao nhận (Bước 2) từ Excel"
+      subtitle={
+        readyHubBatches.length > 0
+          ? `File mẫu đã điền sẵn ${readyHubBatches.length} Lô đã về Điểm tập kết từ Bước 1 — chỉ cần chọn Điểm nhỏ nhận hàng, CP vận chuyển và điền Tỷ lệ gửi nhờ (%) nếu điểm nhỏ không đáp ứng được.`
+          : 'Nhập nhanh nhiều đợt giao nhận, tỷ lệ gửi nhờ bên khác và chi phí vận chuyển.'
+      }
+      templateButtonLabel={
+        readyHubBatches.length > 0
+          ? `Tải Excel mẫu từ ${readyHubBatches.length} Lô đã về tập kết (.xlsx)`
+          : 'Tải File Excel mẫu (.xlsx)'
+      }
+      templateFilePrefix={`b2-phan-phat-${project.code}`}
+      context={{ project, users, locations: projectLocations, procurements, deliveries, allocations }}
+      previewColumns={[
+        { key: 'code', label: 'Mã đợt' },
+        { key: 'batchName', label: 'Tên đơn hàng' },
+        { key: 'locationLabel', label: 'Điểm nhận' },
+        { key: 'siteReceivedPercent', label: '% Điểm / Gửi nhờ', render: (r) => `${r.siteReceivedPercent}% / ${r.offsiteStoredPercent}%` },
+        { key: 'shippingCost', label: 'CP Vận chuyển', render: (r) => formatVnd(r.shippingCost || 0) }
+      ]}
+      onConfirmImport={(rows) => onBulkImportDeliveries(rows)}
+      onClose={() => setShowImport(false)}
+    />
+  )
+}
+    </div >
   );
 }
