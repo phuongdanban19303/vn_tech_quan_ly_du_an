@@ -472,9 +472,10 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(onCreateDelivery.mock.calls[0][0].receiverContactName).toBe('Bác Bảo Vệ');
     expect(onCreateDelivery.mock.calls[0][0].receiverContactPhone).toBe('0977333444');
 
-    // Thanh chuyển tiếp (Chuyển hàng từ Kho Công ty đến Điểm lắp đặt) hiện ngay bên ngoài card để dễ theo dõi & thao tác
-    expect(screen.getByText(/Chuyển hàng từ Kho Công ty đến Điểm lắp đặt/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Điền thông tin chuyển hàng/i }));
+    // Thanh chuyển tiếp gọn bên ngoài: Trạng thái 1 -> hiện tag "Chưa chuyển hàng về điểm lắp đặt" + nút "Chuyển hàng"
+    expect(screen.getByText(/Chưa chuyển hàng về điểm lắp đặt/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Đơn vị \/ Người vận chuyển:/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Chuyển hàng$/i }));
     fireEvent.change(screen.getByLabelText('Đơn vị vận chuyển chuyển hàng'), { target: { value: 'car-1' } });
     fireEvent.change(screen.getByLabelText('Người phụ trách chuyển hàng'), { target: { value: 'u2' } });
     fireEvent.click(screen.getByRole('button', { name: /Lưu thông tin chuyển hàng/i }));
@@ -484,6 +485,77 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(onUpdateDelivery.mock.calls[0][1].forwardCarrierName).toBe('Nhà xe Minh Anh');
     expect(onUpdateDelivery.mock.calls[0][1].forwardCarrierPhone).toBe('0912345678');
     expect(onUpdateDelivery.mock.calls[0][1].forwardAssigneeId).toBe('u2');
+  });
+
+  it('Step2DeliveryPanel shows Điểm lắp đặt đích + Đã nhận after forward info is filled, and transitions to Đã giao hàng', async () => {
+    const onUpdateDelivery = vi.fn().mockResolvedValue({});
+    const project = { id: 'proj-1', code: 'P1', name: 'Dự án 1' };
+    const locations = [
+      { id: 'loc-1', projectId: 'proj-1', code: 'L1', name: 'Điểm trường A', levelType: 'FACILITY', active: true }
+    ];
+    const baseDelivery = {
+      id: 'del-hub',
+      projectId: 'proj-1',
+      code: 'GN-02',
+      batchName: 'Đơn Tivi qua kho',
+      deliveryDestinationType: 'COMPANY_WAREHOUSE',
+      hubLocationNote: 'Kho chính Công ty',
+      assigneeId: 'u1',
+      status: 'delivered',
+      forwardLocationNodeId: 'loc-1',
+      forwardCarrierName: 'Nhà xe Minh Anh',
+      forwardStatus: 'pending',
+      items: [],
+      handoverReceiptFiles: []
+    };
+
+    const { rerender } = render(
+      wrap(
+        <Step2DeliveryPanel
+          project={project}
+          procurements={[]}
+          deliveries={[baseDelivery]}
+          allocations={[]}
+          products={[]}
+          partners={[]}
+          locations={locations}
+          users={USERS}
+          onCreateDelivery={vi.fn()}
+          onUpdateDelivery={onUpdateDelivery}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    // Trạng thái 2: Đã điền thông tin chuyển -> hiện Điểm lắp đặt đích + nút Đã nhận (không hiện cả cục chi tiết)
+    expect(screen.getByText(/Điểm lắp đặt đích:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Điểm trường A/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Đơn vị \/ Người vận chuyển:/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đã nhận chuyển tiếp GN-02/i }));
+    await waitFor(() => expect(onUpdateDelivery).toHaveBeenCalledWith('del-hub', { forwardStatus: 'delivered' }));
+
+    // Trạng thái 3: Sau khi bấm Đã nhận -> hiện tag Đã giao hàng + Điểm lắp đặt đích
+    rerender(
+      wrap(
+        <Step2DeliveryPanel
+          project={project}
+          procurements={[]}
+          deliveries={[{ ...baseDelivery, forwardStatus: 'delivered' }]}
+          allocations={[]}
+          products={[]}
+          partners={[]}
+          locations={locations}
+          users={USERS}
+          onCreateDelivery={vi.fn()}
+          onUpdateDelivery={onUpdateDelivery}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+    expect(screen.getByText(/Đã giao hàng/i)).toBeInTheDocument();
+    expect(screen.getByText(/Điểm trường A/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đã nhận chuyển tiếp GN-02/i })).not.toBeInTheDocument();
 
     // Edit delivery button opens modal with temp-warehouse split, note & extra cost fields
     fireEvent.click(screen.getByRole('button', { name: /Sửa đợt giao nhận GN-02/i }));
@@ -496,10 +568,5 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     expect(onUpdateDelivery.mock.calls[1][0]).toBe('del-hub');
     expect(onUpdateDelivery.mock.calls[1][1].offsiteWarehouseNote).toBe('Gửi tạm kho 2 ngày');
     expect(onUpdateDelivery.mock.calls[1][1].extraCosts[0].name).toBe('Bốc xếp');
-
-    // Quick "Đã bàn giao" button inside forward transfer box
-    fireEvent.click(screen.getByRole('button', { name: /Đã bàn giao chuyển tiếp GN-02/i }));
-    await waitFor(() => expect(onUpdateDelivery).toHaveBeenCalledTimes(3));
-    expect(onUpdateDelivery.mock.calls[2][1].forwardStatus).toBe('delivered');
   });
 });

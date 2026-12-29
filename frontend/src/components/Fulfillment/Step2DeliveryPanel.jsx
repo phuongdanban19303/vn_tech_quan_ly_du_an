@@ -1408,79 +1408,66 @@ export default function Step2DeliveryPanel({
                   </div>
                 </div>
 
-                {/* Outer Forward Transfer Strip (visible without expanding card for TH2 / TH3 / temp storage) */}
+                {/* Outer Compact Forward Strip (3 states: Chưa chuyển -> Điền & Đã nhận -> Đã giao hàng) */}
                 {showForwardPanel && (() => {
                   const fwdLoc = (del.forwardLocationNodeId || (!isHubDestination ? del.locationNodeId : null))
                     ? locMap.get(del.forwardLocationNodeId || del.locationNodeId)
                     : null;
-                  const fwdUser = del.forwardAssigneeId ? userMap.get(del.forwardAssigneeId) : null;
                   const canEditForward = isLeader || editable || (currentUser?.id && currentUser.id === del.forwardAssigneeId);
-                  const fwdDateLabel = formatDateDdMmYyyy(del.forwardPlannedAt) || del.forwardPlannedAt;
+                  const hasForwardInfo = Boolean(del.forwardCarrierName || del.forwardLocationNodeId);
+                  const isForwardDelivered = del.forwardStatus === 'delivered';
                   return (
                     <div className="pl-5">
-                      <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 px-3 py-2 space-y-1 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-indigo-900 inline-flex items-center gap-1">
-                              <Truck className="w-3.5 h-3.5 text-indigo-600" />
-                              {getForwardTitle(del)}
+                      <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/40 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Truck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          {isForwardDelivered ? (
+                            <>
+                              <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                                Đã giao hàng
+                              </span>
+                              <span className="text-[11px] text-slate-700">
+                                Điểm lắp đặt đích:{' '}
+                                <strong className="text-slate-900">
+                                  {fwdLoc?.name || del.forwardLocationNodeId || '—'}
+                                </strong>
+                              </span>
+                            </>
+                          ) : hasForwardInfo ? (
+                            <span className="text-[11px] text-slate-700">
+                              Điểm lắp đặt đích:{' '}
+                              <strong className="text-slate-900">
+                                {fwdLoc?.name || del.forwardLocationNodeId || 'Chưa chọn'}
+                              </strong>
                             </span>
-                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${fwdMeta.cls}`}>
-                              {fwdMeta.label}
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-amber-50 text-amber-800 border-amber-200">
+                              Chưa chuyển hàng về điểm lắp đặt
                             </span>
-                          </div>
-                          {canEditForward && (
-                            <div className="flex flex-wrap items-center gap-1.5">
+                          )}
+                        </div>
+
+                        {canEditForward && !isForwardDelivered && (
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {!hasForwardInfo ? (
                               <button
                                 type="button"
                                 onClick={() => handleOpenForwardModal(del)}
                                 className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer"
                               >
-                                {del.forwardCarrierName || del.forwardLocationNodeId ? 'Cập nhật chuyển hàng' : 'Điền thông tin chuyển hàng'}
+                                Chuyển hàng
                               </button>
-                              {del.forwardStatus !== 'delivered' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleMarkForwardDelivered(del)}
-                                  aria-label={`Đã bàn giao chuyển tiếp ${del.code}`}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
-                                >
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  Đã bàn giao
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-700">
-                          <span>
-                            <strong>Điểm lắp đặt đích:</strong>{' '}
-                            {fwdLoc?.name || del.forwardLocationNodeId || <span className="text-amber-700">Chưa chọn</span>}
-                          </span>
-                          <span>
-                            <strong>Đơn vị / Người vận chuyển:</strong>{' '}
-                            {del.forwardCarrierName || <span className="text-amber-700">Chưa điền</span>}
-                            {del.forwardCarrierPhone && ` (${del.forwardCarrierPhone})`}
-                          </span>
-                          <span>
-                            <strong>Người phụ trách chuyển hàng:</strong>{' '}
-                            {fwdUser?.fullName || del.forwardAssigneeId || <span className="text-amber-700">Chưa gán</span>}
-                          </span>
-                          {Number(del.forwardShippingCost || 0) > 0 && (
-                            <span>
-                              <strong>CP vận chuyển bổ sung:</strong> {formatVnd(del.forwardShippingCost)}
-                            </span>
-                          )}
-                          {fwdDateLabel && (
-                            <span>
-                              <strong>Ngày chuyển:</strong> {fwdDateLabel}
-                            </span>
-                          )}
-                        </div>
-                        {del.forwardNote && (
-                          <div className="inline-flex items-start gap-1 text-[11px] text-slate-700">
-                            <NotebookPen className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
-                            <span>{del.forwardNote}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleMarkForwardDelivered(del)}
+                                aria-label={`Đã nhận chuyển tiếp ${del.code}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                Đã nhận
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1491,6 +1478,69 @@ export default function Step2DeliveryPanel({
                 {/* Collapsible Dropdown Body */}
                 {isCardExpanded && (
                   <div className="space-y-2.5 pt-2.5 border-t border-slate-100">
+                    {showForwardPanel && (() => {
+                      const fwdLoc = (del.forwardLocationNodeId || (!isHubDestination ? del.locationNodeId : null))
+                        ? locMap.get(del.forwardLocationNodeId || del.locationNodeId)
+                        : null;
+                      const fwdUser = del.forwardAssigneeId ? userMap.get(del.forwardAssigneeId) : null;
+                      const canEditForward = isLeader || editable || (currentUser?.id && currentUser.id === del.forwardAssigneeId);
+                      const fwdDateLabel = formatDateDdMmYyyy(del.forwardPlannedAt) || del.forwardPlannedAt;
+                      return (
+                        <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 space-y-1.5 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-indigo-900 inline-flex items-center gap-1">
+                                <Truck className="w-3.5 h-3.5 text-indigo-600" />
+                                {getForwardTitle(del)}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${fwdMeta.cls}`}>
+                                {fwdMeta.label}
+                              </span>
+                            </div>
+                            {canEditForward && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenForwardModal(del)}
+                                className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Cập nhật chuyển hàng
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-700">
+                            <span>
+                              <strong>Điểm lắp đặt đích:</strong>{' '}
+                              {fwdLoc?.name || del.forwardLocationNodeId || <span className="text-amber-700">Chưa chọn</span>}
+                            </span>
+                            <span>
+                              <strong>Đơn vị / Người vận chuyển:</strong>{' '}
+                              {del.forwardCarrierName || <span className="text-amber-700">Chưa điền</span>}
+                              {del.forwardCarrierPhone && ` (${del.forwardCarrierPhone})`}
+                            </span>
+                            <span>
+                              <strong>Người phụ trách chuyển hàng:</strong>{' '}
+                              {fwdUser?.fullName || del.forwardAssigneeId || <span className="text-amber-700">Chưa gán</span>}
+                            </span>
+                            {Number(del.forwardShippingCost || 0) > 0 && (
+                              <span>
+                                <strong>CP vận chuyển bổ sung:</strong> {formatVnd(del.forwardShippingCost)}
+                              </span>
+                            )}
+                            {fwdDateLabel && (
+                              <span>
+                                <strong>Ngày chuyển:</strong> {fwdDateLabel}
+                              </span>
+                            )}
+                          </div>
+                          {del.forwardNote && (
+                            <div className="inline-flex items-start gap-1 text-[11px] text-slate-700">
+                              <NotebookPen className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
+                              <span>{del.forwardNote}</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                       {linkedProc && (
                         <span>
