@@ -651,7 +651,6 @@ export default function Step1OrderFormModal({
                     {[
                       { id: 'all', label: `Tất cả (${activeProducts.length})` },
                       { id: 'selected', label: `Đã chọn (${selectedEntries.length})` },
-                      ...(allocations.length > 0 ? [{ id: 'shortage', label: 'Thiếu theo HĐ' }] : []),
                       { id: 'imported', label: 'Nhập khẩu' },
                       { id: 'domestic', label: 'SX VN' }
                     ].map((tab) => (
@@ -694,7 +693,6 @@ export default function Step1OrderFormModal({
                       ) : (
                         filteredProducts.map((prod) => {
                           const picked = selectedMap[prod.id];
-                          const shortage = shortageByProductId.get(prod.id);
                           const lineTotal = picked ? (Number(picked.qty) || 0) * (Number(picked.unitPrice) || 0) : 0;
                           return (
                             <React.Fragment key={prod.id}>
@@ -714,9 +712,6 @@ export default function Step1OrderFormModal({
                                   <div className="text-[10px] text-slate-500 flex flex-wrap gap-1.5">
                                     <span>{prod.unit || 'Chiếc'}</span>
                                     <span>· {prod.originType === 'IMPORTED' ? 'Nhập khẩu' : 'SX VN'}</span>
-                                    {shortage > 0 && (
-                                      <span className="text-amber-700 font-semibold">· HĐ còn thiếu {shortage}</span>
-                                    )}
                                   </div>
                                 </td>
                                 <td className="py-1.5 px-2.5 text-right">
