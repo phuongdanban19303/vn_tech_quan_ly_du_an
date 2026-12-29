@@ -46,7 +46,7 @@ WHERE pb.id = f.id
 UPDATE project_documents pd
 SET title = regexp_replace(pd.title, ' — .*$', ' — ' || pb.batch_name)
 FROM procurement_batches pb
-WHERE pd.source_entity_id = pb.id
+WHERE pd.procurement_batch_id = pb.id
   AND pd.title LIKE '% — Đơn đặt hàng %';
 
 COMMIT;
