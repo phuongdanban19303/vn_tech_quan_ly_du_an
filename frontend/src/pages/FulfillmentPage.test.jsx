@@ -35,8 +35,11 @@ describe('T9: FulfillmentPage — Quy trình 4 Bước Cấp hàng & Thi công',
     expect(screen.getByText(/Phiếu thông tin Tài liệu Đính kèm/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Đóng trình xem file/i }));
 
-    // Bước 2: Giao nhận theo Lô hàng (chia kho tạm theo 50% / 50% + xem chi tiết SP)
+    // Bước 2: Giao nhận theo kiến trúc 2 tầng (mở các Thẻ Đơn cha để xem Phiếu nhận con GN-YB04-01 bên trong)
     fireEvent.click(screen.getByRole('button', { name: /B2\. Giao nhận/i }));
+    for (const btn of screen.getAllByRole('button', { name: /Mở các đợt giao của đơn/i })) {
+      fireEvent.click(btn);
+    }
     expect(screen.getByText(/GN-YB04-01/i)).toBeInTheDocument();
     expect(screen.getByText(/Gửi kho tạm: 112\/379 SP \(30%\)/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Mở chi tiết đợt giao nhận GN-YB04-01/i }));

@@ -603,66 +603,72 @@ function summarizeGroupQuantities(proc, waves) {
 }
 
 /**
- * Groups Step 2 delivery waves under their parent Step 1 procurement order
- * so each Step 1 order renders as 1 unified card in Step 2.
+ * Builds unified 2-tier Step 2 entries:
+ * - Every Step 1 procurement order renders as 1 parent card (`kind: 'group'`, `waves: 0..N`)
+ * - Standalone deliveries without a matching Step 1 order render as `kind: 'standalone'`
  */
-export function buildStep2GroupedEntries({ procurements = [], deliveries = [], pendingProcurements = [] } = {}) {
+export function buildStep2GroupedEntries({ procurements = [], deliveries = [] } = {}) {
   const safeProcs = Array.isArray(procurements) ? procurements.filter(Boolean) : [];
   const safeDels = Array.isArray(deliveries) ? deliveries.filter(Boolean) : [];
-  const safePending = Array.isArray(pendingProcurements) ? pendingProcurements.filter(Boolean) : [];
 
   const procMap = new Map(safeProcs.map((p) => [p.id, p]));
-  const procOrderMap = new Map(safeProcs.map((p, idx) => [p.id, idx]));
-
-  const wavesByGroupKey = new Map();
-  const groupOrder = [];
+  const wavesByProcId = new Map();
+  const standaloneDeliveries = [];
 
   for (const del of safeDels) {
     const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) || null : null;
-    const groupKey = linkedProc ? `group-${linkedProc.id}` : `group-${del.id}`;
-    if (!wavesByGroupKey.has(groupKey)) {
-      wavesByGroupKey.set(groupKey, {
-        kind: 'group',
-        key: groupKey,
-        proc: linkedProc,
-        waves: [],
-        sortOrder: linkedProc ? (procOrderMap.get(linkedProc.id) ?? 999999) : 999999,
-        firstIdx: groupOrder.length
-      });
-      groupOrder.push(groupKey);
+    if (linkedProc) {
+      if (!wavesByProcId.has(linkedProc.id)) {
+        wavesByProcId.set(linkedProc.id, []);
+      }
+      wavesByProcId.get(linkedProc.id).push(del);
+    } else {
+      standaloneDeliveries.push(del);
     }
-    wavesByGroupKey.get(groupKey).waves.push(del);
   }
 
-  const entries = Array.from(wavesByGroupKey.values()).map((grp) => {
-    const { totalOrderedQty, totalDeliveredQty, remainingQty } = summarizeGroupQuantities(grp.proc, grp.waves);
-    const totalGroupCost = grp.waves.reduce((s, w) => s + Number(w?.totalDeliveryCost || 0), 0);
-    const deliveredWavesCount = grp.waves.filter((w) => w?.status === 'delivered').length;
+  const entries = safeProcs.map((proc, idx) => {
+    const waves = wavesByProcId.get(proc.id) || [];
+    const { totalOrderedQty, totalDeliveredQty, remainingQty } = summarizeGroupQuantities(proc, waves);
+    const totalGroupCost = waves.reduce((s, w) => s + Number(w?.totalDeliveryCost || 0), 0);
+    const deliveredWavesCount = waves.filter((w) => w?.status === 'delivered').length;
     return {
-      ...grp,
-      isMultiWave: grp.waves.length > 1,
+      kind: 'group',
+      key: `group-${proc.id}`,
+      proc,
+      waves,
+      hasWaves: waves.length > 0,
+      isMultiWave: waves.length > 1,
       totalOrderedQty,
       totalDeliveredQty,
       remainingQty,
       totalGroupCost,
       deliveredWavesCount,
-      allWavesDelivered: grp.waves.length > 0 && deliveredWavesCount === grp.waves.length
+      allWavesDelivered: waves.length > 0 && deliveredWavesCount === waves.length,
+      sortOrder: idx
     };
   });
 
-  for (const proc of safePending) {
-    const groupKey = `group-${proc.id}`;
-    if (wavesByGroupKey.has(groupKey)) continue;
+  for (let i = 0; i < standaloneDeliveries.length; i += 1) {
+    const del = standaloneDeliveries[i];
+    const { totalOrderedQty, totalDeliveredQty, remainingQty } = summarizeGroupQuantities(null, [del]);
+    const isDelivered = del?.status === 'delivered';
     entries.push({
-      kind: 'pending',
-      key: `pending-${proc.id}`,
-      proc,
-      waves: [],
-      sortOrder: procOrderMap.get(proc.id) ?? 999999,
-      firstIdx: entries.length
+      kind: 'standalone',
+      key: `standalone-${del.id}`,
+      proc: null,
+      waves: [del],
+      hasWaves: true,
+      isMultiWave: false,
+      totalOrderedQty,
+      totalDeliveredQty,
+      remainingQty,
+      totalGroupCost: Number(del?.totalDeliveryCost || 0),
+      deliveredWavesCount: isDelivered ? 1 : 0,
+      allWavesDelivered: isDelivered,
+      sortOrder: safeProcs.length + i
     });
   }
 
-  entries.sort((a, b) => (a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.firstIdx - b.firstIdx));
   return entries;
 }

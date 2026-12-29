@@ -203,10 +203,6 @@ DECLARE
     v_saved_del_files    JSONB;
     v_wave_num           INTEGER;
     v_rec_proc           RECORD;
-    v_rem_proc           RECORD;
-    v_rem_dest_type      TEXT;
-    v_rem_hub_note       TEXT;
-    v_rem_loc_id         TEXT;
 BEGIN
     -- 1. Xac dinh project Yen Bai 04 dang co trong DB
     SELECT COALESCE(
@@ -719,85 +715,6 @@ BEGIN
                 v_rec_proc.assignee_id
             );
         END IF;
-    END LOOP;
-
-    -- 4b. Luong moi (SPEC-029): Tu dong tao 1 don Giao nhan Buoc 2 mac dinh (status = 'scheduled')
-    --     cho tat ca cac don Nhap mua Buoc 1 chua co dot giao Lan 1 nao
-    FOR v_rem_proc IN
-        SELECT pb.*
-        FROM procurement_batches pb
-        WHERE pb.project_id = v_project_id
-          AND NOT EXISTS (
-              SELECT 1 FROM delivery_batches db WHERE db.procurement_batch_id = pb.id
-          )
-        ORDER BY pb.code
-    LOOP
-        SELECT COALESCE(jsonb_agg(
-            jsonb_build_object(
-                'allocationId', elem->>'allocationId',
-                'productId', elem->>'productId',
-                'productName', COALESCE(elem->>'productName', elem->>'name', ''),
-                'requiresInstallation', COALESCE((elem->>'requiresInstallation')::BOOLEAN, v_rem_proc.requires_installation, TRUE),
-                'totalDeliveredQty', GREATEST(1, COALESCE((elem->>'qty')::INTEGER, 1)),
-                'siteReceivedQty', GREATEST(1, COALESCE((elem->>'qty')::INTEGER, 1)),
-                'offsiteStoredQty', 0,
-                'offsiteWarehouseNote', '',
-                'tempTransferStatus', 'none'
-            )
-        ), '[]'::jsonb)
-        INTO v_del_items
-        FROM jsonb_array_elements(COALESCE(v_rem_proc.items_json, '[]'::jsonb)) AS elem;
-
-        v_rem_dest_type := COALESCE(NULLIF(TRIM(v_rem_proc.delivery_destination_type), ''), 'DIRECT_TO_SITE');
-        v_rem_loc_id := NULLIF(TRIM(COALESCE(v_rem_proc.destination_location_node_id, '')), '');
-
-        IF v_rem_dest_type = 'DIRECT_TO_SITE' AND v_rem_loc_id IS NULL THEN
-            v_rem_dest_type := 'COMPANY_WAREHOUSE';
-            v_rem_hub_note := COALESCE(NULLIF(TRIM(v_rem_proc.hub_location_note), ''), 'Kho chính Công ty');
-        ELSIF v_rem_dest_type = 'COMPANY_WAREHOUSE' THEN
-            v_rem_loc_id := NULL;
-            v_rem_hub_note := COALESCE(NULLIF(TRIM(v_rem_proc.hub_location_note), ''), 'Kho chính Công ty');
-        ELSIF v_rem_dest_type = 'OTHER_HUB' THEN
-            v_rem_loc_id := NULL;
-            v_rem_hub_note := COALESCE(NULLIF(TRIM(v_rem_proc.hub_location_note), ''), 'Kho tập kết (' || v_rem_proc.code || ')');
-        ELSE
-            v_rem_hub_note := '';
-        END IF;
-
-        v_del_seq := v_del_seq + 1;
-        v_new_del_code := 'GN-YB04-2026-' || LPAD(v_del_seq::TEXT, 2, '0');
-        v_new_del_id := 'del-yb04-2026-' || LPAD(v_del_seq::TEXT, 2, '0');
-
-        INSERT INTO delivery_batches (
-            id, project_id, code, procurement_batch_id, batch_name, requires_installation,
-            site_received_percent, offsite_stored_percent, offsite_warehouse_note, assignee_id,
-            delivery_destination_type, hub_location_note, location_node_id,
-            receiver_contact_name, receiver_contact_phone, sender_contact_name, sender_contact_phone,
-            forward_status, forward_shipping_cost, forward_note,
-            planned_delivery_at, delivered_at, delivery_terms_note, incident_note,
-            items_json, shipping_cost, extra_costs_json, total_delivery_cost,
-            handover_receipt_files_json, status, created_by
-        ) VALUES (
-            v_new_del_id,
-            v_project_id,
-            v_new_del_code,
-            v_rem_proc.id,
-            v_rem_proc.batch_name,
-            COALESCE(v_rem_proc.requires_installation, TRUE),
-            100, 0, '',
-            v_rem_proc.assignee_id,
-            v_rem_dest_type, v_rem_hub_note, v_rem_loc_id,
-            COALESCE(v_rem_proc.destination_contact_name, ''),
-            COALESCE(v_rem_proc.destination_contact_phone, ''),
-            '', '',
-            'pending', 0, '',
-            COALESCE(NULLIF(v_rem_proc.supplier_promised_at, ''), NULLIF(v_rem_proc.ordered_at, ''), TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')),
-            NULL,
-            'Đơn giao nhận khởi tạo mặc định từ đơn nhập mua ' || v_rem_proc.code || '.',
-            '',
-            v_del_items, 0, '[]'::jsonb, 0,
-            '[]'::jsonb, 'scheduled', COALESCE(v_rem_proc.created_by, v_rem_proc.assignee_id, v_fallback_user)
-        );
     END LOOP;
 END $$;
 

@@ -200,8 +200,7 @@ export default function Step2DeliveryPanel({
   const unifiedEntries = useMemo(() => {
     const allGrouped = buildStep2GroupedEntries({
       procurements,
-      deliveries,
-      pendingProcurements
+      deliveries
     });
 
     const matchesProc = (p, q) => {
@@ -251,9 +250,6 @@ export default function Step2DeliveryPanel({
     const q = headerSearch.trim().toLowerCase();
     if (!q) return allGrouped;
     return allGrouped.filter((entry) => {
-      if (entry.kind === 'pending') {
-        return matchesProc(entry.proc, q);
-      }
       if (entry.proc && matchesProc(entry.proc, q)) return true;
       return (entry.waves || []).some((d) => matchesDel(d, entry.proc || (d.procurementBatchId ? procMap.get(d.procurementBatchId) : null), q));
     });
@@ -271,15 +267,14 @@ export default function Step2DeliveryPanel({
 
   useEffect(() => {
     if (!focusTarget?.targetId) return;
-    const idx = unifiedEntries.findIndex((e) => {
-      if (e.kind === 'pending') return e.proc?.id === focusTarget.targetId;
-      return e.proc?.id === focusTarget.targetId || (e.waves || []).some((w) => w.id === focusTarget.targetId);
-    });
+    const idx = unifiedEntries.findIndex((e) =>
+      e.proc?.id === focusTarget.targetId || (e.waves || []).some((w) => w.id === focusTarget.targetId)
+    );
     if (idx >= 0) {
       const nextPage = Math.floor(idx / pageSize) + 1;
       setPage((prev) => (prev === nextPage ? prev : nextPage));
       const targetEntry = unifiedEntries[idx];
-      if (targetEntry?.kind === 'group' && targetEntry.isMultiWave) {
+      if (targetEntry?.kind === 'group' && targetEntry.hasWaves && (targetEntry.waves || []).some((w) => w.id === focusTarget.targetId)) {
         setExpandedGroupIds((prev) => {
           if (prev.has(targetEntry.key)) return prev;
           const next = new Set(prev);
@@ -838,6 +833,7 @@ export default function Step2DeliveryPanel({
         code: form.code,
         procurementBatchId: form.procurementBatchId || null,
         batchName: resolvedBatchName,
+        status: DELIVERY_STATUSES.IN_DELIVERY,
         requiresInstallation: form.requiresInstallation,
         assigneeId: form.assigneeId,
         deliveryDestinationType: form.deliveryDestinationType,
@@ -857,6 +853,15 @@ export default function Step2DeliveryPanel({
         handoverReceiptFiles: createReceipts,
         items: payloadItems
       });
+      if (form.procurementBatchId) {
+        setExpandedGroupIds((prev) => {
+          const groupKey = `group-${form.procurementBatchId}`;
+          if (prev.has(groupKey)) return prev;
+          const next = new Set(prev);
+          next.add(groupKey);
+          return next;
+        });
+      }
       setSplitSourceDelivery(null);
       setCreateReceipts([]);
       setShowCreate(false);
@@ -1068,14 +1073,6 @@ export default function Step2DeliveryPanel({
           Import Excel
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => handleOpenCreate()}
-        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-      >
-        <Plus className="w-3.5 h-3.5" />
-        Tạo đợt giao nhận
-      </button>
     </div>
   );
 
@@ -1316,7 +1313,7 @@ export default function Step2DeliveryPanel({
           );
         };
 
-        const renderDeliveryCard = (del) => {
+        const renderDeliveryCard = (del, { waveIndex = null } = {}) => {
           const loc = locMap.get(del.locationNodeId);
           const assignee = userMap.get(del.assigneeId);
           const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) : null;
@@ -1412,15 +1409,21 @@ export default function Step2DeliveryPanel({
                         {del.code}
                       </span>
                       <span className="text-sm font-bold text-slate-900">
-                        {del.batchName || linkedProc?.batchName || `Lô giao nhận ${del.code}`}
+                        {waveIndex !== null
+                          ? `Phiếu nhận Đợt ${waveIndex + 1}${totalQty > 0 ? ` (${totalQty} SP)` : ''}`
+                          : (del.batchName || linkedProc?.batchName || `Lô giao nhận ${del.code}`)}
                       </span>
                     </button>
 
-                    {/* Only display Đã bàn giao / Đã nhận pill when delivered */}
-                    {isDelivered && (
+                    {/* Status pill for child receipt */}
+                    {isDelivered ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
                         <span aria-hidden="true" className="text-[9px]">●</span>
                         {deliveredBadgeLabel}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-blue-50 text-blue-700 border-blue-200">
+                        Đang nhận
                       </span>
                     )}
                     {!isLeader && (
@@ -1435,27 +1438,19 @@ export default function Step2DeliveryPanel({
                       type="button"
                       onClick={() => setDetailDeliveryId(del.id)}
                       aria-label={`Xem chi tiết đợt giao nhận ${del.code}`}
-                      title="Xem chi tiết đợt giao nhận"
+                      title="Xem chi tiết phiếu nhận"
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-semibold cursor-pointer"
                     >
-                      <Eye className="w-3 h-3" /> Xem chi tiết
+                      <Eye className="w-3 h-3" /> {waveIndex !== null ? 'Xem phiếu' : 'Xem chi tiết'}
                     </button>
                     {(isLeader || editable) && (
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(del)}
-                        aria-label={del.status === DELIVERY_STATUSES.SCHEDULED ? `Tạo phiếu nhận ${del.code}` : `Sửa đợt giao nhận ${del.code}`}
-                        className={
-                          del.status === DELIVERY_STATUSES.SCHEDULED
-                            ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer'
-                            : 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer'
-                        }
+                        aria-label={`Sửa đợt giao nhận ${del.code}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
                       >
-                        {del.status === DELIVERY_STATUSES.SCHEDULED ? (
-                          <>Tạo phiếu nhận</>
-                        ) : (
-                          <><Pencil className="w-3 h-3" /> Sửa</>
-                        )}
+                        <Pencil className="w-3 h-3" /> Sửa
                       </button>
                     )}
                     {onDeleteDelivery && (isLeader || (del.createdBy && del.createdBy === currentUser?.id)) && (
@@ -1463,8 +1458,8 @@ export default function Step2DeliveryPanel({
                         type="button"
                         onClick={async () => {
                           const ok = await confirm({
-                            title: 'Xác nhận xóa đợt giao nhận',
-                            message: `Bạn có chắc chắn muốn xóa đợt giao nhận "${del.batchName || del.code}"?`
+                            title: 'Xác nhận xóa phiếu nhận',
+                            message: `Bạn có chắc chắn muốn xóa phiếu nhận "${del.code}"?`
                           });
                           if (ok) await onDeleteDelivery(del.id);
                         }}
@@ -1474,7 +1469,7 @@ export default function Step2DeliveryPanel({
                         <Trash2 className="w-3 h-3" /> Xóa
                       </button>
                     )}
-                    {editable && !isDelivered && del.status !== DELIVERY_STATUSES.SCHEDULED && (
+                    {editable && !isDelivered && (
                       <button
                         type="button"
                         onClick={() => handleMarkDelivered(del)}
@@ -1509,42 +1504,31 @@ export default function Step2DeliveryPanel({
                       }`}>
                       Biên bản: {hasReceivedReceipt ? 'Đã nhận' : (receiptFiles.length > 0 ? `${receiptFiles.length} file` : 'Chưa có')}
                     </span>
-                    {waveProgress && !(del.status === DELIVERY_STATUSES.SCHEDULED && !waveProgress.canDeliverMore) && (
+                    {waveProgress && (
                       <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${waveBadgeCls}`}>
                         {waveProgress.label}
                       </span>
                     )}
-                    {del.status !== DELIVERY_STATUSES.SCHEDULED && waveProgress?.canDeliverMore && linkedProc && (isLeader || editable) && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenCreate(linkedProc)}
-                        className="px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-semibold cursor-pointer"
-                      >
-                        + Tạo phiếu nhận tiếp
-                      </button>
-                    )}
                   </div>
-                  {del.status !== DELIVERY_STATUSES.SCHEDULED && (
-                    <div className="flex items-center justify-end shrink-0">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
-                        <strong>Người phụ trách nhận</strong>
-                        {isLeader ? (
-                          <select
-                            aria-label={`Phụ trách giao nhận ${del.code}`}
-                            value={del.assigneeId || ''}
-                            onChange={(e) => handleReassignAssignee(del.id, e.target.value)}
-                            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800"
-                          >
-                            {users.filter((u) => u.active !== false).map((u) => (
-                              <option key={u.id} value={u.id}>{u.fullName}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="font-semibold text-slate-800">{assignee?.fullName || 'Chưa phân công'}</span>
-                        )}
-                      </span>
-                    </div>
-                  )}
+                  <div className="flex items-center justify-end shrink-0">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                      <strong>Người phụ trách nhận</strong>
+                      {isLeader ? (
+                        <select
+                          aria-label={`Phụ trách giao nhận ${del.code}`}
+                          value={del.assigneeId || ''}
+                          onChange={(e) => handleReassignAssignee(del.id, e.target.value)}
+                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800"
+                        >
+                          {users.filter((u) => u.active !== false).map((u) => (
+                            <option key={u.id} value={u.id}>{u.fullName}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="font-semibold text-slate-800">{assignee?.fullName || 'Chưa phân công'}</span>
+                      )}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -2020,27 +2004,22 @@ export default function Step2DeliveryPanel({
         return (
           <div className="space-y-2">
             {paginatedEntries.pageItems.map((entry) => {
-              if (entry.kind === 'pending') {
-                return renderPendingProcCard(entry);
-              }
-              if (!entry.proc) {
+              if (entry.kind === 'standalone' || !entry.proc) {
                 return renderDeliveryCard(entry.waves[0]);
               }
 
-              const isGroupExpanded = expandedGroupIds.has(entry.key);
               const proc = entry.proc;
-              const repWave = entry.waves[0];
-              const groupEditable = entry.waves.some((w) => canEditTask(w));
+              const hasWaves = entry.waves.length > 0;
+              const isGroupExpanded = hasWaves && expandedGroupIds.has(entry.key);
               const isGroupFocused = focusTarget?.targetId && (
                 proc?.id === focusTarget.targetId || entry.waves.some((w) => w.id === focusTarget.targetId)
               );
-              const singleScheduledWave = entry.waves.length === 1 && entry.waves[0]?.status === DELIVERY_STATUSES.SCHEDULED
-                ? entry.waves[0]
-                : null;
+              const canCreateReceipt = entry.remainingQty > 0 && (isLeader || !currentUser || currentUser.active !== false);
+              const supplierObj = proc.supplierId ? supplierMap.get(proc.supplierId) : null;
+              const destLabel = formatDestinationLabel(proc);
               const assigneeNames = Array.from(
                 new Set(
                   entry.waves
-                    .filter((w) => w.status !== DELIVERY_STATUSES.SCHEDULED)
                     .map((w) => userMap.get(w.assigneeId)?.fullName || '')
                     .filter(Boolean)
                 )
@@ -2053,42 +2032,60 @@ export default function Step2DeliveryPanel({
                   className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${isGroupFocused ? 'border-2 border-blue-500 ring-4 ring-blue-100' : 'border border-slate-200'
                     }`}
                 >
-                  {/* Unified Parent Order Card (1 card per Step 1 Order when split into >=2 waves) */}
+                  {/* Tầng 1: Thẻ Đơn cha thống nhất (1–1 từ Bước 1, từ 0..N phiếu nhận con) */}
                   <div className="space-y-1.5">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
-                        <button
-                          type="button"
-                          aria-expanded={isGroupExpanded}
-                          aria-label={`Mở các đợt giao của đơn ${proc?.code || repWave?.code}`}
-                          onClick={() => toggleExpandGroup(entry.key)}
-                          className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
-                        >
-                          {isGroupExpanded ? (
-                            <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
-                          ) : (
-                            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-                          )}
-                          <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
-                            {proc?.code || repWave?.code}
-                          </span>
-                          <span className="text-sm font-bold text-slate-900">
-                            {proc?.batchName || repWave?.batchName || `Đơn ${proc?.code || repWave?.code}`}
-                          </span>
-                        </button>
-
-                        <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-indigo-50 text-indigo-700 border-indigo-200">
-                          {entry.waves.length} đợt giao
-                        </span>
-
-                        {entry.allWavesDelivered && entry.remainingQty === 0 ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
-                            <span aria-hidden="true" className="text-[9px]">●</span>
-                            Đã bàn giao
-                          </span>
+                        {hasWaves ? (
+                          <button
+                            type="button"
+                            aria-expanded={isGroupExpanded}
+                            aria-label={`Mở các đợt giao của đơn ${proc.code}`}
+                            onClick={() => toggleExpandGroup(entry.key)}
+                            className="inline-flex items-center gap-1.5 text-left hover:text-blue-700 cursor-pointer"
+                          >
+                            {isGroupExpanded ? (
+                              <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                            )}
+                            <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
+                              {proc.code}
+                            </span>
+                            <span className="text-sm font-bold text-slate-900">
+                              {proc.batchName || `Đơn ${proc.code}`}
+                            </span>
+                          </button>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-slate-100 text-slate-700 border-slate-200">
-                            {entry.deliveredWavesCount}/{entry.waves.length} đợt xong
+                          <div className="inline-flex items-center gap-1.5 text-left pl-1">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold text-slate-700">
+                              {proc.code}
+                            </span>
+                            <span className="text-sm font-bold text-slate-900">
+                              {proc.batchName || `Đơn ${proc.code}`}
+                            </span>
+                          </div>
+                        )}
+
+                        {hasWaves ? (
+                          <>
+                            <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-indigo-50 text-indigo-700 border-indigo-200">
+                              {entry.waves.length} phiếu nhận
+                            </span>
+                            {entry.allWavesDelivered && entry.remainingQty === 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                                <span aria-hidden="true" className="text-[9px]">●</span>
+                                Đã nhận đủ
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-slate-100 text-slate-700 border-slate-200">
+                                {entry.deliveredWavesCount}/{entry.waves.length} phiếu xong
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-slate-100 text-slate-600 border-slate-200">
+                            Chưa lập phiếu
                           </span>
                         )}
                       </div>
@@ -2097,59 +2094,77 @@ export default function Step2DeliveryPanel({
                         <button
                           type="button"
                           onClick={() => setDetailGroupKey(entry.key)}
-                          aria-label={`Xem chi tiết đơn ${proc?.code || entry.key}`}
+                          aria-label={`Xem chi tiết đơn ${proc.code}`}
                           title="Xem chi tiết đơn và các phiếu nhận con"
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-semibold cursor-pointer"
                         >
                           <Eye className="w-3 h-3" /> Xem chi tiết
                         </button>
-                        {(entry.remainingQty > 0 || singleScheduledWave) && proc && (isLeader || groupEditable) && (
+                        {canCreateReceipt && (
                           <button
                             type="button"
-                            onClick={() => (singleScheduledWave && entry.remainingQty === 0 ? handleOpenEdit(singleScheduledWave) : handleOpenCreate(proc))}
+                            onClick={() => handleOpenCreate(proc)}
+                            aria-label={`Tạo phiếu nhận cho đơn ${proc.code}`}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
                           >
-                            {entry.remainingQty > 0 && !singleScheduledWave ? '+ Tạo phiếu nhận tiếp' : 'Tạo phiếu nhận'}
+                            <Plus className="w-3.5 h-3.5" /> Tạo phiếu nhận
                           </button>
                         )}
-                        {onDeleteDelivery && (isLeader || entry.waves.every((w) => w.createdBy && w.createdBy === currentUser?.id)) && (
+                        {hasWaves && onDeleteDelivery && (isLeader || entry.waves.every((w) => w.createdBy && w.createdBy === currentUser?.id)) && (
                           <button
                             type="button"
                             onClick={async () => {
                               const ok = await confirm({
-                                title: 'Xác nhận xóa toàn bộ đợt giao nhận',
-                                message: `Bạn có chắc chắn muốn xóa toàn bộ ${entry.waves.length} đợt giao nhận của đơn "${proc?.batchName || proc?.code || entry.key}"?`
+                                title: 'Xác nhận xóa toàn bộ phiếu nhận',
+                                message: `Bạn có chắc chắn muốn xóa toàn bộ ${entry.waves.length} phiếu nhận của đơn "${proc.batchName || proc.code}"?`
                               });
                               if (!ok) return;
                               for (const w of entry.waves) {
                                 await onDeleteDelivery(w.id);
                               }
                             }}
-                            aria-label={`Xóa các đợt giao nhận của đơn ${proc?.code || entry.key}`}
+                            aria-label={`Xóa các đợt giao nhận của đơn ${proc.code}`}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" /> Xóa
                           </button>
                         )}
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs">
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">CP giao nhận:</span>
-                          <span className="font-bold text-blue-900 tabular-nums">{formatVnd(entry.totalGroupCost || 0)}</span>
-                        </div>
+                        {hasWaves && (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs">
+                            <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">CP giao nhận:</span>
+                            <span className="font-bold text-blue-900 tabular-nums">{formatVnd(entry.totalGroupCost || 0)}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pl-5 text-xs">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 flex-1">
+                        {!hasWaves && destLabel && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-800">
+                            <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                            <span>Dự kiến giao (B1): {destLabel}</span>
+                          </span>
+                        )}
+                        {!hasWaves && supplierObj && (
+                          <span className="text-[11px] text-slate-600">
+                            NCC: <strong className="text-slate-800">{supplierObj.name}</strong>
+                          </span>
+                        )}
                         <span className="text-[11px] text-slate-700 tabular-nums">
-                          Đã chia giao:{' '}
+                          Đã lập phiếu:{' '}
                           <strong className="text-slate-900">
                             {entry.totalDeliveredQty}
                             {entry.totalOrderedQty > 0 ? `/${entry.totalOrderedQty}` : ''} SP
                           </strong>
                         </span>
-                        {entry.remainingQty > 0 ? (
+                        {!hasWaves ? (
                           <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-amber-50 text-amber-800 border-amber-200">
-                            Còn {entry.remainingQty} SP chưa giao
+                            Chờ nhận {entry.remainingQty} SP
+                          </span>
+                        ) : entry.remainingQty > 0 ? (
+                          <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-amber-50 text-amber-800 border-amber-200">
+                            Còn {entry.remainingQty} SP chưa lập phiếu
                           </span>
                         ) : entry.allWavesDelivered ? (
                           <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
@@ -2157,7 +2172,7 @@ export default function Step2DeliveryPanel({
                           </span>
                         ) : (
                           <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-blue-50 text-blue-700 border-blue-200">
-                            Đã chia đủ SL
+                            Đã lập đủ SL
                           </span>
                         )}
                       </div>
@@ -2171,10 +2186,10 @@ export default function Step2DeliveryPanel({
                     </div>
                   </div>
 
-                  {/* Child sub-waves inside expanded parent order card */}
+                  {/* Tầng 2: Các Phiếu nhận con bên trong Thẻ Đơn cha */}
                   {isGroupExpanded && (
                     <div className="pl-3 pt-2 border-t border-slate-100 space-y-2">
-                      {entry.waves.map((del) => renderDeliveryCard(del))}
+                      {entry.waves.map((del, wIdx) => renderDeliveryCard(del, { waveIndex: wIdx }))}
                     </div>
                   )}
                 </div>
@@ -3122,11 +3137,11 @@ export default function Step2DeliveryPanel({
                     <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">{activeDetailGroup.totalOrderedQty} SP</div>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                    <div className="text-[10px] uppercase font-semibold text-slate-500">Đã chia giao</div>
+                    <div className="text-[10px] uppercase font-semibold text-slate-500">Đã lập phiếu</div>
                     <div className="text-sm font-bold text-blue-700 tabular-nums mt-0.5">{activeDetailGroup.totalDeliveredQty} SP</div>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                    <div className="text-[10px] uppercase font-semibold text-slate-500">Còn lại chưa giao</div>
+                    <div className="text-[10px] uppercase font-semibold text-slate-500">Còn lại chưa lập</div>
                     <div className={`text-sm font-bold tabular-nums mt-0.5 ${activeDetailGroup.remainingQty > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
                       {activeDetailGroup.remainingQty} SP
                     </div>
@@ -3137,10 +3152,60 @@ export default function Step2DeliveryPanel({
                   </div>
                 </div>
 
-                <div className="space-y-2.5">
-                  <div className="font-bold text-slate-800">
-                    Danh sách phiếu nhận con ({activeDetailGroup.waves.length} phiếu)
+                {Array.isArray(gProc?.items) && gProc.items.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 overflow-hidden">
+                    <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-800">
+                      Danh sách mặt hàng của đơn Bước 1 ({gProc.items.length} mặt hàng)
+                    </div>
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead>
+                        <tr className="border-b border-slate-100 text-slate-500 bg-white">
+                          <th className="py-1.5 px-3 font-semibold">Mã SP</th>
+                          <th className="py-1.5 px-2 font-semibold">Tên sản phẩm</th>
+                          <th className="py-1.5 px-2 font-semibold">ĐVT</th>
+                          <th className="py-1.5 px-3 text-right font-semibold">SL mua</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {gProc.items.map((it, idx) => {
+                          const prod = it.productId ? productMap.get(it.productId) : null;
+                          return (
+                            <tr key={it.allocationId || it.productId || idx}>
+                              <td className="py-1.5 px-3 font-mono text-slate-600">{it.productCode || it.sku || prod?.sku || '—'}</td>
+                              <td className="py-1.5 px-2 font-medium text-slate-800">{it.productName || prod?.name || 'Sản phẩm'}</td>
+                              <td className="py-1.5 px-2 text-slate-600">{it.unit || prod?.unit || '—'}</td>
+                              <td className="py-1.5 px-3 text-right font-semibold tabular-nums text-slate-900">{it.qty || 0}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
+                )}
+
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-bold text-slate-800">
+                      Danh sách phiếu nhận con ({activeDetailGroup.waves.length} phiếu)
+                    </div>
+                    {activeDetailGroup.remainingQty > 0 && gProc && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDetailGroupKey(null);
+                          handleOpenCreate(gProc);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Tạo phiếu nhận
+                      </button>
+                    )}
+                  </div>
+                  {activeDetailGroup.waves.length === 0 && (
+                    <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-slate-500">
+                      Đơn này chưa lập phiếu nhận nào. Nhấn <strong>+ Tạo phiếu nhận</strong> để lập phiếu nhận thực tế.
+                    </div>
+                  )}
                   {activeDetailGroup.waves.map((w, idx) => {
                     const wLoc = w.locationNodeId ? locMap.get(w.locationNodeId) : null;
                     const wUser = w.assigneeId ? userMap.get(w.assigneeId) : null;

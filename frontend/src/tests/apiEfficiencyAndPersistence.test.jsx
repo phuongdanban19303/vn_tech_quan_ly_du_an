@@ -318,7 +318,17 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       wrap(
         <Step2DeliveryPanel
           project={project}
-          procurements={[]}
+          procurements={[
+            {
+              id: 'proc-create',
+              projectId: 'proj-1',
+              code: 'NM-CREATE',
+              batchName: 'Lô mới có BB',
+              deliveryDestinationType: 'DIRECT_TO_SITE',
+              destinationLocationNodeId: 'loc-1',
+              items: [{ productId: 'p-1', productName: 'Thiết bị A', qty: 2 }]
+            }
+          ]}
           deliveries={deliveries}
           allocations={[]}
           products={[]}
@@ -359,9 +369,8 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Đóng$/i }));
     expect(screen.queryByText(/Chi tiết Đợt Giao nhận — GN-P1-01/i)).not.toBeInTheDocument();
 
-    // Upload inside Create Delivery modal
-    fireEvent.click(screen.getByRole('button', { name: /Tạo đợt giao nhận/i }));
-    fireEvent.change(screen.getByPlaceholderText(/Đợt K - Giao nhận/i), { target: { value: 'Lô mới có BB' } });
+    // Upload inside Create Delivery modal opened from parent order card
+    fireEvent.click(screen.getByRole('button', { name: /Tạo phiếu nhận cho đơn NM-CREATE/i }));
     const modalFileInput = screen.getByLabelText('Tải Biên bản bàn giao khi tạo');
     const modalFile = new File(['pdf'], 'bb-ban-giao-moi.pdf', { type: 'application/pdf' });
     fireEvent.change(modalFileInput, { target: { files: [modalFile] } });
@@ -456,20 +465,20 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
       )
     );
 
-    // Pending B1 order appears directly in the unified list in compact 2-row form (contacts & items hidden in dropdown)
-    expect(screen.queryByText(/Đơn hàng từ Bước 1 chờ Giao nhận/i)).not.toBeInTheDocument();
+    // Pending B1 order appears as a unified 0-receipt parent card; Xem chi tiết opens summary popup with B1 items
     expect(screen.getByText('NM-01')).toBeInTheDocument();
-    expect(screen.queryByText(/Người giao \(NCC\):/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Chưa lập phiếu')).toBeInTheDocument();
     expect(screen.queryByText('TV65')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Mở chi tiết đơn B1 chờ giao nhận NM-01/i }));
-    expect(screen.getByText(/Người giao \(NCC\):/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết đơn NM-01/i }));
     expect(screen.getByText('TV65')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Đóng chi tiết đơn giao nhận/i }));
 
-    // Selecting Phụ trách directly creates the Step 2 delivery with inherited contacts & destination
-    fireEvent.change(screen.getByLabelText('Phụ trách giao nhận NM-01'), { target: { value: 'u2' } });
+    // Clicking "+ Tạo phiếu nhận" inherits destination & Supplier/Location contacts and creates in_delivery receipt
+    fireEvent.click(screen.getByRole('button', { name: /Tạo phiếu nhận cho đơn NM-01/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Lưu đợt giao nhận/i }));
     await waitFor(() => expect(onCreateDelivery).toHaveBeenCalledTimes(1));
     expect(onCreateDelivery.mock.calls[0][0].deliveryDestinationType).toBe('COMPANY_WAREHOUSE');
-    expect(onCreateDelivery.mock.calls[0][0].assigneeId).toBe('u2');
+    expect(onCreateDelivery.mock.calls[0][0].status).toBe('in_delivery');
     expect(onCreateDelivery.mock.calls[0][0].senderContactName).toBe('Lái xe Tùng');
     expect(onCreateDelivery.mock.calls[0][0].senderContactPhone).toBe('0988111222');
     expect(onCreateDelivery.mock.calls[0][0].receiverContactName).toBe('Bác Bảo Vệ');
@@ -678,9 +687,9 @@ describe('API Efficiency & Assignment Persistence Parity', () => {
     // Với đơn giao nhiều đợt còn thiếu: Đợt 1 chỉ hiện "Đợt 1", chỉ Đợt mới nhất (Đợt 2) hiện "Đợt 2 · Còn 3 SP chưa giao"
     expect(screen.getByText('Đợt 1')).toBeInTheDocument();
     expect(screen.getByText('Đợt 2 · Còn 3 SP chưa giao')).toBeInTheDocument();
-    expect(screen.getAllByText(/Còn 3 SP chưa giao/).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByRole('button', { name: /\+ Tạo phiếu nhận tiếp/i }).length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getAllByRole('button', { name: /\+ Tạo phiếu nhận tiếp/i })[0]);
+    expect(screen.getByText('Còn 3 SP chưa lập phiếu')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Tạo phiếu nhận/i })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /Tạo phiếu nhận cho đơn NM-02/i }));
     expect(screen.getByText(/Tạo đợt Giao nhận mới/i)).toBeInTheDocument();
   });
 });
