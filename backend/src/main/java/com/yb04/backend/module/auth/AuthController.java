@@ -4,6 +4,7 @@ import com.yb04.backend.common.ApiResponse;
 import com.yb04.backend.entity.UserEntity;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -15,9 +16,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/auth")
 public class AuthController {
     private final AuthService authService;
+    private final String telegramBotToken;
 
-    public AuthController(AuthService authService) {
+    public AuthController(
+            AuthService authService,
+            @Value("${app.telegram.bot-token:}") String telegramBotToken
+    ) {
         this.authService = authService;
+        this.telegramBotToken = telegramBotToken;
     }
 
     @PostMapping("/login")
@@ -27,6 +33,15 @@ public class AuthController {
                 : (body != null && body.get("email") != null ? String.valueOf(body.get("email")) : "");
         String password = body != null && body.get("password") != null ? String.valueOf(body.get("password")) : "";
         return ApiResponse.ok(authService.login(identifier, password), "Đăng nhập thành công.");
+    }
+
+    @PostMapping("/telegram-webapp")
+    public ApiResponse<Map<String, Object>> loginTelegramWebApp(@RequestBody Map<String, Object> body) {
+        String initData = body != null && body.get("initData") != null ? String.valueOf(body.get("initData")) : "";
+        return ApiResponse.ok(
+                authService.loginWithTelegramWebApp(initData, telegramBotToken),
+                "Đăng nhập Telegram Mini App thành công."
+        );
     }
 
     @GetMapping("/me")

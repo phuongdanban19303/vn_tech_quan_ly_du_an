@@ -106,6 +106,38 @@ public class AuthService {
         return result;
     }
 
+    public Map<String, Object> loginWithTelegramWebApp(String initData, String botToken) {
+        TelegramWebAppAuthVerifier.TelegramUserInfo tgUser =
+                TelegramWebAppAuthVerifier.verifyAndExtractUser(initData, botToken);
+
+        String chatId = tgUser.chatId() != null ? tgUser.chatId().trim() : "";
+        String tgUsername = tgUser.username() != null ? tgUser.username().trim().toLowerCase() : "";
+
+        UserEntity matched = userRepository.findAll().stream()
+                .filter(u -> !Boolean.FALSE.equals(u.getActive()))
+                .filter(u -> (!chatId.isEmpty() && chatId.equals(u.getTelegramChatId()))
+                        || (!tgUsername.isEmpty() && u.getTelegramUsername() != null
+                        && tgUsername.equalsIgnoreCase(u.getTelegramUsername().trim())))
+                .findFirst()
+                .orElseThrow(() -> new DomainException(
+                        ErrorCode.UNAUTHORIZED,
+                        HttpStatus.UNAUTHORIZED,
+                        "Tài khoản Telegram chưa được liên kết với nhân sự trên hệ thống."
+                ));
+
+        String role = resolveSystemRole(matched);
+        String username = resolveUsername(matched);
+        String accessToken = jwtTokenProvider.generateToken(matched, role, username);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("accessToken", accessToken);
+        result.put("token", accessToken);
+        result.put("tokenType", "Bearer");
+        result.put("expiresIn", jwtTokenProvider.getExpirationSeconds());
+        result.put("user", toUserDto(matched));
+        return result;
+    }
+
     public List<Map<String, Object>> listDemoAccounts() {
         return userRepository.findAll().stream()
                 .filter(u -> !Boolean.FALSE.equals(u.getActive()))

@@ -45,6 +45,7 @@ last_updated: 2026-12-18
 | SPEC-025 | Bỏ Chặn Bắt Buộc Tải File Khi Chuyển Bước & Tải Nhiều File / Thư Mục Thông Minh | [SPEC-025](specs/SPEC-025-bo-chan-file-chuyen-buoc-va-tai-nhieu-file-thu-muc.md) | [PLAN-025](plans/PLAN-025-bo-chan-file-chuyen-buoc-va-tai-nhieu-file-thu-muc.md) | done | 2026-12-23 |
 | SPEC-026 | Workspace Dự Án 2 Tầng (Sidebar Ngữ Cảnh 1 Dự Án) & Kế Hoạch Giao Việc 2 Cột Song Song | [SPEC-026](specs/SPEC-026-workspace-2-tang-va-ke-hoach-2-cot.md) | [PLAN-026](plans/PLAN-026-workspace-2-tang-va-ke-hoach-2-cot.md) | done | 2026-12-23 |
 | SPEC-027 | AI Chatbot Telegram Dùng Khung Agent Harness + Vercel AI SDK (Kiểm Soát Token & Khóa Phạm Vi) | [SPEC-027](specs/SPEC-027-ai-chatbot-telegram-harness-vercel-ai-sdk.md) | [PLAN-027](plans/PLAN-027-ai-chatbot-telegram-harness-vercel-ai-sdk.md) | done | 2026-12-23 |
+| SPEC-028 | Xây dựng ứng dụng Mobile Web-App độc lập (`webapp/`) kết nối Backend Java 21 | [SPEC-028](specs/SPEC-028-trien-khai-mobile-web-app.md) | [PLAN-028](plans/PLAN-028-trien-khai-mobile-web-app.md) | done | 2026-12-28 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)

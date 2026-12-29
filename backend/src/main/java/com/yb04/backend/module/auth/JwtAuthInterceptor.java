@@ -17,6 +17,7 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
     private static final Set<String> PUBLIC_PATHS = Set.of(
             "/api/health",
             "/api/auth/login",
+            "/api/auth/telegram-webapp",
             "/api/auth/logout",
             "/api/auth/demo-accounts"
     );
