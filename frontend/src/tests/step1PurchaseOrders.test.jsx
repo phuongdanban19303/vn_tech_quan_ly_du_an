@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AuthProvider } from '../contexts/AuthContext.jsx';
 import { FileViewerProvider } from '../contexts/FileViewerContext.jsx';
 import Step1ProcurementPanel from '../components/Fulfillment/Step1ProcurementPanel.jsx';
@@ -15,7 +15,16 @@ const USERS = [LEADER, STAFF_A];
 
 const PROJECT = { id: 'proj-1', code: 'YB04', name: 'Yên Bài 04' };
 const PARTNERS = [
-  { id: 'sup-1', code: 'SS', name: 'Samsung VN', type: 'SUPPLIER', active: true }
+  {
+    id: 'sup-1',
+    code: 'SS',
+    name: 'Samsung VN',
+    type: 'SUPPLIER',
+    contacts: [
+      { contactName: 'Chị Hoa', contactRole: 'CO_CQ', phone: '0919888777' }
+    ],
+    active: true
+  }
 ];
 const LOCATIONS = [
   { id: 'loc-a', projectId: 'proj-1', parentId: null, code: 'DA', name: 'Điểm trường A', levelType: 'FACILITY', active: true }
@@ -222,17 +231,21 @@ describe('SPEC-013 F5: Step1ProcurementPanel Purchase Orders, Pricing, 2 Views &
     expect(screen.queryByRole('button', { name: /Chi tiết mặt hàng trong đơn/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: /Thành tiền/i })).not.toBeInTheDocument();
 
-    // Bấm mở dropdown của đơn NM-01 -> hiện phần NCC, Ghi chú và 2 thanh gập con
+    // Bấm mở dropdown của đơn NM-01 -> hiện phần NCC (kèm SĐT CO, CQ), Ghi chú và 2 thanh gập con
     fireEvent.click(screen.getByRole('button', { name: /Mở chi tiết đơn NM-01/i }));
+    expect(screen.getByText(/0919888777/)).toBeInTheDocument();
     expect(screen.getByText(/Ghi chú test đơn 01/i)).toBeInTheDocument();
     expect(screen.getByText(/17\/12\/2026/)).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: /Thành tiền/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: /Chi tiết mặt hàng trong đơn/i })[0]);
     expect(screen.getByRole('columnheader', { name: /Thành tiền/i })).toBeInTheDocument();
 
-    // Bấm nút icon mắt Xem chi tiết -> mở Popup hiển thị đủ Thuế, HĐ vào, CO-CQ, CN xuất xưởng, Bảo hành và phần Chứng từ có Tải file/Thư mục/Đã nhận
+    // Bấm nút icon mắt Xem chi tiết -> mở Popup hiển thị đủ SĐT CO, CQ (NCC), Thuế, HĐ vào, CO-CQ, CN xuất xưởng, Bảo hành
     fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết đơn NM-01/i }));
-    expect(screen.getByText(/Chi tiết Đơn nhập mua — NM-01/i)).toBeInTheDocument();
+    const detailDialog = screen.getByRole('dialog', { name: /Chi tiết Đơn nhập mua NM-01/i });
+    expect(within(detailDialog).getByText(/Chi tiết Đơn nhập mua — NM-01/i)).toBeInTheDocument();
+    expect(within(detailDialog).getByText(/SĐT CO, CQ \(NCC\):/i)).toBeInTheDocument();
+    expect(within(detailDialog).getByText(/Chị Hoa \(0919888777\)/i)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /HĐ đầu vào/i })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /CO - CQ/i })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /CN xuất xưởng/i })).toBeInTheDocument();

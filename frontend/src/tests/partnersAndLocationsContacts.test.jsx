@@ -21,10 +21,13 @@ describe('Partners & Locations Multi-Contact Configuration', () => {
     const pSplit = splitPartnerContacts([
       { contactName: 'Anh Nam', phone: '0901' },
       { contactName: 'Lái xe A', contactRole: PARTNER_CONTACT_TYPES.DRIVER, phone: '0902' },
-      { contactName: 'Lái xe B', contactRole: PARTNER_CONTACT_TYPES.DRIVER, phone: '0903' }
+      { contactName: 'Lái xe B', contactRole: PARTNER_CONTACT_TYPES.DRIVER, phone: '0903' },
+      { contactName: 'Chị Hoa', contactRole: PARTNER_CONTACT_TYPES.CO_CQ, phone: '0904' }
     ]);
     expect(pSplit.managers).toHaveLength(1);
     expect(pSplit.drivers).toHaveLength(2);
+    expect(pSplit.coCqs).toHaveLength(1);
+    expect(pSplit.coCqs[0].phone).toBe('0904');
 
     const lSplit = splitLocationContacts([
       { contactName: 'Cô Hiệu trưởng', contactRole: LOCATION_CONTACT_TYPES.MANAGER, phone: '0911' },
@@ -84,13 +87,20 @@ describe('Partners & Locations Multi-Contact Configuration', () => {
     fireEvent.change(screen.getByLabelText('Người vận chuyển / Lái xe - Tên 3'), { target: { value: 'Tài xế 3' } });
     fireEvent.change(screen.getByLabelText('Người vận chuyển / Lái xe - SĐT 3'), { target: { value: '098333' } });
 
+    // Add CO, CQ contact (phone-only works cleanly with default name)
+    fireEvent.click(screen.getByRole('button', { name: /Thêm SĐT CO, CQ/i }));
+    fireEvent.change(screen.getByLabelText('Người phụ trách / SĐT CO, CQ - SĐT 1'), { target: { value: '0977888999' } });
+
     fireEvent.click(screen.getByRole('button', { name: /Lưu đối tác/i }));
 
     await waitFor(() => expect(onAddPartner).toHaveBeenCalledTimes(1));
     const savedContacts = onAddPartner.mock.calls[0][0].contacts;
     const savedDrivers = savedContacts.filter((c) => c.contactRole === PARTNER_CONTACT_TYPES.DRIVER);
+    const savedCoCqs = savedContacts.filter((c) => c.contactRole === PARTNER_CONTACT_TYPES.CO_CQ);
     expect(savedDrivers).toHaveLength(3);
     expect(savedDrivers.map((d) => d.contactName)).toEqual(['Tài xế 1', 'Tài xế 2', 'Tài xế 3']);
+    expect(savedCoCqs).toHaveLength(1);
+    expect(savedCoCqs[0].phone).toBe('0977888999');
   });
 
   it('LocationsPage allows editing a location node and saving multi-person MANAGER & RECEIVER contacts', async () => {

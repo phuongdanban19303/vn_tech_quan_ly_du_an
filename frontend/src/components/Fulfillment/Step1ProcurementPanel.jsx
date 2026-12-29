@@ -47,6 +47,7 @@ import {
 } from '../../domain/project-bom-import.js';
 import { formatVnd } from '../../utils/formatters.js';
 import { formatDateDdMmYyyy } from '../../utils/dateTimeDefaults.js';
+import { formatPartnerCoCqContacts } from '../../domain/partners-locations.js';
 import PaginationBar from '../Common/PaginationBar.jsx';
 import { DEFAULT_PAGE_SIZE, paginateItems } from '../../utils/pagination.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
@@ -746,6 +747,12 @@ export default function Step1ProcurementPanel({
                             ({batch.supplierContactName || '—'} · {batch.supplierContactPhone || '—'})
                           </span>
                         </span>
+                        {formatPartnerCoCqContacts(supplier) && (
+                          <span>
+                            SĐT CO, CQ (NCC):{' '}
+                            <strong className="text-slate-800">{formatPartnerCoCqContacts(supplier)}</strong>
+                          </span>
+                        )}
                         <span>Đặt mua: <strong className="text-slate-700">{orderedDateLabel}</strong></span>
                         <span>NCC hẹn giao: <strong className={isLate ? 'text-rose-700' : 'text-slate-700'}>{promisedDateLabel}</strong></span>
                         {batch.receivedAt && <span>Đã bàn giao: <strong className="text-emerald-700">{receivedDateLabel}</strong></span>}

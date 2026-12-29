@@ -15,7 +15,8 @@ export const PARTNER_TYPES = Object.freeze({
 
 export const PARTNER_CONTACT_TYPES = Object.freeze({
   MANAGER: 'MANAGER',
-  DRIVER: 'DRIVER'
+  DRIVER: 'DRIVER',
+  CO_CQ: 'CO_CQ'
 });
 
 export const LOCATION_CONTACT_TYPES = Object.freeze({
@@ -27,14 +28,35 @@ export function splitPartnerContacts(contacts = []) {
   const safe = Array.isArray(contacts) ? contacts.filter(Boolean) : [];
   const managers = [];
   const drivers = [];
+  const coCqs = [];
   for (const c of safe) {
-    if (String(c.contactRole || '').toUpperCase() === PARTNER_CONTACT_TYPES.DRIVER) {
-      drivers.push({ contactName: c.contactName || '', phone: c.phone || '' });
+    const role = String(c.contactRole || '').toUpperCase();
+    const entry = { contactName: c.contactName || '', phone: c.phone || '' };
+    if (role === PARTNER_CONTACT_TYPES.DRIVER) {
+      drivers.push(entry);
+    } else if (role === PARTNER_CONTACT_TYPES.CO_CQ) {
+      coCqs.push(entry);
     } else {
-      managers.push({ contactName: c.contactName || '', phone: c.phone || '' });
+      managers.push(entry);
     }
   }
-  return { managers, drivers };
+  return { managers, drivers, coCqs };
+}
+
+export function formatPartnerCoCqContacts(partner) {
+  if (!partner || !Array.isArray(partner.contacts)) return '';
+  const { coCqs } = splitPartnerContacts(partner.contacts);
+  return coCqs
+    .map((c) => {
+      const name = String(c.contactName || '').trim();
+      const phone = String(c.phone || '').trim();
+      if (!name && !phone) return '';
+      if (name === 'Phụ trách CO, CQ' && phone) return phone;
+      if (name && phone) return `${name} (${phone})`;
+      return name || phone;
+    })
+    .filter(Boolean)
+    .join(', ');
 }
 
 export function splitLocationContacts(contacts = []) {

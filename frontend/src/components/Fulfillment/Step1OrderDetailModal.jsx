@@ -20,6 +20,7 @@ import {
   summarizeProcurementItemsMeta
 } from '../../domain/fulfillment-procurement.js';
 import { formatDateDdMmYyyy } from '../../utils/dateTimeDefaults.js';
+import { formatPartnerCoCqContacts } from '../../domain/partners-locations.js';
 import { formatVnd } from '../../utils/formatters.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import AttachmentChip from '../Common/AttachmentChip.jsx';
@@ -237,6 +238,10 @@ export default function Step1OrderDetailModal({
               <div className="text-slate-800 font-semibold">{supplier?.name || batch.supplierId || '—'}</div>
               <div className="text-slate-600">
                 Liên hệ NCC: {batch.supplierContactName || '—'} · {batch.supplierContactPhone || '—'}
+              </div>
+              <div className="text-slate-600">
+                SĐT CO, CQ (NCC):{' '}
+                <strong className="text-slate-900">{formatPartnerCoCqContacts(supplier) || '—'}</strong>
               </div>
               <div className="text-slate-700">
                 Hình thức: <strong>{DEST_LABELS[batch.deliveryDestinationType] || batch.deliveryDestinationType || '—'}</strong>

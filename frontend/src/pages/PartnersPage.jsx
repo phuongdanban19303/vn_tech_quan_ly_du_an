@@ -3,6 +3,7 @@ import { Plus, Phone, CreditCard, FileSpreadsheet, Truck } from 'lucide-react';
 import {
   PARTNER_CONTACT_TYPES,
   PARTNER_TYPES,
+  formatPartnerCoCqContacts,
   splitPartnerContacts
 } from '../domain/partners-locations.js';
 import { IMPORT_ENTITY_TYPES } from '../domain/excel-bulk-import.js';
@@ -32,6 +33,7 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
     name: '',
     managerRows: [],
     driverRows: [],
+    coCqRows: [],
     paymentAccount: '',
     address: '',
     note: ''
@@ -55,19 +57,20 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
     setEditing(null);
     setErrorMsg('');
     const autoCode = generateSequentialCode('DT', (partners || []).map((p) => p?.code));
-    setForm({ code: autoCode, name: '', managerRows: [], driverRows: [], paymentAccount: '', address: '', note: '' });
+    setForm({ code: autoCode, name: '', managerRows: [], driverRows: [], coCqRows: [], paymentAccount: '', address: '', note: '' });
     setShowModal(true);
   };
 
   const openEdit = (p) => {
     setEditing(p);
     setErrorMsg('');
-    const { managers, drivers } = splitPartnerContacts(p.contacts);
+    const { managers, drivers, coCqs } = splitPartnerContacts(p.contacts);
     setForm({
       code: p.code,
       name: p.name,
       managerRows: managers,
       driverRows: drivers,
+      coCqRows: coCqs,
       paymentAccount: p.paymentAccount || '',
       address: p.address || '',
       note: p.note || ''
@@ -85,7 +88,14 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
           .map((r) => ({ contactName: r.contactName.trim(), contactRole: PARTNER_CONTACT_TYPES.MANAGER, phone: (r.phone || '').trim() })),
         ...(form.driverRows || [])
           .filter((r) => r.contactName && r.contactName.trim())
-          .map((r) => ({ contactName: r.contactName.trim(), contactRole: PARTNER_CONTACT_TYPES.DRIVER, phone: (r.phone || '').trim() }))
+          .map((r) => ({ contactName: r.contactName.trim(), contactRole: PARTNER_CONTACT_TYPES.DRIVER, phone: (r.phone || '').trim() })),
+        ...(form.coCqRows || [])
+          .filter((r) => (r.contactName && r.contactName.trim()) || (r.phone && r.phone.trim()))
+          .map((r) => ({
+            contactName: (r.contactName || '').trim() || 'Phụ trách CO, CQ',
+            contactRole: PARTNER_CONTACT_TYPES.CO_CQ,
+            phone: (r.phone || '').trim()
+          }))
       ];
       const payload = {
         code: form.code,
@@ -176,6 +186,7 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
             <div className="pt-2.5 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
               {(() => {
                 const { managers, drivers } = splitPartnerContacts(p.contacts);
+                const coCqSummary = formatPartnerCoCqContacts(p);
                 return (
                   <>
                     {managers.length > 0 ? (
@@ -189,7 +200,7 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
                         </div>
                       ))
                     ) : (
-                      drivers.length === 0 && <div className="text-slate-400">Chưa cập nhật người liên hệ</div>
+                      drivers.length === 0 && !coCqSummary && <div className="text-slate-400">Chưa cập nhật người liên hệ</div>
                     )}
                     {drivers.length > 0 && (
                       <div className="space-y-1 pt-0.5">
@@ -202,6 +213,14 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
                             </span>
                           </div>
                         ))}
+                      </div>
+                    )}
+                    {coCqSummary && (
+                      <div className="flex items-center gap-1.5 text-indigo-800">
+                        <Phone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span>
+                          CO, CQ: <strong>{coCqSummary}</strong>
+                        </span>
                       </div>
                     )}
                   </>
@@ -270,6 +289,15 @@ export default function PartnersPage({ partners, searchQuery, onAddPartner, onEd
                 rows={form.driverRows}
                 onChange={(rows) => setForm((prev) => ({ ...prev, driverRows: rows }))}
                 namePlaceholder="Tên lái xe / người vận chuyển"
+              />
+            )}
+            {(editing ? editing.type : activeType) === PARTNER_TYPES.SUPPLIER && (
+              <ContactListEditor
+                title="Người phụ trách / SĐT CO, CQ"
+                addLabel="Thêm SĐT CO, CQ"
+                rows={form.coCqRows}
+                onChange={(rows) => setForm((prev) => ({ ...prev, coCqRows: rows }))}
+                namePlaceholder="Tên phụ trách (có thể bỏ trống nếu chỉ nhập SĐT)"
               />
             )}
             <div>
