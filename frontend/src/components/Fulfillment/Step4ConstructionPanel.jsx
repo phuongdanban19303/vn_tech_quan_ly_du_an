@@ -675,11 +675,14 @@ export default function Step4ConstructionPanel({
                         Không có mặt hàng nào khớp bộ lọc.
                       </td>
                     </tr>
-                  ) : paginatedMerged.pageItems.map((row) => {
-                    const isExpanded = expandedKeys.has(row.key);
-                    return (
-                      <React.Fragment key={row.key}>
-                        <tr className="hover:bg-slate-50/70">
+                  ) : (() => {
+                    const hasAnyExpandedRow = paginatedMerged.pageItems.some((r) => expandedKeys.has(r.key));
+                    return paginatedMerged.pageItems.map((row) => {
+                      const isExpanded = expandedKeys.has(row.key);
+                      const isRowDimmed = hasAnyExpandedRow && !isExpanded;
+                      return (
+                        <React.Fragment key={row.key}>
+                          <tr className={`transition-opacity duration-150 hover:bg-slate-50/70 ${isRowDimmed ? 'opacity-30 hover:opacity-100' : ''}`}>
                           <td className="py-2 px-3">
                             <div className="flex items-center gap-2">
                               <button
@@ -783,7 +786,8 @@ export default function Step4ConstructionPanel({
                         )}
                       </React.Fragment>
                     );
-                  })}
+                  });
+                })()}
                 </tbody>
               </table>
             </div>
@@ -834,14 +838,23 @@ export default function Step4ConstructionPanel({
 
               const isFocused = focusTarget?.targetId === task.id;
               const isCardExpanded = expandedTicketIds.has(task.id);
+              const hasAnyExpandedTicket = paginatedTickets.pageItems.some((t) => expandedTicketIds.has(t.id));
+              const isTicketDimmed = hasAnyExpandedTicket && !isCardExpanded;
               const promisedLabel = formatDateDdMmYyyy(task.promisedHandoverAt) || task.promisedHandoverAt || '—';
               const completedLabel = formatDateDdMmYyyy(task.completedAt) || task.completedAt || '';
               return (
                 <div
                   key={task.id}
                   id={`con-card-${task.id}`}
-                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${isFocused ? 'border-2 border-indigo-500 ring-4 ring-indigo-100' : 'border border-slate-200'
-                    }`}
+                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition-all duration-150 ${
+                    isFocused
+                      ? 'border-2 border-indigo-500 ring-4 ring-indigo-100'
+                      : isCardExpanded
+                        ? 'border border-indigo-300 ring-2 ring-indigo-100/80 shadow-md'
+                        : isTicketDimmed
+                          ? 'border border-slate-200 opacity-30 hover:opacity-100'
+                          : 'border border-slate-200'
+                  }`}
                 >
                   {/* Clean 2-Row Compact Header */}
                   <div className="space-y-1.5">

@@ -1296,7 +1296,7 @@ export default function Step2DeliveryPanel({
           );
         };
 
-        const renderDeliveryCard = (del, { waveIndex = null } = {}) => {
+        const renderDeliveryCard = (del, { waveIndex = null, isDimmed = false } = {}) => {
           const loc = locMap.get(del.locationNodeId);
           const assignee = userMap.get(del.assigneeId);
           const linkedProc = del.procurementBatchId ? procMap.get(del.procurementBatchId) : null;
@@ -1368,8 +1368,15 @@ export default function Step2DeliveryPanel({
             <div
               key={del.id}
               id={`del-card-${del.id}`}
-              className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${isFocused ? 'border-2 border-blue-500 ring-4 ring-blue-100' : 'border border-slate-200'
-                }`}
+              className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition-all duration-150 ${
+                isFocused
+                  ? 'border-2 border-blue-500 ring-4 ring-blue-100'
+                  : isCardExpanded
+                    ? 'border border-blue-300 ring-2 ring-blue-100/80 shadow-sm'
+                    : isDimmed
+                      ? 'border border-slate-200 opacity-30 hover:opacity-100'
+                      : 'border border-slate-200'
+              }`}
             >
               {/* Clean 2-Row Compact Header */}
               <div className="space-y-1.5">
@@ -1394,13 +1401,13 @@ export default function Step2DeliveryPanel({
                       <span className="text-sm font-bold text-slate-900">
                         {waveIndex !== null
                           ? (() => {
-                              const customName = del.batchName && String(del.batchName).trim();
-                              const baseLabel = customName || `Phiếu nhận Đợt ${waveIndex + 1}`;
-                              if (totalQty > 0 && !/\(\d+\s*SP\)/i.test(baseLabel)) {
-                                return `${baseLabel} (${totalQty} SP)`;
-                              }
-                              return baseLabel;
-                            })()
+                            const customName = del.batchName && String(del.batchName).trim();
+                            const baseLabel = customName || `Phiếu nhận Đợt ${waveIndex + 1}`;
+                            if (totalQty > 0 && !/\(\d+\s*SP\)/i.test(baseLabel)) {
+                              return `${baseLabel} (${totalQty} SP)`;
+                            }
+                            return baseLabel;
+                          })()
                           : (del.batchName || linkedProc?.batchName || `Lô giao nhận ${del.code}`)}
                       </span>
                     </button>
@@ -1994,16 +2001,26 @@ export default function Step2DeliveryPanel({
           );
         };
 
+        const hasAnyExpandedGroup = paginatedEntries.pageItems.some(
+          (e) => (e.kind === 'group' && e.waves.length > 0 && expandedGroupIds.has(e.key))
+            || (e.kind === 'standalone' && expandedCardIds.has(e.waves[0]?.id))
+        );
+
         return (
           <div className="space-y-2">
             {paginatedEntries.pageItems.map((entry) => {
               if (entry.kind === 'standalone' || !entry.proc) {
-                return renderDeliveryCard(entry.waves[0]);
+                const del = entry.waves[0];
+                return renderDeliveryCard(del, {
+                  isDimmed: hasAnyExpandedGroup && !expandedCardIds.has(del?.id)
+                });
               }
 
               const proc = entry.proc;
               const hasWaves = entry.waves.length > 0;
               const isGroupExpanded = hasWaves && expandedGroupIds.has(entry.key);
+              const isGroupDimmed = hasAnyExpandedGroup && !isGroupExpanded;
+              const hasExpandedChildWave = isGroupExpanded && entry.waves.some((w) => expandedCardIds.has(w.id));
               const isGroupFocused = focusTarget?.targetId && (
                 proc?.id === focusTarget.targetId || entry.waves.some((w) => w.id === focusTarget.targetId)
               );
@@ -2022,8 +2039,15 @@ export default function Step2DeliveryPanel({
                 <div
                   key={entry.key}
                   id={proc?.id ? `del-card-${proc.id}` : undefined}
-                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition ${isGroupFocused ? 'border-2 border-blue-500 ring-4 ring-blue-100' : 'border border-slate-200'
-                    }`}
+                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 transition-all duration-150 ${
+                    isGroupFocused
+                      ? 'border-2 border-blue-500 ring-4 ring-blue-100'
+                      : isGroupExpanded
+                        ? 'border border-blue-300 ring-2 ring-blue-100/80 shadow-md'
+                        : isGroupDimmed
+                          ? 'border border-slate-200 opacity-30 hover:opacity-100'
+                          : 'border border-slate-200'
+                  }`}
                 >
                   {/* Tầng 1: Thẻ Đơn cha thống nhất (1–1 từ Bước 1, từ 0..N phiếu nhận con) */}
                   <div className="space-y-1.5">
@@ -2219,7 +2243,10 @@ export default function Step2DeliveryPanel({
                   {/* Tầng 2: Các Phiếu nhận con bên trong Thẻ Đơn cha */}
                   {isGroupExpanded && (
                     <div className="pl-3 pt-2 border-t border-slate-100 space-y-2">
-                      {entry.waves.map((del, wIdx) => renderDeliveryCard(del, { waveIndex: wIdx }))}
+                      {entry.waves.map((del, wIdx) => renderDeliveryCard(del, {
+                        waveIndex: wIdx,
+                        isDimmed: hasExpandedChildWave && !expandedCardIds.has(del.id)
+                      }))}
                     </div>
                   )}
                 </div>

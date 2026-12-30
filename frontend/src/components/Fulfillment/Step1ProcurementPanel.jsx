@@ -505,8 +505,9 @@ export default function Step1ProcurementPanel({
             <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
               Chưa có Đơn nhập mua nào. Hãy bấm <strong>Tạo đơn nhập mua</strong> để chọn mặt hàng từ Danh mục SP ({products.length} SP).
             </div>
-          ) : (
-            paginatedOrders.pageItems.map((batch) => {
+          ) : (() => {
+            const hasAnyExpandedOrder = paginatedOrders.pageItems.some((b) => expandedCardIds.has(b.id));
+            return paginatedOrders.pageItems.map((batch) => {
               const st = STATUS_META[batch.status] || STATUS_META.ordered;
               const scopeMeta = ORIGIN_SCOPE_META[batch.originScope] || ORIGIN_SCOPE_META.DOMESTIC_VN;
               const destMeta = getDestinationMeta(batch, locMap);
@@ -540,12 +541,19 @@ export default function Step1ProcurementPanel({
               const receivedDateLabel = formatDateDdMmYyyy(batch.receivedAt) || batch.receivedAt;
 
               const isFocused = focusTarget?.targetId === batch.id;
+              const isOrderDimmed = hasAnyExpandedOrder && !isCardExpanded;
               return (
                 <div
                   key={batch.id}
                   id={`po-card-${batch.id}`}
-                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 shadow-xs transition ${
-                    isFocused ? 'border-2 border-blue-500 ring-4 ring-blue-100' : 'border border-slate-200'
+                  className={`bg-white rounded-xl px-3.5 py-2.5 space-y-2 shadow-xs transition-all duration-150 ${
+                    isFocused
+                      ? 'border-2 border-blue-500 ring-4 ring-blue-100'
+                      : isCardExpanded
+                        ? 'border border-blue-300 ring-2 ring-blue-100/80 shadow-md'
+                        : isOrderDimmed
+                          ? 'border border-slate-200 opacity-30 hover:opacity-100'
+                          : 'border border-slate-200'
                   }`}
                 >
                   {/* Top Summary Header (Compact single-band horizontal layout when collapsed) */}
@@ -904,8 +912,8 @@ export default function Step1ProcurementPanel({
                   )}
                 </div>
               );
-            })
-          )}
+            });
+          })()}
           <PaginationBar
             currentPage={paginatedOrders.currentPage}
             totalPages={paginatedOrders.totalPages}
