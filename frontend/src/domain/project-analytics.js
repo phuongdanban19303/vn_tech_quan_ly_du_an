@@ -449,19 +449,15 @@ function buildTwoPhaseProgress(bidPackages, allocations, procurements, deliverie
   const prePending = preSteps.reduce((sum, s) => sum + s.pending, 0);
   const preTotal = preCompleted + prePending;
 
-  const procDone = procurements.filter((p) => p && p.status === PROCUREMENT_STATUSES.RECEIVED).length;
+  const deliveredProcIds = new Set(
+    deliveries
+      .filter((d) => d && d.status === DELIVERY_STATUSES.DELIVERED && d.procurementBatchId)
+      .map((d) => d.procurementBatchId)
+  );
+  const procDone = procurements.filter(
+    (p) => p && (p.status === PROCUREMENT_STATUSES.RECEIVED || deliveredProcIds.has(p.id))
+  ).length;
   const delDone = deliveries.filter((d) => d && d.status === DELIVERY_STATUSES.DELIVERED).length;
-  const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
-  const useBatchMode = batchGate.summary.totalBatches > 0 && allocations.length === 0;
-  const routedCount = useBatchMode
-    ? batchGate.summary.deliveredBatches
-    : allocations.filter(
-        (a) =>
-          a &&
-          a.fulfillmentStatus !== FULFILLMENT_STATUSES.PENDING_PURCHASE &&
-          a.fulfillmentStatus !== FULFILLMENT_STATUSES.PURCHASED
-      ).length;
-  const totalForB3 = useBatchMode ? batchGate.summary.totalBatches : allocations.length;
   const conDone = constructions.filter(
     (c) => c && c.constructionStatus === CONSTRUCTION_STATUSES.DA_XONG && c.handoverConfirmed
   ).length;
@@ -476,9 +472,8 @@ function buildTwoPhaseProgress(bidPackages, allocations, procurements, deliverie
   const execSteps = [
     { stepCode: 'B1_NHAP_MUA', label: 'B1 Nhập mua', completed: procDone, pending: Math.max(0, procurements.length - procDone) },
     { stepCode: 'B2_GIAO_NHAN', label: 'B2 Giao nhận', completed: delDone, pending: Math.max(0, deliveries.length - delDone) },
-    { stepCode: 'B3_PHAN_LOAI_LD', label: 'B3 Phân loại LĐ', completed: routedCount, pending: Math.max(0, totalForB3 - routedCount) },
-    { stepCode: 'B4_THI_CONG', label: 'B4 Thi công (Có LĐ)', completed: conDone, pending: Math.max(0, constructions.length - conDone) },
-    { stepCode: 'B5_NGHIEM_THU', label: 'B5 Nghiệm thu', completed: accDocsDone, pending: Math.max(0, requiredAccDocs.length - accDocsDone) }
+    { stepCode: 'B3_THI_CONG', label: 'B3 Thi công (Có LĐ)', completed: conDone, pending: Math.max(0, constructions.length - conDone) },
+    { stepCode: 'B4_NGHIEM_THU', label: 'B4 Nghiệm thu', completed: accDocsDone, pending: Math.max(0, requiredAccDocs.length - accDocsDone) }
   ];
   const execCompleted = execSteps.reduce((sum, s) => sum + s.completed, 0);
   const execPending = execSteps.reduce((sum, s) => sum + s.pending, 0);

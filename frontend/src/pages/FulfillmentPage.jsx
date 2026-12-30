@@ -70,7 +70,10 @@ export default function FulfillmentPage({
   }, [project?.__jumpStep, project?.__jumpStamp, project?.id, enabledG2Steps.join(',')]);
 
   const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
-  const receivedProcs = procurements.filter((p) => p.status === 'received').length;
+  const deliveredProcIds = new Set(
+    deliveries.filter((d) => d && d.status === 'delivered' && d.procurementBatchId).map((d) => d.procurementBatchId)
+  );
+  const receivedProcs = procurements.filter((p) => p && (p.status === 'received' || deliveredProcIds.has(p.id))).length;
   const deliveredBatches = deliveries.filter((d) => d.status === 'delivered').length;
   const doneConstructions = constructions.filter((c) => c.constructionStatus === 'da_xong' && c.handoverConfirmed).length;
   const approvedAccDocs = (acceptance?.documents || []).filter((d) => d.isRequired && d.approvalStatus === 'da_duoc_duyet').length;

@@ -164,7 +164,7 @@ export default function TwoPhaseProgressChart({
 
         <PhaseColumnGroup
           title={executionOnly ? 'Tiến độ Thực hiện Triển khai Dự án' : 'Giai đoạn 2: Mua hàng, Giao nhận, Thi công & Bàn giao'}
-          subtitle="Nhập mua · Giao nhận · Phân loại lắp đặt · Thi công · Nghiệm thu"
+          subtitle="Nhập mua · Giao nhận · Thi công · Nghiệm thu"
           phaseData={execution}
           accentClass="text-blue-700"
           accentStroke="#2563eb"

@@ -565,10 +565,13 @@ public class ReportsService {
         prePhase.put("completionPercent", safePercentInt(preDone, preTotal));
         prePhase.put("byStep", preSteps);
 
-        int procDone = (int) procs.stream().filter(p -> "received".equals(p.getStatus())).count();
+        Set<String> deliveredProcIds = dels.stream()
+                .filter(d -> "delivered".equals(d.getStatus()) && d.getProcurementBatchId() != null)
+                .map(DeliveryBatchEntity::getProcurementBatchId)
+                .collect(Collectors.toSet());
+        int procDone = (int) procs.stream()
+                .filter(p -> "received".equals(p.getStatus()) || deliveredProcIds.contains(p.getId())).count();
         int delDone = (int) dels.stream().filter(d -> "delivered".equals(d.getStatus())).count();
-        int routedAllocs = (int) allocs.stream()
-                .filter(a -> !"pending_purchase".equals(a.getFulfillmentStatus()) && !"purchased".equals(a.getFulfillmentStatus())).count();
         int conDone = (int) cons.stream()
                 .filter(c -> "da_xong".equals(c.getConstructionStatus()) && Boolean.TRUE.equals(c.getHandoverConfirmed())).count();
         List<Map<String, Object>> reqAccDocs = accs.stream()
@@ -579,12 +582,11 @@ public class ReportsService {
         List<Map<String, Object>> execSteps = List.of(
                 stepBucket("B1_NHAP_MUA", "B1 Nhập mua", procDone, Math.max(0, procs.size() - procDone)),
                 stepBucket("B2_GIAO_NHAN", "B2 Giao nhận", delDone, Math.max(0, dels.size() - delDone)),
-                stepBucket("B3_PHAN_LOAI_LD", "B3 Phân loại LĐ", routedAllocs, Math.max(0, allocs.size() - routedAllocs)),
-                stepBucket("B4_THI_CONG", "B4 Thi công (Có LĐ)", conDone, Math.max(0, cons.size() - conDone)),
-                stepBucket("B5_NGHIEM_THU", "B5 Nghiệm thu", accDone, Math.max(0, reqAccDocs.size() - accDone))
+                stepBucket("B3_THI_CONG", "B3 Thi công (Có LĐ)", conDone, Math.max(0, cons.size() - conDone)),
+                stepBucket("B4_NGHIEM_THU", "B4 Nghiệm thu", accDone, Math.max(0, reqAccDocs.size() - accDone))
         );
-        int execDone = procDone + delDone + routedAllocs + conDone + accDone;
-        int execTotal = procs.size() + dels.size() + allocs.size() + cons.size() + reqAccDocs.size();
+        int execDone = procDone + delDone + conDone + accDone;
+        int execTotal = procs.size() + dels.size() + cons.size() + reqAccDocs.size();
 
         Map<String, Object> execPhase = new LinkedHashMap<>();
         execPhase.put("total", execTotal);
