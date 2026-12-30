@@ -602,6 +602,25 @@ function summarizeGroupQuantities(proc, waves) {
   return { totalOrderedQty: totalDeliveredQty, totalDeliveredQty, remainingQty: 0 };
 }
 
+function summarizeGroupForwarding(waves) {
+  const hubWaves = (waves || []).filter(
+    (w) => w && w.deliveryDestinationType && w.deliveryDestinationType !== 'DIRECT_TO_SITE'
+  );
+  const hubWavesCount = hubWaves.length;
+  const forwardedWavesCount = hubWaves.filter((w) => w.forwardStatus === 'delivered').length;
+  const inTransitForwardCount = hubWaves.filter(
+    (w) => w.forwardStatus !== 'delivered' && Boolean(w.forwardCarrierName || w.forwardLocationNodeId)
+  ).length;
+  const pendingForwardCount = Math.max(0, hubWavesCount - forwardedWavesCount);
+  return {
+    hubWavesCount,
+    forwardedWavesCount,
+    inTransitForwardCount,
+    pendingForwardCount,
+    allHubWavesForwarded: hubWavesCount === 0 || forwardedWavesCount === hubWavesCount
+  };
+}
+
 /**
  * Builds unified 2-tier Step 2 entries:
  * - Every Step 1 procurement order renders as 1 parent card (`kind: 'group'`, `waves: 0..N`)
@@ -632,6 +651,7 @@ export function buildStep2GroupedEntries({ procurements = [], deliveries = [] } 
     const { totalOrderedQty, totalDeliveredQty, remainingQty } = summarizeGroupQuantities(proc, waves);
     const totalGroupCost = waves.reduce((s, w) => s + Number(w?.totalDeliveryCost || 0), 0);
     const deliveredWavesCount = waves.filter((w) => w?.status === 'delivered').length;
+    const forwardSummary = summarizeGroupForwarding(waves);
     return {
       kind: 'group',
       key: `group-${proc.id}`,
@@ -645,6 +665,7 @@ export function buildStep2GroupedEntries({ procurements = [], deliveries = [] } 
       totalGroupCost,
       deliveredWavesCount,
       allWavesDelivered: waves.length > 0 && deliveredWavesCount === waves.length,
+      ...forwardSummary,
       sortOrder: idx
     };
   });

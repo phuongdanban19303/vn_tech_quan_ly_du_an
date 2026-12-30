@@ -430,4 +430,86 @@ describe('SPEC-029: 2-Tier Step 2 Architecture (Parent Order Card 1-1 from Step 
     expect(screen.queryByRole('button', { name: /Tạo phiếu nhận/i })).not.toBeInTheDocument();
     expect(screen.getByText('Đã lập đủ SL')).toBeInTheDocument();
   });
+
+  it('F6: TH2/TH3 hub orders show forwarding status on parent card & in Xem chi tiết popup until forwarded to installation site', () => {
+    const procurements = [
+      {
+        id: 'proc-hub',
+        code: 'NM-HUB-01',
+        batchName: 'Đơn Nồi nấu cháo qua Kho',
+        supplierId: 'sup-1',
+        assigneeId: 'user-1',
+        deliveryDestinationType: 'COMPANY_WAREHOUSE',
+        hubLocationNote: 'Kho tập kết Yên Bài',
+        items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Nồi nấu cháo 100L', qty: 4 }]
+      }
+    ];
+    const pendingForwardWave = {
+      id: 'del-hub-1',
+      projectId: 'proj-1',
+      code: 'GN-HUB-01',
+      procurementBatchId: 'proc-hub',
+      batchName: 'Phiếu nhận Đợt 1',
+      deliveryDestinationType: 'COMPANY_WAREHOUSE',
+      hubLocationNote: 'Kho tập kết Yên Bài',
+      assigneeId: 'user-1',
+      status: 'delivered',
+      forwardStatus: 'pending',
+      items: [{ allocationId: 'al-1', productId: 'p-1', productName: 'Nồi nấu cháo 100L', totalDeliveredQty: 4, siteReceivedQty: 4, offsiteStoredQty: 0 }]
+    };
+
+    const { rerender } = render(
+      wrap(
+        <Step2DeliveryPanel
+          project={PROJECT}
+          procurements={procurements}
+          deliveries={[pendingForwardWave]}
+          allocations={[]}
+          products={[]}
+          partners={PARTNERS}
+          locations={LOCATIONS}
+          users={[LEADER]}
+          onCreateDelivery={vi.fn()}
+          onUpdateDelivery={vi.fn()}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    // Chưa chuyển từ kho -> hiện "Đã nhận tại kho" + pill "Chờ chuyển về điểm LĐ (0/1 phiếu)", không hiện "Đã nhận đủ"
+    expect(screen.getByText('Đã nhận tại kho')).toBeInTheDocument();
+    expect(screen.queryByText('Đã nhận đủ')).not.toBeInTheDocument();
+    expect(screen.getByText(/Chờ chuyển về điểm LĐ \(0\/1 phiếu\)/i)).toBeInTheDocument();
+
+    // Mở popup Xem chi tiết -> hiện trạng thái "Chưa chuyển về điểm LĐ" + nút "Chuyển hàng"
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết đơn NM-HUB-01/i }));
+    expect(screen.getByText('Chưa chuyển về điểm LĐ')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Chuyển hàng$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Đóng chi tiết đơn giao nhận/i }));
+
+    // Sau khi đã chuyển xong về điểm lắp đặt -> hiện "Đã nhận đủ" + "Đã chuyển đến điểm LĐ"
+    rerender(
+      wrap(
+        <Step2DeliveryPanel
+          project={PROJECT}
+          procurements={procurements}
+          deliveries={[{ ...pendingForwardWave, forwardStatus: 'delivered', forwardLocationNodeId: 'loc-a' }]}
+          allocations={[]}
+          products={[]}
+          partners={PARTNERS}
+          locations={LOCATIONS}
+          users={[LEADER]}
+          onCreateDelivery={vi.fn()}
+          onUpdateDelivery={vi.fn()}
+          onAddDeliveryFile={vi.fn()}
+        />
+      )
+    );
+
+    expect(screen.getByText('Đã nhận đủ')).toBeInTheDocument();
+    expect(screen.getByText('Đã chuyển đến điểm LĐ')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết đơn NM-HUB-01/i }));
+    expect(screen.getByText('Đã chuyển về điểm LĐ')).toBeInTheDocument();
+    expect(screen.getByText('Điểm trường A')).toBeInTheDocument();
+  });
 });
