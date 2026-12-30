@@ -145,7 +145,16 @@ BEGIN
         FROM location_nodes ln
         WHERE ln.project_id = p_project_id
           AND ln.active = TRUE
-          AND ln.name ILIKE p_pat1
+          AND (
+            ln.name ILIKE p_pat1
+            OR regexp_replace(
+                 regexp_replace(
+                   regexp_replace(ln.name, 'Mầm non', 'MN', 'gi'),
+                   'Tiểu học', 'TH', 'gi'
+                 ),
+                 'Trung học cơ sở', 'THCS', 'gi'
+               ) ILIKE p_pat1
+          )
         ORDER BY
           EXISTS (SELECT 1 FROM location_nodes c WHERE c.parent_id = ln.id) ASC,
           ln.id ASC
@@ -158,7 +167,16 @@ BEGIN
         FROM location_nodes ln
         WHERE ln.project_id = p_project_id
           AND ln.active = TRUE
-          AND ln.name ILIKE p_pat2
+          AND (
+            ln.name ILIKE p_pat2
+            OR regexp_replace(
+                 regexp_replace(
+                   regexp_replace(ln.name, 'Mầm non', 'MN', 'gi'),
+                   'Tiểu học', 'TH', 'gi'
+                 ),
+                 'Trung học cơ sở', 'THCS', 'gi'
+               ) ILIKE p_pat2
+          )
         ORDER BY
           EXISTS (SELECT 1 FROM location_nodes c WHERE c.parent_id = ln.id) ASC,
           ln.id ASC
@@ -166,6 +184,7 @@ BEGIN
         IF v_id IS NOT NULL THEN RETURN v_id; END IF;
     END IF;
 
+    RAISE NOTICE 'yb04_resolve_location fallback: pat1=%, pat2=% -> %', p_pat1, p_pat2, p_fallback_id;
     RETURN p_fallback_id;
 END;
 $fn$;
