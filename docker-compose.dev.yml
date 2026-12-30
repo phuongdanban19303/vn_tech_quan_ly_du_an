@@ -80,7 +80,9 @@ services:
       - "8080:80"
     volumes:
       - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./webapp/dist:/usr/share/nginx/webapp:ro
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx/api-proxy.conf:/etc/nginx/snippets/api-proxy.conf:ro
 
 volumes:
   yb04_pg_data_dev:
