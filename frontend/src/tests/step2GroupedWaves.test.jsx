@@ -357,7 +357,7 @@ describe('SPEC-029: 2-Tier Step 2 Architecture (Parent Order Card 1-1 from Step 
       expect(onCreateDelivery).toHaveBeenCalledWith(
         expect.objectContaining({
           procurementBatchId: 'proc-full',
-          batchName: 'Đơn nhập mua Tivi 65 inch - 29/12/2026',
+          batchName: 'Phiếu nhận Đợt 1',
           status: 'in_delivery',
           items: [expect.objectContaining({ totalDeliveredQty: 4, siteReceivedQty: 4 })]
         })

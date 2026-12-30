@@ -80,25 +80,8 @@ export default function Step2DeliveryPanel({
 
   const buildDefaultDeliveryTitle = (proc, itemsList = null, waveOffset = 1) => {
     if (!proc) return '';
-    if (proc.batchName && String(proc.batchName).trim()) {
-      return String(proc.batchName).trim();
-    }
     const existingCount = (deliveries || []).filter((d) => d?.procurementBatchId === proc.id).length;
-    const rawItems = Array.isArray(itemsList) && itemsList.length > 0 ? itemsList : (proc.items || []);
-    const namedItems = rawItems.map((it) => ({
-      ...it,
-      productName: it?.productName || productMap.get(it?.productId)?.name || ''
-    }));
-    const buyerName = proc.assigneeId ? (userMap.get(proc.assigneeId)?.fullName || '') : '';
-    return (
-      formatDeliveryOrderTitle({
-        items: namedItems,
-        waveNumber: existingCount + waveOffset,
-        orderedAt: proc.orderedAt,
-        buyerName
-      }) ||
-      `Lô ${proc.code}`
-    );
+    return `Phiếu nhận Đợt ${existingCount + waveOffset}`;
   };
 
   const getDriversForSupplier = (supplierId) => {
@@ -1410,7 +1393,14 @@ export default function Step2DeliveryPanel({
                       </span>
                       <span className="text-sm font-bold text-slate-900">
                         {waveIndex !== null
-                          ? `Phiếu nhận Đợt ${waveIndex + 1}${totalQty > 0 ? ` (${totalQty} SP)` : ''}`
+                          ? (() => {
+                              const customName = del.batchName && String(del.batchName).trim();
+                              const baseLabel = customName || `Phiếu nhận Đợt ${waveIndex + 1}`;
+                              if (totalQty > 0 && !/\(\d+\s*SP\)/i.test(baseLabel)) {
+                                return `${baseLabel} (${totalQty} SP)`;
+                              }
+                              return baseLabel;
+                            })()
                           : (del.batchName || linkedProc?.batchName || `Lô giao nhận ${del.code}`)}
                       </span>
                     </button>
@@ -2394,7 +2384,16 @@ export default function Step2DeliveryPanel({
       )}
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowCreate(false);
+              setEditingDelivery(null);
+              setSplitSourceDelivery(null);
+            }
+          }}
+        >
           <form onSubmit={handleCreate} className={`w-full ${itemSplits.length > 0 ? 'max-w-6xl' : 'max-w-3xl'} bg-white rounded-xl p-5 space-y-4 shadow-xl border border-slate-200 max-h-[92vh] overflow-y-auto`}>
             <h3 className="text-base font-bold text-slate-900">
               {editingDelivery
@@ -2460,12 +2459,12 @@ export default function Step2DeliveryPanel({
 
                 <div className="grid grid-cols-3 gap-3">
                   <div className="col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Tên đơn hàng giao nhận</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phiếu nhận</label>
                     <input
                       type="text"
                       value={form.batchName}
                       onChange={(e) => setForm({ ...form, batchName: e.target.value })}
-                      placeholder="Để trống sẽ tự đặt: Đợt K - Giao nhận <Tên SP> - Đặt mua ngày ... - Mua bởi: ..."
+                      placeholder="Mặc định: Phiếu nhận Đợt N"
                       className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
                     />
                   </div>
@@ -2704,7 +2703,7 @@ export default function Step2DeliveryPanel({
                     />
                   </div>
                 </div>
-                {!editingDelivery && (
+                {!editingDelivery && itemSplits.length === 0 && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
                     <div>
                       <span className="font-semibold text-slate-800">Biên bản bàn giao / giao nhận ({createReceipts.length} file)</span>
@@ -2928,6 +2927,29 @@ export default function Step2DeliveryPanel({
                       </div>
                     )}
                   </div>
+                  {!editingDelivery && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                      <div>
+                        <span className="font-semibold text-slate-800">Biên bản bàn giao / giao nhận ({createReceipts.length} file)</span>
+                        <div className="text-[11px] text-slate-500">Có thể tải lên ngay khi tạo hoặc bổ sung sau trên thẻ giao nhận trước khi chốt Đã giao nhận.</div>
+                      </div>
+                      <SmartFileUploader
+                        buttonLabel="Tải Biên bản bàn giao"
+                        fileInputAriaLabel="Tải Biên bản bàn giao khi tạo"
+                        hardCopyButtonLabel="Đã nhận"
+                        hardCopyLabel="Đã nhận"
+                        hardCopyButtonClass="bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-700"
+                        existingFiles={createReceipts}
+                        onUploadFile={(file, meta) => handleModalReceiptFile(file, meta, setCreateReceipts)}
+                      />
+                      {createReceipts.length > 0 && (
+                        <AttachmentFolderTree
+                          files={createReceipts}
+                          onRemoveFile={(target) => setCreateReceipts((prev) => prev.filter((f) => (f.id || f.fileName) !== (target.id || target.fileName)))}
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2955,7 +2977,12 @@ export default function Step2DeliveryPanel({
       )}
 
       {editingForward && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingForward(null);
+          }}
+        >
           <form onSubmit={handleSaveForward} className="w-full max-w-lg bg-white rounded-xl p-5 space-y-3 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto text-xs">
             <h3 className="text-base font-bold text-slate-900">
               {getForwardTitle(editingForward)} ({editingForward.code})
@@ -3104,7 +3131,12 @@ export default function Step2DeliveryPanel({
         const gProc = activeDetailGroup.proc;
         const gSupplier = gProc?.supplierId ? supplierMap.get(gProc.supplierId) : null;
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDetailGroupKey(null);
+            }}
+          >
             <div className="w-full max-w-4xl bg-white rounded-xl shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
                 <div className="min-w-0">

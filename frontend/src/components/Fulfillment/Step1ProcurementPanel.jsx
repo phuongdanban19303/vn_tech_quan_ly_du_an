@@ -571,10 +571,12 @@ export default function Step1ProcurementPanel({
                             {batch.batchName || `Đơn nhập mua ${batch.code}`}
                           </span>
                         </button>
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${st.cls}`}>
-                          <span aria-hidden="true" className="text-[9px]">●</span>
-                          {st.label}
-                        </span>
+                        {batch.status === PROCUREMENT_STATUSES.RECEIVED && (
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${st.cls}`}>
+                            <span aria-hidden="true" className="text-[9px]">●</span>
+                            {st.label}
+                          </span>
+                        )}
                         {!isLeader && (
                           <span
                             className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${editable
