@@ -21,6 +21,7 @@ const TAB_TITLES = {
   daily_documents: 'Quản lý Tài liệu Công việc Hàng ngày',
   dashboard: 'Tổng quan Dự án',
   tasks: 'Theo dõi công việc (Đấu thầu & Triển khai)',
+  order_tracking: 'Theo dõi Hành trình Đơn hàng',
   documents: 'Quản lý Tài liệu & Hồ sơ Dự án',
   fulfillment: 'Quy trình Cấp hàng & Thi công (4 Bước)',
   locations: 'Cây Địa điểm Triển khai',

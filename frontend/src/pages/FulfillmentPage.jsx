@@ -61,13 +61,18 @@ export default function FulfillmentPage({
       const mappedStep = project.__jumpStep === 5 ? 4 : project.__jumpStep;
       if (enabledG2Steps.includes(mappedStep)) {
         setActiveStep(mappedStep);
+        setFocusTarget(
+          project.__jumpTargetId
+            ? { step: mappedStep, targetId: project.__jumpTargetId, stamp: project.__jumpStamp || Date.now() }
+            : null
+        );
         return;
       }
     }
     if (!enabledG2Steps.includes(activeStep) && enabledG2Steps.length > 0) {
       setActiveStep(enabledG2Steps[0]);
     }
-  }, [project?.__jumpStep, project?.__jumpStamp, project?.id, enabledG2Steps.join(',')]);
+  }, [project?.__jumpStep, project?.__jumpTargetId, project?.__jumpStamp, project?.id, enabledG2Steps.join(',')]);
 
   const batchGate = evaluateBatchClassificationGate(procurements, deliveries, constructions);
   const deliveredProcIds = new Set(

@@ -16,6 +16,8 @@ describe('SPA URL Router (SPEC-012)', () => {
     expect(parseRoute('/partners')).toEqual({ tab: 'partners', projectId: '' });
     expect(parseRoute('/users')).toEqual({ tab: 'users', projectId: '' });
     expect(parseRoute('/projects/proj-yb04/dashboard')).toEqual({ tab: 'dashboard', projectId: 'proj-yb04' });
+    expect(parseRoute('/projects/proj-yb04/order-tracking')).toEqual({ tab: 'order_tracking', projectId: 'proj-yb04' });
+    expect(parseRoute('/projects/proj-yb04/order_tracking')).toEqual({ tab: 'order_tracking', projectId: 'proj-yb04' });
     expect(parseRoute('/projects/proj-yb04/tasks')).toEqual({ tab: 'tasks', projectId: 'proj-yb04' });
     expect(parseRoute('/projects/proj-yb04/fulfillment')).toEqual({ tab: 'fulfillment', projectId: 'proj-yb04' });
     expect(parseRoute('/projects/proj-yb04/allocations')).toEqual({ tab: 'fulfillment', projectId: 'proj-yb04' });
@@ -40,6 +42,7 @@ describe('SPA URL Router (SPEC-012)', () => {
     expect(buildRoutePath({ tab: 'users' })).toBe('/users');
     expect(buildRoutePath({ tab: 'tasks', projectId: 'proj-yb04' })).toBe('/tasks');
     expect(buildRoutePath({ tab: 'fulfillment', projectId: 'proj-yb04' })).toBe('/projects/proj-yb04/fulfillment');
+    expect(buildRoutePath({ tab: 'order_tracking', projectId: 'proj-yb04' })).toBe('/projects/proj-yb04/order-tracking');
     expect(buildRoutePath({ tab: 'dashboard', projectId: '' })).toBe('/dashboard');
     expect(parseRoute('/daily-tasks')).toEqual({ tab: 'daily_tasks', projectId: '' });
     expect(parseRoute('/my-daily-tasks')).toEqual({ tab: 'my_daily_tasks', projectId: '' });

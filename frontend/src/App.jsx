@@ -31,6 +31,7 @@ import ForceChangePasswordModal from './components/Auth/ForceChangePasswordModal
 import DashboardPage from './pages/DashboardPage.jsx';
 import PortfolioReportPage from './pages/PortfolioReportPage.jsx';
 import FulfillmentPage from './pages/FulfillmentPage.jsx';
+import OrderTrackingPage from './pages/OrderTrackingPage.jsx';
 import ProductsPage from './pages/ProductsPage.jsx';
 import LocationsPage from './pages/LocationsPage.jsx';
 import PartnersPage from './pages/PartnersPage.jsx';
@@ -74,6 +75,7 @@ const VALID_TABS = new Set([
   'daily_documents',
   'dashboard',
   'tasks',
+  'order_tracking',
   'fulfillment',
   'locations',
   'products',
@@ -189,7 +191,7 @@ export default function App() {
   const [projectDocuments, setProjectDocuments] = useState([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [biddingJump, setBiddingJump] = useState({ bidId: null, step: null, stamp: 0 });
-  const [fulfillmentJump, setFulfillmentJump] = useState({ step: 1, stamp: 0 });
+  const [fulfillmentJump, setFulfillmentJump] = useState({ step: 1, targetId: '', stamp: 0 });
   const [newProjectForm, setNewProjectForm] = useState({
     recordType: RECORD_TYPES.PROJECT,
     enabledSteps: [...CONTRACT_ALLOWED_STEPS],
@@ -330,7 +332,7 @@ export default function App() {
         refresh();
         return;
       }
-      if (tab === 'fulfillment') {
+      if (tab === 'fulfillment' || tab === 'order_tracking') {
         const workspace = await backendAdapter.fetchFulfillmentWorkspace(projectId);
         store.mergeSlice({
           projectId,
@@ -1277,7 +1279,7 @@ export default function App() {
   const unifiedEntities = buildUnifiedProjectEntities(unifiedWorkspaceProjects, unifiedWorkspaceBids);
   const resolvedActiveEntity = activeEntityKey
     ? resolveEntityContext(unifiedEntities, activeEntityKey)
-    : (isTestEnv && ['dashboard', 'fulfillment', 'locations', 'tasks', 'documents'].includes(effectiveTab) && activeProject
+    : (isTestEnv && ['dashboard', 'order_tracking', 'fulfillment', 'locations', 'tasks', 'documents'].includes(effectiveTab) && activeProject
       ? resolveEntityContext(unifiedEntities, `proj:${activeProject.id}`)
       : null);
 
@@ -1570,7 +1572,26 @@ export default function App() {
             );
           })()}
 
-          {!activeProject && !resolvedActiveEntity && ['dashboard', 'locations'].includes(effectiveTab) && (
+          {effectiveTab === 'order_tracking' && resolvedActiveEntity && !resolvedActiveEntity.projectId && (
+            <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-amber-50/70 border border-amber-200 p-6 text-center space-y-3 shadow-sm">
+              <h2 className="text-base font-bold text-amber-950">Theo dõi đơn hàng đang tạm khóa mềm</h2>
+              <p className="text-xs text-amber-900 leading-relaxed">
+                {resolvedActiveEntity.recordType === RECORD_TYPES.CONTRACT ? 'Hợp đồng' : 'Gói thầu'}{' '}
+                <strong>{resolvedActiveEntity.name}</strong> chưa chuyển sang GĐ2 (Triển khai) nên chưa phát sinh đơn nhập mua và hành trình giao nhận.
+              </p>
+              {resolvedActiveEntity.bidPackageId && (
+                <button
+                  type="button"
+                  onClick={() => openEntityContext(resolvedActiveEntity, 'bidding')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  {resolvedActiveEntity.recordType === RECORD_TYPES.CONTRACT ? 'Mở GĐ1: Chuẩn bị & Ký HĐ' : 'Mở GĐ1: Đấu thầu'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {!activeProject && !resolvedActiveEntity && ['dashboard', 'order_tracking', 'locations'].includes(effectiveTab) && (
             <div className="max-w-lg mx-auto mt-12 rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-2 shadow-sm">
               <h2 className="text-base font-bold text-slate-900">Chưa có dự án được phân công</h2>
               <p className="text-xs text-slate-600">
@@ -1965,9 +1986,37 @@ export default function App() {
             )
           )}
 
+          {effectiveTab === 'order_tracking' && activeProject && (!resolvedActiveEntity || Boolean(resolvedActiveEntity.projectId)) && (
+            <OrderTrackingPage
+              project={activeProject}
+              procurements={projectProcurements}
+              deliveries={projectDeliveries}
+              constructions={projectConstructions}
+              locations={state.locations}
+              partners={state.partners}
+              users={state.users}
+              products={(state.products || []).filter((p) => (
+                p && (backendMode === 'live'
+                  ? p.projectId === activeProject.id
+                  : (!p.projectId || p.projectId === activeProject.id))
+              ))}
+              allocations={projectAllocations}
+              searchQuery={searchQuery}
+              onJumpToFulfillmentStep={(stepNum, targetId = '') => {
+                setFulfillmentJump({ step: stepNum, targetId, stamp: Date.now() });
+                setActiveTab('fulfillment');
+              }}
+            />
+          )}
+
           {effectiveTab === 'fulfillment' && activeProject && (!resolvedActiveEntity || Boolean(resolvedActiveEntity.projectId)) && (
             <FulfillmentPage
-              project={{ ...activeProject, __jumpStep: fulfillmentJump.step, __jumpStamp: fulfillmentJump.stamp }}
+              project={{
+                ...activeProject,
+                __jumpStep: fulfillmentJump.step,
+                __jumpTargetId: fulfillmentJump.targetId,
+                __jumpStamp: fulfillmentJump.stamp
+              }}
               allocations={projectAllocations}
               products={(state.products || []).filter((p) => (
                 p && (backendMode === 'live'

@@ -12,7 +12,7 @@
  *  - /users
  */
 
-export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'fulfillment', 'locations']);
+export const PROJECT_SCOPED_TABS = new Set(['dashboard', 'order_tracking', 'fulfillment', 'locations']);
 export const LEADER_ONLY_TABS = new Set(['portfolio', 'users']);
 export const GLOBAL_TABS = new Set([
   'projects_hub',
@@ -73,6 +73,9 @@ export function parseRoute(rawPath) {
   if (parts.length === 1 && (parts[0] === 'daily-documents' || parts[0] === 'daily_documents')) {
     return { tab: 'daily_documents', projectId: '' };
   }
+  if (parts.length === 1 && (parts[0] === 'order-tracking' || parts[0] === 'order_tracking')) {
+    return { tab: 'order_tracking', projectId: '' };
+  }
   if (parts.length === 1 && GLOBAL_TABS.has(parts[0])) {
     return { tab: parts[0], projectId: '' };
   }
@@ -82,6 +85,9 @@ export function parseRoute(rawPath) {
   if (parts[0] === 'projects' && parts.length >= 2) {
     const projectId = safeDecode(parts[1]);
     const subTab = parts[2] || 'dashboard';
+    if (subTab === 'order-tracking' || subTab === 'order_tracking') {
+      return { tab: 'order_tracking', projectId };
+    }
     if (subTab === 'allocations') {
       return { tab: 'fulfillment', projectId };
     }
@@ -118,10 +124,11 @@ export function buildRoutePath({ tab, projectId = '' }) {
     return `/${tab}`;
   }
   const safeTab = PROJECT_SCOPED_TABS.has(tab) ? tab : 'dashboard';
+  const urlSubTab = safeTab === 'order_tracking' ? 'order-tracking' : safeTab;
   if (projectId && String(projectId).trim()) {
-    return `/projects/${encodeURIComponent(String(projectId).trim())}/${safeTab}`;
+    return `/projects/${encodeURIComponent(String(projectId).trim())}/${urlSubTab}`;
   }
-  return `/${safeTab}`;
+  return `/${urlSubTab}`;
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   FolderKanban,
   FolderTree,
   Gavel,
+  GitFork,
   LayoutDashboard,
   ListTodo,
   Lock,
@@ -156,6 +157,12 @@ export default function Sidebar({
         locked: !activeEntity.isExecutionUnlocked
       });
     }
+    items.push({
+      id: 'order_tracking',
+      label: 'Theo dõi đơn hàng',
+      icon: GitFork,
+      locked: !activeEntity.isExecutionUnlocked
+    });
     items.push({
       id: 'locations',
       label: 'Cây Địa điểm Triển khai',

@@ -1,6 +1,6 @@
 ---
 project: "Quản lý dự án Yên Bài 04"
-last_updated: 2026-12-18
+last_updated: 2026-12-30
 ---
 
 # Bảng Điều Hướng Dự Án (`docs/INDEX.md`)
@@ -47,6 +47,7 @@ last_updated: 2026-12-18
 | SPEC-027 | AI Chatbot Telegram Dùng Khung Agent Harness + Vercel AI SDK (Kiểm Soát Token & Khóa Phạm Vi) | [SPEC-027](specs/SPEC-027-ai-chatbot-telegram-harness-vercel-ai-sdk.md) | [PLAN-027](plans/PLAN-027-ai-chatbot-telegram-harness-vercel-ai-sdk.md) | done | 2026-12-23 |
 | SPEC-028 | Xây dựng ứng dụng Mobile Web-App độc lập (`webapp/`) kết nối Backend Java 21 | [SPEC-028](specs/SPEC-028-trien-khai-mobile-web-app.md) | [PLAN-028](plans/PLAN-028-trien-khai-mobile-web-app.md) | done | 2026-12-28 |
 | SPEC-029 | Tự Động Tạo Đơn Giao Nhận Bước 2 Khi Tạo Đơn Bước 1 & Gom Đợt Nhỏ Trong Cùng 1 Đơn | [SPEC-029](specs/SPEC-029-buoc1-tu-dong-tao-buoc2-va-gom-dot-giao-nhan.md) | [PLAN-029](plans/PLAN-029-buoc1-tu-dong-tao-buoc2-va-gom-dot-giao-nhan.md) | done | 2026-12-29 |
+| SPEC-030 | Theo dõi Hành trình Đơn hàng Trực quan & Tồn Kho Tập Kết (Không gian Dự án) | [SPEC-030](specs/SPEC-030-theo-doi-hanh-trinh-don-hang-truc-quan.md) | [PLAN-030](plans/PLAN-030-theo-doi-hanh-trinh-don-hang-truc-quan.md) | done | 2026-12-30 |
 
 ## 3. Khuôn mẫu (Templates)
 - Mẫu Spec: [T_Spec.md](templates/T_Spec.md)
