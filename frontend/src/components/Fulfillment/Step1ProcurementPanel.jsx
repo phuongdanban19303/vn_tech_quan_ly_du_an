@@ -587,11 +587,6 @@ export default function Step1ProcurementPanel({
                             {editable ? 'Việc của bạn' : 'Chỉ xem'}
                           </span>
                         )}
-                        {isLate && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">
-                            <Clock className="w-3 h-3" /> NCC Trễ hẹn
-                          </span>
-                        )}
                       </div>
 
                       {/* Destination Label + Promised Date (Visible even when collapsed) */}
@@ -657,19 +652,7 @@ export default function Step1ProcurementPanel({
                         );
                         const deliveredInStep2 = deliveredMatches.length > 0;
                         if (deliveredInStep2 || batch.status === PROCUREMENT_STATUSES.RECEIVED) {
-                          const receiverNames = Array.from(
-                            new Set(
-                              deliveredMatches
-                                .map((del) => userMap.get(del.assigneeId)?.fullName || '')
-                                .filter(Boolean)
-                            )
-                          );
-                          return (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Đã nhận hàng{receiverNames.length > 0 ? ` · ${receiverNames.join(', ')}` : ''}</span>
-                            </span>
-                          );
+                          return null;
                         }
                         let label = 'Đang về';
                         let cls = 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200';
@@ -735,6 +718,30 @@ export default function Step1ProcurementPanel({
                             <span className="font-semibold text-slate-800">{assignee?.fullName || batch.assigneeId}</span>
                           )}
                         </span>
+                        {(() => {
+                          const deliveredMatches = (deliveries || []).filter(
+                            (del) => del && del.procurementBatchId === batch.id && del.status === 'delivered'
+                          );
+                          if (deliveredMatches.length === 0 && batch.status !== PROCUREMENT_STATUSES.RECEIVED) {
+                            return null;
+                          }
+                          const receiverNames = Array.from(
+                            new Set(
+                              deliveredMatches
+                                .map((del) => userMap.get(del.assigneeId)?.fullName || '')
+                                .filter(Boolean)
+                            )
+                          );
+                          return (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                              <strong>Người nhận hàng</strong>
+                              <span className="font-semibold text-slate-800">
+                                {receiverNames.length > 0 ? receiverNames.join(', ') : 'Đã nhận'}
+                              </span>
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
