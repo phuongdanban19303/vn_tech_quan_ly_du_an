@@ -1062,93 +1062,6 @@ export default function DailyTasksPage({
               </button>
             </div>
 
-            {(editingTask.sourceTicketCode || editingTask.sourceTicketId) && (() => {
-              const sourceTicket = (dailyTickets || []).find(
-                (tk) => tk && (tk.id === editingTask.sourceTicketId || tk.code === editingTask.sourceTicketCode)
-              );
-              const ticketCode = sourceTicket?.code || editingTask.sourceTicketCode || 'TK';
-              const ticketAuthor = sourceTicket?.createdByName
-                || (sourceTicket?.createdBy ? userMap.get(sourceTicket.createdBy)?.fullName : '')
-                || 'Thành viên';
-              const ticketCreatedAt = sourceTicket?.createdAt || '';
-              const ticketContent = sourceTicket?.content ?? editingTask.sourceTicketContent ?? '';
-              const ticketAttachments = Array.isArray(sourceTicket?.attachments) && sourceTicket.attachments.length > 0
-                ? sourceTicket.attachments
-                : (Array.isArray(editingTask.sourceTicketAttachments) ? editingTask.sourceTicketAttachments : []);
-
-              const relatedTasks = (tasks || []).filter(
-                (t) => t && ((editingTask.sourceTicketId && t.sourceTicketId === editingTask.sourceTicketId)
-                  || (editingTask.sourceTicketCode && t.sourceTicketCode === editingTask.sourceTicketCode))
-              );
-              const receiverNames = Array.from(new Set(
-                relatedTasks.flatMap((t) => getTaskAssignees(t).map((uid) => userMap.get(uid)?.fullName || uid))
-              )).filter(Boolean);
-              const linkedCreators = Array.isArray(sourceTicket?.linkedTasks)
-                ? sourceTicket.linkedTasks
-                : relatedTasks.map((t) => ({
-                    taskId: t.id,
-                    taskTitle: t.title,
-                    createdByName: (t.createdBy && userMap.get(t.createdBy)?.fullName) || 'Nhân sự'
-                  }));
-
-              return (
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono text-[11px] font-bold">
-                        Ticket {ticketCode}
-                      </span>
-                      <span className="text-slate-700">
-                        Người tạo: <strong className="text-slate-900">{ticketAuthor}</strong>
-                      </span>
-                      {ticketCreatedAt && (
-                        <span className="text-slate-500">· {formatVnDateTime(ticketCreatedAt) || ticketCreatedAt}</span>
-                      )}
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-700 text-[10px] font-semibold">
-                      {linkedCreators.length} công việc từ Ticket này
-                    </span>
-                  </div>
-
-                  {ticketContent ? (
-                    <div className="rounded-lg bg-white border border-indigo-100 px-3 py-2 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                      {ticketContent}
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-slate-500 italic">(Ticket chỉ gồm ảnh / tệp đính kèm)</div>
-                  )}
-
-                  {ticketAttachments.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-slate-600">Tệp Ticket:</span>
-                      {ticketAttachments.map((att, idx) => (
-                        <button
-                          key={att.id || `${att.fileName}-${idx}`}
-                          type="button"
-                          onClick={() => openFile(att)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-indigo-100 border border-indigo-200 text-[11px] text-indigo-800 cursor-pointer"
-                        >
-                          <Paperclip className="w-3 h-3" />
-                          <span className="max-w-[200px] truncate">{att.fileName || 'Tệp đính kèm'}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 border-t border-indigo-200/60 text-[11px] text-slate-700">
-                    <span>
-                      Đang nhận xử lý:{' '}
-                      <strong className="text-emerald-700">
-                        {receiverNames.length > 0
-                          ? receiverNames.join(', ')
-                          : (linkedCreators.map((lt) => lt.createdByName).filter(Boolean).join(', ') || 'Chưa phân công')}
-                      </strong>
-                    </span>
-                  </div>
-                </div>
-              );
-            })()}
-
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <div className="lg:col-span-6 space-y-3">
             <div className="text-xs">
@@ -1270,6 +1183,93 @@ export default function DailyTasksPage({
               onOpenFile={openFile}
               onError={setErrorMsg}
             />
+
+            {(editingTask.sourceTicketCode || editingTask.sourceTicketId) && (() => {
+              const sourceTicket = (dailyTickets || []).find(
+                (tk) => tk && (tk.id === editingTask.sourceTicketId || tk.code === editingTask.sourceTicketCode)
+              );
+              const ticketCode = sourceTicket?.code || editingTask.sourceTicketCode || 'TK';
+              const ticketAuthor = sourceTicket?.createdByName
+                || (sourceTicket?.createdBy ? userMap.get(sourceTicket.createdBy)?.fullName : '')
+                || 'Thành viên';
+              const ticketCreatedAt = sourceTicket?.createdAt || '';
+              const ticketContent = sourceTicket?.content ?? editingTask.sourceTicketContent ?? '';
+              const ticketAttachments = Array.isArray(sourceTicket?.attachments) && sourceTicket.attachments.length > 0
+                ? sourceTicket.attachments
+                : (Array.isArray(editingTask.sourceTicketAttachments) ? editingTask.sourceTicketAttachments : []);
+
+              const relatedTasks = (tasks || []).filter(
+                (t) => t && ((editingTask.sourceTicketId && t.sourceTicketId === editingTask.sourceTicketId)
+                  || (editingTask.sourceTicketCode && t.sourceTicketCode === editingTask.sourceTicketCode))
+              );
+              const receiverNames = Array.from(new Set(
+                relatedTasks.flatMap((t) => getTaskAssignees(t).map((uid) => userMap.get(uid)?.fullName || uid))
+              )).filter(Boolean);
+              const linkedCreators = Array.isArray(sourceTicket?.linkedTasks)
+                ? sourceTicket.linkedTasks
+                : relatedTasks.map((t) => ({
+                    taskId: t.id,
+                    taskTitle: t.title,
+                    createdByName: (t.createdBy && userMap.get(t.createdBy)?.fullName) || 'Nhân sự'
+                  }));
+
+              return (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-xs font-semibold text-slate-700">Ticket liên quan đến công việc</div>
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono text-[10px] font-bold">
+                          {ticketCode}
+                        </span>
+                        <span className="text-slate-700">
+                          <strong className="text-slate-900">{ticketAuthor}</strong>
+                        </span>
+                        {ticketCreatedAt && (
+                          <span className="text-[11px] text-slate-500">· {formatVnDateTime(ticketCreatedAt) || ticketCreatedAt}</span>
+                        )}
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-700 text-[10px] font-semibold">
+                        {linkedCreators.length} việc
+                      </span>
+                    </div>
+
+                    {ticketContent ? (
+                      <div className="rounded-lg bg-white border border-indigo-100 px-3 py-2 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
+                        {ticketContent}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500 italic">(Ticket chỉ gồm ảnh / tệp đính kèm)</div>
+                    )}
+
+                    {ticketAttachments.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {ticketAttachments.map((att, idx) => (
+                          <button
+                            key={att.id || `${att.fileName}-${idx}`}
+                            type="button"
+                            onClick={() => openFile(att)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-indigo-100 border border-indigo-200 text-[11px] text-indigo-800 cursor-pointer"
+                          >
+                            <Paperclip className="w-3 h-3" />
+                            <span className="max-w-[180px] truncate">{att.fileName || 'Tệp đính kèm'}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="pt-1.5 border-t border-indigo-200/60 text-[11px] text-slate-700">
+                      Đang nhận xử lý:{' '}
+                      <strong className="text-emerald-700">
+                        {receiverNames.length > 0
+                          ? receiverNames.join(', ')
+                          : (linkedCreators.map((lt) => lt.createdByName).filter(Boolean).join(', ') || 'Chưa phân công')}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
               </div>
             </div>
 

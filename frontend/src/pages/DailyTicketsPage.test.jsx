@@ -89,10 +89,11 @@ describe('SPEC-031 F3: DailyTicketsPage square grid, center + watermark, drop-to
     fireEvent.click(screen.getByRole('button', { name: /Đặt lại mức thu phóng 100%/i }));
     expect(screen.getByTestId('ticket-masonry-board').className).toContain('lg:columns-4');
 
-    // Converted ticket card has dimmed styling, shows "Đã tạo công việc bởi" + Eye icon & yellow "Tạo tiếp công việc" button
+    // Converted ticket card has dimmed styling, shows "Đã tạo công việc bởi [Name] và N người khác" + Eye icon & yellow button
     const convertedCard = screen.getByTestId('ticket-card-tk-2');
     expect(convertedCard.className).toContain('opacity-55');
     expect(screen.getByText(/Đã tạo công việc bởi/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ngọc Điệp và 1 người khác/i)).toBeInTheDocument();
     expect(screen.queryByText('Đối chiếu công nợ đợt 2')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tạo tiếp công việc/i }).className).toContain('bg-amber-400');
 

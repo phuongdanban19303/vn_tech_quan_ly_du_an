@@ -96,16 +96,33 @@ const TASK_STATUS_BADGE_CLS = Object.freeze({
   cancelled: 'bg-rose-50 text-rose-700 border-rose-200'
 });
 
-function formatLinkedCreatorsSummary(linkedTasks) {
+function formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap) {
   if (!Array.isArray(linkedTasks) || linkedTasks.length === 0) return '';
-  const counts = new Map();
+  const people = [];
+  const seen = new Set();
+  const pushName = (raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    people.push(clean);
+  };
+
   for (const lt of linkedTasks) {
-    const name = String(lt?.createdByName || 'Nhân sự').trim();
-    counts.set(name, (counts.get(name) || 0) + 1);
+    const fullTask = lt?.taskId && dailyTaskMap ? dailyTaskMap.get(lt.taskId) : null;
+    const assigneeIds = Array.isArray(fullTask?.assigneeIds) && fullTask.assigneeIds.length > 0
+      ? fullTask.assigneeIds
+      : [fullTask?.assigneeId, fullTask?.secondaryAssigneeId].filter(Boolean);
+
+    if (assigneeIds.length > 0) {
+      assigneeIds.forEach((uid) => pushName(userMap?.get(uid)?.fullName || uid));
+    } else {
+      pushName(lt?.createdByName || 'Nhân sự');
+    }
   }
-  return Array.from(counts.entries())
-    .map(([name, count]) => (count > 1 ? `${name} (${count})` : name))
-    .join(', ');
+
+  if (people.length === 0) return 'Nhân sự';
+  if (people.length === 1) return people[0];
+  return `${people[0]} và ${people.length - 1} người khác`;
 }
 
 export default function DailyTicketsPage({
@@ -720,12 +737,12 @@ export default function DailyTicketsPage({
                           {zoomConfig.compact ? (
                             <>
                               <span className="text-emerald-700 font-semibold">✓ </span>
-                              <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks)}</strong>
+                              <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap)}</strong>
                             </>
                           ) : (
                             <>
                               Đã tạo công việc bởi{' '}
-                              <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks)}</strong>
+                              <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap)}</strong>
                             </>
                           )}
                         </span>
