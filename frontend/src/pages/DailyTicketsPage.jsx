@@ -26,7 +26,7 @@ import {
   DAILY_TASK_PRIORITIES,
   DAILY_TASK_PRIORITY_LABELS
 } from '../domain/daily-tasks.js';
-import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
+import { prepareUploadedFilePayload, resolveFilePreviewUrl } from '../utils/fileStorage.js';
 import { formatVnDateTime } from '../utils/biddingFormatters.js';
 import {
   endOfDayDatetimeLocalVn,
@@ -53,6 +53,8 @@ function isImageAttachment(att) {
 
 function resolveAttachmentPreviewSrc(att) {
   if (!att) return '';
+  const resolved = resolveFilePreviewUrl(att);
+  if (resolved) return resolved;
   if (att.dataUrl) return att.dataUrl;
   if (att.storageRef && (att.storageRef.startsWith('http') || att.storageRef.startsWith('/'))) {
     return att.storageRef;
