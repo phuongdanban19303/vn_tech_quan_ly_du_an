@@ -70,6 +70,19 @@ public class DailyTaskEntity {
     @Column(name = "handover_docs_json")
     private List<Map<String, Object>> handoverDocs = new ArrayList<>();
 
+    @Column(name = "source_ticket_id", length = 64)
+    private String sourceTicketId;
+
+    @Column(name = "source_ticket_code", length = 64)
+    private String sourceTicketCode;
+
+    @Column(name = "source_ticket_content", columnDefinition = "TEXT")
+    private String sourceTicketContent = "";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "source_ticket_attachments_json")
+    private List<Map<String, Object>> sourceTicketAttachments = new ArrayList<>();
+
     @Column(name = "created_by", length = 64)
     private String createdBy;
 
@@ -106,6 +119,14 @@ public class DailyTaskEntity {
     public void setAttachments(List<Map<String, Object>> attachments) { this.attachments = attachments != null ? attachments : new ArrayList<>(); }
     public List<Map<String, Object>> getHandoverDocs() { return handoverDocs; }
     public void setHandoverDocs(List<Map<String, Object>> handoverDocs) { this.handoverDocs = handoverDocs != null ? handoverDocs : new ArrayList<>(); }
+    public String getSourceTicketId() { return sourceTicketId; }
+    public void setSourceTicketId(String sourceTicketId) { this.sourceTicketId = sourceTicketId; }
+    public String getSourceTicketCode() { return sourceTicketCode; }
+    public void setSourceTicketCode(String sourceTicketCode) { this.sourceTicketCode = sourceTicketCode; }
+    public String getSourceTicketContent() { return sourceTicketContent; }
+    public void setSourceTicketContent(String sourceTicketContent) { this.sourceTicketContent = sourceTicketContent != null ? sourceTicketContent : ""; }
+    public List<Map<String, Object>> getSourceTicketAttachments() { return sourceTicketAttachments; }
+    public void setSourceTicketAttachments(List<Map<String, Object>> sourceTicketAttachments) { this.sourceTicketAttachments = sourceTicketAttachments != null ? sourceTicketAttachments : new ArrayList<>(); }
     public String getCreatedBy() { return createdBy; }
     public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
     public String getCreatedAt() { return createdAt; }

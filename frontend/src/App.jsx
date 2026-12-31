@@ -39,6 +39,7 @@ import UsersPage from './pages/UsersPage.jsx';
 import BiddingPage from './pages/BiddingPage.jsx';
 import ProjectTasksPage from './pages/ProjectTasksPage.jsx';
 import DailyTasksPage from './pages/DailyTasksPage.jsx';
+import DailyTicketsPage from './pages/DailyTicketsPage.jsx';
 import MyDailyTasksPage from './pages/MyDailyTasksPage.jsx';
 import DailyOverviewPage from './pages/DailyOverviewPage.jsx';
 import DailyDocumentsPage from './pages/DailyDocumentsPage.jsx';
@@ -70,6 +71,7 @@ const VALID_TABS = new Set([
   'bidding',
   'documents',
   'daily_tasks',
+  'daily_tickets',
   'my_daily_tasks',
   'daily_overview',
   'daily_documents',
@@ -293,6 +295,12 @@ export default function App() {
         } finally {
           setWorkspaceLoading(false);
         }
+        return;
+      }
+      if (tab === 'daily_tickets') {
+        const dailyTickets = await backendAdapter.fetchDailyTickets();
+        store.mergeSlice({ dailyTickets });
+        refresh();
         return;
       }
       if (tab === 'daily_tasks' || tab === 'my_daily_tasks' || tab === 'daily_overview' || tab === 'daily_documents') {
@@ -1792,6 +1800,49 @@ export default function App() {
               />
             );
           })()}
+
+          {effectiveTab === 'daily_tickets' && (
+            <DailyTicketsPage
+              tickets={state.dailyTickets || []}
+              users={state.users}
+              searchQuery={searchQuery}
+              onRefreshTickets={() => loadRouteData('daily_tickets', '')}
+              onCreateTicket={(input) =>
+                runAction(
+                  () => (backendMode === 'live' ? backendAdapter.createDailyTicket(input) : store.addDailyTicket(input)),
+                  'Đã tạo Ticket mới.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('daily_tickets', '');
+                  return res;
+                })
+              }
+              onDeleteTicket={(ticketId) =>
+                runAction(
+                  () => (backendMode === 'live' ? backendAdapter.deleteDailyTicket(ticketId) : store.removeDailyTicket(ticketId)),
+                  'Đã xóa Ticket.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('daily_tickets', '');
+                  return res;
+                })
+              }
+              onCreateTaskFromTicket={(ticketId, taskInput) =>
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.createTaskFromDailyTicket(ticketId, taskInput)
+                    : store.createTaskFromDailyTicket(ticketId, taskInput)),
+                  'Đã tạo công việc hàng ngày từ Ticket.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') {
+                    await Promise.all([
+                      loadRouteData('daily_tickets', ''),
+                      loadRouteData('daily_tasks', '')
+                    ]);
+                  }
+                  return res;
+                })
+              }
+            />
+          )}
 
           {effectiveTab === 'daily_tasks' && (
             <DailyTasksPage

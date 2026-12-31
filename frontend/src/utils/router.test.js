@@ -45,9 +45,11 @@ describe('SPA URL Router (SPEC-012)', () => {
     expect(buildRoutePath({ tab: 'order_tracking', projectId: 'proj-yb04' })).toBe('/projects/proj-yb04/order-tracking');
     expect(buildRoutePath({ tab: 'dashboard', projectId: '' })).toBe('/dashboard');
     expect(parseRoute('/daily-tasks')).toEqual({ tab: 'daily_tasks', projectId: '' });
+    expect(parseRoute('/daily-tickets')).toEqual({ tab: 'daily_tickets', projectId: '' });
     expect(parseRoute('/my-daily-tasks')).toEqual({ tab: 'my_daily_tasks', projectId: '' });
     expect(parseRoute('/daily-overview')).toEqual({ tab: 'daily_overview', projectId: '' });
     expect(buildRoutePath({ tab: 'daily_tasks' })).toBe('/daily-tasks');
+    expect(buildRoutePath({ tab: 'daily_tickets' })).toBe('/daily-tickets');
     expect(buildRoutePath({ tab: 'my_daily_tasks' })).toBe('/my-daily-tasks');
     expect(buildRoutePath({ tab: 'daily_overview' })).toBe('/daily-overview');
   });

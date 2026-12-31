@@ -297,6 +297,26 @@ export const backendAdapter = {
     return apiRequest(`/api/daily-tasks/overview?${params.toString()}`);
   },
 
+  // Daily Tickets Pool (SPEC-031)
+  fetchDailyTickets() {
+    return apiRequest('/api/daily-tickets');
+  },
+  createDailyTicket(input) {
+    return apiRequest('/api/daily-tickets', { method: 'POST', body: input });
+  },
+  updateDailyTicket(ticketId, patch) {
+    return apiRequest(`/api/daily-tickets/${encodeURIComponent(ticketId)}`, { method: 'PATCH', body: patch });
+  },
+  deleteDailyTicket(ticketId) {
+    return apiRequest(`/api/daily-tickets/${encodeURIComponent(ticketId)}`, { method: 'DELETE' });
+  },
+  createTaskFromDailyTicket(ticketId, taskInput) {
+    return apiRequest(`/api/daily-tickets/${encodeURIComponent(ticketId)}/create-task`, {
+      method: 'POST',
+      body: taskInput
+    });
+  },
+
   // Project Documents (SPEC-019)
   fetchProjectDocuments() {
     return apiRequest('/api/project-documents');

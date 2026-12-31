@@ -16,6 +16,7 @@ const TAB_TITLES = {
   portfolio: 'Báo cáo tổng Các dự án (Toàn Công ty)',
   bidding: 'Quy trình Đấu thầu & Nhận Dự án (4 Bước)',
   daily_tasks: 'Giao và nhận việc hàng ngày (Ngoài Dự án)',
+  daily_tickets: 'Tổng hợp Ticket Hàng ngày',
   my_daily_tasks: 'Việc hàng ngày của tôi',
   daily_overview: 'Tổng quan công việc hàng ngày',
   daily_documents: 'Quản lý Tài liệu Công việc Hàng ngày',

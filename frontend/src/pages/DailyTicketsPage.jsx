@@ -1,0 +1,1014 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
+  Paperclip,
+  Plus,
+  RefreshCw,
+  Search,
+  StickyNote,
+  Trash2,
+  Upload,
+  X
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext.jsx';
+import { useFileViewer } from '../contexts/FileViewerContext.jsx';
+import { useConfirm } from '../contexts/ConfirmContext.jsx';
+import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
+import {
+  DAILY_TICKET_FILTERS,
+  canManageDailyTicket,
+  filterDailyTickets
+} from '../domain/daily-tickets.js';
+import {
+  DAILY_TASK_PRIORITIES,
+  DAILY_TASK_PRIORITY_LABELS
+} from '../domain/daily-tasks.js';
+import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
+import { formatVnDateTime } from '../utils/biddingFormatters.js';
+import {
+  endOfDayDatetimeLocalVn,
+  fromDatetimeLocalToIsoVn,
+  nowDatetimeLocalVn
+} from '../utils/dateTimeDefaults.js';
+import DateTimeInput from '../components/Common/DateTimeInput.jsx';
+import DailyHandoverDocsSection from '../components/DailyTasks/DailyHandoverDocsSection.jsx';
+import PaginationBar from '../components/Common/PaginationBar.jsx';
+import { usePagination } from '../hooks/usePagination.js';
+
+const IMAGE_MIME_PREFIX = 'image/';
+const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|gif|bmp|svg)$/i;
+const EXCEL_EXT_REGEX = /\.(xlsx?|csv)$/i;
+const PDF_EXT_REGEX = /\.pdf$/i;
+
+function isImageAttachment(att) {
+  if (!att) return false;
+  if (typeof att.mimeType === 'string' && att.mimeType.toLowerCase().startsWith(IMAGE_MIME_PREFIX)) {
+    return true;
+  }
+  return IMAGE_EXT_REGEX.test(String(att.fileName || ''));
+}
+
+function resolveAttachmentPreviewSrc(att) {
+  if (!att) return '';
+  if (att.dataUrl) return att.dataUrl;
+  if (att.storageRef && (att.storageRef.startsWith('http') || att.storageRef.startsWith('/'))) {
+    return att.storageRef;
+  }
+  return '';
+}
+
+function renderFileTypeIcon(fileName) {
+  const name = String(fileName || '');
+  if (EXCEL_EXT_REGEX.test(name)) {
+    return <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />;
+  }
+  if (PDF_EXT_REGEX.test(name)) {
+    return <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />;
+  }
+  if (IMAGE_EXT_REGEX.test(name)) {
+    return <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />;
+  }
+  return <FileText className="w-3.5 h-3.5 text-indigo-600 shrink-0" />;
+}
+
+export default function DailyTicketsPage({
+  tickets = [],
+  users = [],
+  loading = false,
+  searchQuery = '',
+  onRefreshTickets,
+  onCreateTicket,
+  onDeleteTicket,
+  onCreateTaskFromTicket
+}) {
+  const { currentUser } = useAuth();
+  const { openFileViewer, openFile } = useFileViewer();
+  const confirm = useConfirm();
+  const isLeader = checkIsLeader(currentUser);
+  const activeUsers = useMemo(
+    () => (Array.isArray(users) ? users.filter((u) => u && u.active !== false) : []),
+    [users]
+  );
+
+  const previewFile = useCallback(
+    (file) => {
+      if (typeof openFile === 'function') {
+        openFile(file);
+      } else if (typeof openFileViewer === 'function') {
+        openFileViewer(file);
+      }
+    },
+    [openFile, openFileViewer]
+  );
+
+  const [statusFilter, setStatusFilter] = useState(DAILY_TICKET_FILTERS.ALL);
+  const [localSearch, setLocalSearch] = useState('');
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [instantUploading, setInstantUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const dragDepthRef = useRef(0);
+
+  // Quick Create Modal (when user clicks the '+' tile)
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [draftContent, setDraftContent] = useState('');
+  const [draftAttachments, setDraftAttachments] = useState([]);
+  const [creatingTicket, setCreatingTicket] = useState(false);
+  const modalFileInputRef = useRef(null);
+
+  // Convert to DailyTask Modal (when user clicks '+ Tạo công việc')
+  const [convertingTicket, setConvertingTicket] = useState(null);
+  const [taskForm, setTaskForm] = useState({
+    title: '',
+    description: '',
+    assigneeIds: [],
+    priority: DAILY_TASK_PRIORITIES.MEDIUM,
+    createdDate: nowDatetimeLocalVn(),
+    dueDate: endOfDayDatetimeLocalVn(),
+    handoverDocs: [],
+    extraAttachments: []
+  });
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [taskError, setTaskError] = useState('');
+  const taskExtraFileRef = useRef(null);
+
+  const combinedSearch = `${searchQuery || ''} ${localSearch || ''}`.trim();
+
+  const filteredTickets = useMemo(
+    () => filterDailyTickets(tickets, { statusFilter, query: combinedSearch }),
+    [tickets, statusFilter, combinedSearch]
+  );
+
+  const openCount = useMemo(
+    () => (Array.isArray(tickets) ? tickets.filter((t) => (t?.linkedTasks || []).length === 0).length : 0),
+    [tickets]
+  );
+  const convertedCount = useMemo(
+    () => (Array.isArray(tickets) ? tickets.filter((t) => (t?.linkedTasks || []).length > 0).length : 0),
+    [tickets]
+  );
+
+  const pagination = usePagination(filteredTickets, { initialPageSize: 20 });
+
+  const uploadRawFiles = useCallback(
+    async (rawFiles) => {
+      const files = Array.from(rawFiles || []).filter(Boolean);
+      if (files.length === 0) return [];
+      const results = [];
+      for (const file of files) {
+        const payload = await prepareUploadedFilePayload(file, {
+          uploadedBy: currentUser?.id || ''
+        });
+        results.push(payload);
+      }
+      return results;
+    },
+    [currentUser?.id]
+  );
+
+  const handleInstantCreateFromFiles = useCallback(
+    async (rawFiles) => {
+      const files = Array.from(rawFiles || []).filter(Boolean);
+      if (files.length === 0 || !onCreateTicket) return;
+      setErrorMsg('');
+      setInstantUploading(true);
+      try {
+        const attachments = await uploadRawFiles(files);
+        if (attachments.length === 0) return;
+        await onCreateTicket({ content: '', attachments });
+      } catch (err) {
+        setErrorMsg(err?.message || 'Không thể tải tệp tạo Ticket tự động.');
+      } finally {
+        setInstantUploading(false);
+      }
+    },
+    [onCreateTicket, uploadRawFiles]
+  );
+
+  // Full-page Drag & Drop listener -> auto-create Ticket immediately without clicking Save
+  useEffect(() => {
+    const onDragEnter = (e) => {
+      if (convertingTicket) return;
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        e.preventDefault();
+        dragDepthRef.current += 1;
+        setIsDraggingOver(true);
+      }
+    };
+    const onDragLeave = (e) => {
+      if (convertingTicket) return;
+      e.preventDefault();
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) {
+        setIsDraggingOver(false);
+      }
+    };
+    const onDragOver = (e) => {
+      if (convertingTicket) return;
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        e.preventDefault();
+      }
+    };
+    const onDrop = async (e) => {
+      if (convertingTicket) return;
+      const dropped = Array.from(e.dataTransfer?.files || []);
+      if (dropped.length === 0) return;
+      e.preventDefault();
+      dragDepthRef.current = 0;
+      setIsDraggingOver(false);
+
+      if (showCreateModal) {
+        try {
+          const uploaded = await uploadRawFiles(dropped);
+          setDraftAttachments((prev) => [...prev, ...uploaded]);
+        } catch (err) {
+          setErrorMsg(err?.message || 'Không thể đính kèm tệp.');
+        }
+        return;
+      }
+
+      await handleInstantCreateFromFiles(dropped);
+    };
+
+    const onPaste = async (e) => {
+      if (convertingTicket) return;
+      const items = Array.from(e.clipboardData?.items || []);
+      const fileItems = items
+        .filter((it) => it && it.kind === 'file')
+        .map((it) => it.getAsFile())
+        .filter(Boolean);
+      if (fileItems.length === 0) return;
+
+      if (showCreateModal) {
+        try {
+          const uploaded = await uploadRawFiles(fileItems);
+          setDraftAttachments((prev) => [...prev, ...uploaded]);
+        } catch (err) {
+          setErrorMsg(err?.message || 'Không thể dán ảnh từ clipboard.');
+        }
+        return;
+      }
+
+      // Only auto-create if user is not typing inside an input/textarea
+      const tag = String(document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      e.preventDefault();
+      await handleInstantCreateFromFiles(fileItems);
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [convertingTicket, showCreateModal, handleInstantCreateFromFiles, uploadRawFiles]);
+
+  const handleOpenCreateModal = () => {
+    setErrorMsg('');
+    setDraftContent('');
+    setDraftAttachments([]);
+    setShowCreateModal(true);
+  };
+
+  const handleModalFileSelect = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    try {
+      const uploaded = await uploadRawFiles(files);
+      setDraftAttachments((prev) => [...prev, ...uploaded]);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể tải tệp đính kèm.');
+    }
+  };
+
+  const handleSubmitCreateModal = async (e) => {
+    e?.preventDefault?.();
+    setErrorMsg('');
+    const trimmed = draftContent.trim();
+    if (!trimmed && draftAttachments.length === 0) {
+      setErrorMsg('Vui lòng nhập nội dung ghi chú hoặc đính kèm ít nhất 1 ảnh/tệp.');
+      return;
+    }
+    setCreatingTicket(true);
+    try {
+      await onCreateTicket?.({
+        content: trimmed,
+        attachments: draftAttachments
+      });
+      setShowCreateModal(false);
+      setDraftContent('');
+      setDraftAttachments([]);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể tạo Ticket.');
+    } finally {
+      setCreatingTicket(false);
+    }
+  };
+
+  const handleOpenConvertModal = (ticket) => {
+    setTaskError('');
+    setConvertingTicket(ticket);
+    setTaskForm({
+      title: '', // Intentionally EMPTY per user requirement
+      description: '',
+      assigneeIds: currentUser?.id ? [currentUser.id] : [],
+      priority: DAILY_TASK_PRIORITIES.MEDIUM,
+      createdDate: nowDatetimeLocalVn(),
+      dueDate: endOfDayDatetimeLocalVn(),
+      handoverDocs: [],
+      extraAttachments: []
+    });
+  };
+
+  const handleToggleTaskAssignee = (userId) => {
+    setTaskForm((prev) => {
+      const exists = prev.assigneeIds.includes(userId);
+      return {
+        ...prev,
+        assigneeIds: exists
+          ? prev.assigneeIds.filter((id) => id !== userId)
+          : [...prev.assigneeIds, userId]
+      };
+    });
+  };
+
+  const handleTaskExtraFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    try {
+      const uploaded = await uploadRawFiles(files);
+      setTaskForm((prev) => ({
+        ...prev,
+        extraAttachments: [...prev.extraAttachments, ...uploaded]
+      }));
+    } catch (err) {
+      setTaskError(err?.message || 'Không thể đính kèm thêm tệp.');
+    }
+  };
+
+  const handleSubmitConvertTask = async (e) => {
+    e.preventDefault();
+    if (!convertingTicket) return;
+    setTaskError('');
+    const title = taskForm.title.trim();
+    if (!title) {
+      setTaskError('Vui lòng nhập tên công việc.');
+      return;
+    }
+
+    const ticketAtts = Array.isArray(convertingTicket.attachments) ? convertingTicket.attachments : [];
+    const mergedAttachments = [...ticketAtts, ...(taskForm.extraAttachments || [])];
+    const primaryAssigneeId = taskForm.assigneeIds[0] || null;
+    const secondaryAssigneeId = taskForm.assigneeIds[1] || null;
+
+    setCreatingTask(true);
+    try {
+      await onCreateTaskFromTicket?.(convertingTicket.id, {
+        title,
+        description: taskForm.description.trim(),
+        assigneeId: primaryAssigneeId,
+        secondaryAssigneeId,
+        assigneeIds: taskForm.assigneeIds,
+        priority: taskForm.priority,
+        createdDate: fromDatetimeLocalToIsoVn(taskForm.createdDate),
+        dueDate: fromDatetimeLocalToIsoVn(taskForm.dueDate),
+        attachments: mergedAttachments,
+        handoverDocs: taskForm.handoverDocs
+      });
+      setConvertingTicket(null);
+    } catch (err) {
+      setTaskError(err?.message || 'Không thể tạo công việc từ Ticket.');
+    } finally {
+      setCreatingTask(false);
+    }
+  };
+
+  const handleDeleteTicket = async (ticket) => {
+    const ok = await confirm({
+      title: 'Xác nhận xóa Ticket',
+      message: `Bạn có chắc chắn muốn xóa Ticket "${ticket.code}"?`
+    });
+    if (!ok) return;
+    await onDeleteTicket?.(ticket.id);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Full-screen Drag & Drop Overlay */}
+      {isDraggingOver && (
+        <div className="fixed inset-0 z-50 bg-blue-600/15 backdrop-blur-[2px] border-4 border-dashed border-blue-500 flex items-center justify-center pointer-events-none">
+          <div className="rounded-2xl bg-white border border-blue-300 px-6 py-5 shadow-2xl text-center space-y-1.5">
+            <Upload className="w-8 h-8 text-blue-600 mx-auto" />
+            <div className="text-base font-bold text-blue-700">
+              {showCreateModal ? 'Thả ảnh / tệp để đính kèm vào Ticket' : 'Thả ảnh / tệp vào đây để tự động tạo Ticket ngay'}
+            </div>
+            <div className="text-xs text-slate-500">
+              Hỗ trợ Ảnh chụp màn hình, Word (.docx), PDF, Excel (.xlsx) — không cần bấm nút Tạo
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Top Header + Filters */}
+      <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div>
+            <div className="flex items-center gap-2">
+              <StickyNote className="w-4 h-4 text-blue-600" />
+              <h1 className="text-sm sm:text-base font-bold text-slate-900">Tổng hợp Ticket</h1>
+              <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold">
+                Kéo thả ảnh / Ctrl+V tạo ngay
+              </span>
+              {instantUploading && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  Đang tạo Ticket...
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Kéo thả ảnh chụp màn hình / file Word, PDF, Excel vào bất kỳ đâu trên màn hình (hoặc nhấn <strong>Ctrl+V</strong>) để tự tạo ngay 1 ô Ticket — hoặc bấm vào ô dấu <strong>+</strong> để dán đoạn chat.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+              {[
+                { id: DAILY_TICKET_FILTERS.ALL, label: `Tất cả (${tickets.length})` },
+                { id: DAILY_TICKET_FILTERS.OPEN, label: `Chưa nhận (${openCount})` },
+                { id: DAILY_TICKET_FILTERS.CONVERTED, label: `Đã tạo việc (${convertedCount})` }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                    statusFilter === tab.id
+                      ? 'bg-white text-blue-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+                placeholder="Tìm mã TK-, nội dung, tệp..."
+                className="w-44 sm:w-52 pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            {onRefreshTickets && (
+              <button
+                type="button"
+                onClick={onRefreshTickets}
+                aria-label="Làm mới danh sách Ticket"
+                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 font-medium flex items-center justify-between gap-2">
+            <span>{errorMsg}</span>
+            <button type="button" onClick={() => setErrorMsg('')} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Rectangular Grid of Tickets — Tile #1 is the big '+' instant drop/click tile */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <button
+          type="button"
+          onClick={handleOpenCreateModal}
+          aria-label="Tạo Ticket mới"
+          className="min-h-[220px] rounded-2xl bg-white border-2 border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/30 p-5 flex flex-col items-center justify-center text-center gap-2.5 cursor-pointer transition group"
+        >
+          <span className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200 group-hover:border-blue-400 group-hover:bg-blue-50 group-hover:text-blue-600 text-slate-500 flex items-center justify-center transition">
+            <Plus className="w-6 h-6" />
+          </span>
+          <div className="space-y-1">
+            <div className="text-sm font-bold text-slate-800 group-hover:text-blue-700 transition">
+              Tạo Ticket mới
+            </div>
+            <div className="text-xs text-slate-500 leading-relaxed">
+              Kéo thả ảnh / file vào màn hình hoặc nhấn <strong>Ctrl+V</strong> để tự tạo ngay
+              <br />
+              Hoặc bấm vào ô này để dán đoạn chat
+            </div>
+          </div>
+        </button>
+
+        {pagination.pageItems.map((ticket) => {
+          const linkedTasks = Array.isArray(ticket.linkedTasks) ? ticket.linkedTasks : [];
+          const hasTasks = linkedTasks.length > 0;
+          const attachments = Array.isArray(ticket.attachments) ? ticket.attachments : [];
+          const imgAttachments = attachments.filter(isImageAttachment);
+          const otherAttachments = attachments.filter((att) => !isImageAttachment(att));
+          const canManage = canManageDailyTicket(ticket, currentUser, isLeader);
+
+          return (
+            <div
+              key={ticket.id}
+              data-testid={`ticket-card-${ticket.id}`}
+              className={`min-h-[220px] rounded-2xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-3 transition-all shadow-2xs ${
+                hasTasks ? 'opacity-55 hover:opacity-100 bg-slate-50/70' : 'hover:border-slate-300'
+              }`}
+            >
+              <div className="space-y-2.5">
+                {/* Header row */}
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 font-mono text-[11px] font-bold shrink-0">
+                      {ticket.code}
+                    </span>
+                    {hasTasks ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
+                        {linkedTasks.length} việc
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold shrink-0">
+                        ● Mới
+                      </span>
+                    )}
+                  </div>
+
+                  {canManage && onDeleteTicket && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTicket(ticket)}
+                      aria-label={`Xóa Ticket ${ticket.code}`}
+                      title="Xóa Ticket"
+                      className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Author & timestamp */}
+                <div className="text-[11px] text-slate-500">
+                  <strong className="text-slate-800">{ticket.createdByName || 'Thành viên'}</strong>
+                  {' · '}
+                  {formatVnDateTime(ticket.createdAt) || ticket.createdAt || '—'}
+                </div>
+
+                {/* Image thumbnails */}
+                {imgAttachments.length > 0 && (
+                  <div className={`grid ${imgAttachments.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
+                    {imgAttachments.map((img, idx) => {
+                      const src = resolveAttachmentPreviewSrc(img);
+                      return (
+                        <button
+                          key={img.id || `${img.fileName}-${idx}`}
+                          type="button"
+                          onClick={() => previewFile(img)}
+                          className="group relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50 hover:border-blue-400 cursor-pointer text-left"
+                        >
+                          {src ? (
+                            <img
+                              src={src}
+                              alt={img.fileName || 'Ảnh đính kèm'}
+                              className="w-full h-28 object-cover"
+                            />
+                          ) : (
+                            <div className="h-20 px-2 flex flex-col items-center justify-center gap-1 text-slate-500">
+                              <ImageIcon className="w-5 h-5 text-blue-500" />
+                              <span className="text-[11px] truncate max-w-full">{img.fileName || 'Ảnh đính kèm'}</span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Note text */}
+                {ticket.content && (
+                  <div className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed break-words">
+                    {ticket.content}
+                  </div>
+                )}
+
+                {/* Word / PDF / Excel attachment chips */}
+                {otherAttachments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {otherAttachments.map((att, idx) => (
+                      <button
+                        key={att.id || `${att.fileName}-${idx}`}
+                        type="button"
+                        onClick={() => previewFile(att)}
+                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[11px] text-slate-700 max-w-full cursor-pointer"
+                      >
+                        {renderFileTypeIcon(att.fileName)}
+                        <span className="truncate max-w-[190px]">{att.fileName || 'Tệp đính kèm'}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer: Created tasks list + '+ Tạo công việc' button (always enabled for multi-staff) */}
+              <div className="pt-2.5 border-t border-slate-100 space-y-2">
+                {hasTasks && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      Đã tạo công việc bởi:
+                    </div>
+                    {linkedTasks.map((lt, idx) => (
+                      <div key={`${lt.taskId || idx}`} className="text-[11px] leading-snug text-slate-700">
+                        <span className="font-semibold text-emerald-700">✓ {lt.createdByName || 'Nhân sự'}</span>
+                        {' → '}
+                        <span className="text-slate-600">{lt.taskTitle}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenConvertModal(ticket)}
+                  className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                    hasTasks
+                      ? 'bg-white border border-blue-500 text-blue-700 hover:bg-blue-50'
+                      : 'bg-blue-600 hover:bg-blue-700 text-white'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Tạo công việc
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {filteredTickets.length > 0 && (
+        <PaginationBar
+          currentPage={pagination.currentPage}
+          pageSize={pagination.pageSize}
+          totalItems={pagination.totalItems}
+          totalPages={pagination.totalPages}
+          startItem={pagination.startItem}
+          endItem={pagination.endItem}
+          itemLabel="ticket"
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
+      )}
+
+      {/* Modal 1: Quick Text/File Ticket Composer */}
+      {showCreateModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => !creatingTicket && setShowCreateModal(false)}
+        >
+          <form
+            onSubmit={handleSubmitCreateModal}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Tạo Ticket mới</h2>
+                <p className="text-xs text-slate-500">
+                  Dán đoạn chat, ảnh (Ctrl+V) hoặc kéo thả Word / PDF / Excel — không bắt buộc điền gì thêm.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <textarea
+                rows={4}
+                autoFocus
+                value={draftContent}
+                onChange={(e) => setDraftContent(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    handleSubmitCreateModal(e);
+                  }
+                }}
+                placeholder="Dán đoạn chat Zalo / nội dung yêu cầu của sếp hoặc đối tác vào đây..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 resize-y"
+              />
+
+              {draftAttachments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {draftAttachments.map((att, idx) => (
+                    <span
+                      key={`${att.fileName}-${idx}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700"
+                    >
+                      {renderFileTypeIcon(att.fileName)}
+                      <span className="max-w-[180px] truncate">{att.fileName}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDraftAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div>
+                  <input
+                    ref={modalFileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={handleModalFileSelect}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => modalFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
+                  >
+                    <Paperclip className="w-3.5 h-3.5" />
+                    Chọn ảnh / Word / PDF / Excel
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateModal(false)}
+                    disabled={creatingTicket}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingTicket}
+                    className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {creatingTicket ? 'Đang lưu...' : 'Tạo Ticket'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal 2: Create Daily Task from Ticket (Title EMPTY + Evidence from Ticket) */}
+      {convertingTicket && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => !creatingTask && setConvertingTicket(null)}
+        >
+          <form
+            onSubmit={handleSubmitConvertTask}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">Tạo công việc hàng ngày</h2>
+                <p className="text-xs text-slate-500">
+                  Dẫn chứng tự động gắn từ Ticket <strong className="text-slate-800">{convertingTicket.code}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConvertingTicket(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {/* Ticket Evidence Box */}
+              <div className="rounded-xl bg-blue-50/50 border border-blue-200 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-blue-800">
+                    Dẫn chứng gốc từ Ticket {convertingTicket.code}
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {convertingTicket.createdByName || 'Thành viên'} · {formatVnDateTime(convertingTicket.createdAt) || convertingTicket.createdAt}
+                  </span>
+                </div>
+                {convertingTicket.content && (
+                  <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
+                    {convertingTicket.content}
+                  </p>
+                )}
+                {Array.isArray(convertingTicket.attachments) && convertingTicket.attachments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {convertingTicket.attachments.map((att, idx) => (
+                      <button
+                        key={att.id || `${att.fileName}-${idx}`}
+                        type="button"
+                        onClick={() => previewFile(att)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-blue-200 text-[11px] text-slate-700 hover:border-blue-400 cursor-pointer"
+                      >
+                        {renderFileTypeIcon(att.fileName)}
+                        <span className="max-w-[180px] truncate">{att.fileName}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {taskError && (
+                <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 font-medium">
+                  {taskError}
+                </div>
+              )}
+
+              {/* Title (EMPTY by default) */}
+              <div>
+                <label htmlFor="ticket-task-title" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Tên công việc *
+                </label>
+                <input
+                  id="ticket-task-title"
+                  type="text"
+                  autoFocus
+                  value={taskForm.title}
+                  onChange={(e) => setTaskForm((prev) => ({ ...prev, title: e.target.value }))}
+                  placeholder="Nhập tên công việc cụ thể..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                />
+              </div>
+
+              {/* Priority & Dates */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="ticket-task-priority" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Độ ưu tiên
+                  </label>
+                  <select
+                    id="ticket-task-priority"
+                    value={taskForm.priority}
+                    onChange={(e) => setTaskForm((prev) => ({ ...prev, priority: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-800 bg-white"
+                  >
+                    {Object.values(DAILY_TASK_PRIORITIES).map((p) => (
+                      <option key={p} value={p}>{DAILY_TASK_PRIORITY_LABELS[p] || p}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Thời gian bắt đầu</label>
+                  <DateTimeInput
+                    value={taskForm.createdDate}
+                    onChange={(val) => setTaskForm((prev) => ({ ...prev, createdDate: val }))}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Hạn hoàn thành</label>
+                  <DateTimeInput
+                    value={taskForm.dueDate}
+                    onChange={(val) => setTaskForm((prev) => ({ ...prev, dueDate: val }))}
+                  />
+                </div>
+              </div>
+
+              {/* Assignees */}
+              <div>
+                <div className="text-xs font-semibold text-slate-700 mb-1.5">Người thực hiện</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeUsers.map((u) => {
+                    const selected = taskForm.assigneeIds.includes(u.id);
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => handleToggleTaskAssignee(u.id)}
+                        className={`px-2.5 py-1 rounded-full border text-xs font-medium cursor-pointer transition ${
+                          selected
+                            ? 'bg-blue-600 border-blue-600 text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-blue-300'
+                        }`}
+                      >
+                        {u.fullName}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <label htmlFor="ticket-task-desc" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mô tả / Ghi chú hướng xử lý (tùy chọn)
+                </label>
+                <textarea
+                  id="ticket-task-desc"
+                  rows={2}
+                  value={taskForm.description}
+                  onChange={(e) => setTaskForm((prev) => ({ ...prev, description: e.target.value }))}
+                  placeholder="Nhập thêm chi tiết thực hiện nếu cần..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-blue-500 resize-y"
+                />
+              </div>
+
+              {/* Handover Docs */}
+              <DailyHandoverDocsSection
+                docs={taskForm.handoverDocs}
+                onChange={(nextDocs) => setTaskForm((prev) => ({ ...prev, handoverDocs: nextDocs }))}
+              />
+
+              {/* Extra Attachments */}
+              <div className="space-y-1.5">
+                <input
+                  ref={taskExtraFileRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleTaskExtraFiles}
+                />
+                <button
+                  type="button"
+                  onClick={() => taskExtraFileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
+                >
+                  <Paperclip className="w-3.5 h-3.5" />
+                  Đính kèm thêm tệp vào công việc
+                </button>
+                {taskForm.extraAttachments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {taskForm.extraAttachments.map((att, idx) => (
+                      <span
+                        key={`${att.fileName}-${idx}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-700"
+                      >
+                        {att.fileName}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTaskForm((prev) => ({
+                              ...prev,
+                              extraAttachments: prev.extraAttachments.filter((_, i) => i !== idx)
+                            }))
+                          }
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConvertingTicket(null)}
+                disabled={creatingTask}
+                className="px-3.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={creatingTask}
+                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {creatingTask ? 'Đang tạo...' : 'Lưu công việc'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

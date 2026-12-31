@@ -124,6 +124,18 @@ public class DailyTasksService {
         if (body.get("handoverDocs") instanceof List<?> rawHandoverList) {
             entity.setHandoverDocs(castMapList(rawHandoverList));
         }
+        String srcTicketId = asString(body.get("sourceTicketId"));
+        if (srcTicketId != null && !srcTicketId.isBlank()) {
+            entity.setSourceTicketId(srcTicketId.trim());
+        }
+        String srcTicketCode = asString(body.get("sourceTicketCode"));
+        if (srcTicketCode != null && !srcTicketCode.isBlank()) {
+            entity.setSourceTicketCode(srcTicketCode.trim());
+        }
+        entity.setSourceTicketContent(ValidationUtils.optionalString(asString(body.get("sourceTicketContent"))));
+        if (body.get("sourceTicketAttachments") instanceof List<?> rawTicketAtts) {
+            entity.setSourceTicketAttachments(castMapList(rawTicketAtts));
+        }
         entity.setCreatedBy(actor.getId());
         entity.setCreatedAt(now);
         DailyTaskEntity saved = dailyTaskRepository.save(entity);

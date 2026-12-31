@@ -19,6 +19,10 @@ import {
   updateDailyTask as updateDailyTaskDomain
 } from '../domain/daily-tasks.js';
 import {
+  createDailyTicket as createDailyTicketDomain,
+  linkTaskToDailyTicket as linkTaskToDailyTicketDomain
+} from '../domain/daily-tickets.js';
+import {
   createLocationNode,
   createPartner,
   updateLocationNode,
@@ -158,7 +162,8 @@ function normalizeState(raw) {
     constructions: Array.isArray(raw.constructions) ? raw.constructions : (base.constructions || []),
     acceptances: Array.isArray(raw.acceptances) ? raw.acceptances : (base.acceptances || []),
     projectTasks: Array.isArray(raw.projectTasks) ? raw.projectTasks : (base.projectTasks || []),
-    dailyTasks: Array.isArray(raw.dailyTasks) ? raw.dailyTasks : (base.dailyTasks || [])
+    dailyTasks: Array.isArray(raw.dailyTasks) ? raw.dailyTasks : (base.dailyTasks || []),
+    dailyTickets: Array.isArray(raw.dailyTickets) ? raw.dailyTickets : (base.dailyTickets || [])
   };
 }
 
@@ -178,7 +183,8 @@ function createEmptyState() {
     constructions: [],
     acceptances: [],
     projectTasks: [],
-    dailyTasks: []
+    dailyTasks: [],
+    dailyTickets: []
   };
 }
 
@@ -373,6 +379,7 @@ export function createDataStore({ empty = false } = {}) {
         if (Array.isArray(partial.constructions)) next.constructions = partial.constructions;
         if (Array.isArray(partial.acceptances)) next.acceptances = partial.acceptances;
         if (Array.isArray(partial.dailyTasks)) next.dailyTasks = partial.dailyTasks;
+        if (Array.isArray(partial.dailyTickets)) next.dailyTickets = partial.dailyTickets;
         if (partial.bidPackageId && Array.isArray(partial.projectTasks)) {
           const bidId = partial.bidPackageId;
           const kept = (state.projectTasks || []).filter((t) => t.bidPackageId !== bidId);
@@ -1039,6 +1046,54 @@ export function createDataStore({ empty = false } = {}) {
       state = { ...state, dailyTasks: next };
       persist();
       return { deletedTaskId: taskId };
+    },
+
+    addDailyTicket(input) {
+      const actor = getActiveActor();
+      const created = createDailyTicketDomain(input, {
+        actor,
+        existingTickets: state.dailyTickets || []
+      });
+      state = { ...state, dailyTickets: [created, ...(state.dailyTickets || [])] };
+      persist();
+      return created;
+    },
+
+    removeDailyTicket(ticketId) {
+      const list = state.dailyTickets || [];
+      state = { ...state, dailyTickets: list.filter((t) => t.id !== ticketId) };
+      persist();
+      return { deletedTicketId: ticketId };
+    },
+
+    createTaskFromDailyTicket(ticketId, taskInput) {
+      const actor = getActiveActor();
+      const ticket = (state.dailyTickets || []).find((t) => t.id === ticketId);
+      if (!ticket) {
+        throw new Error('Không tìm thấy Ticket.');
+      }
+      const createdTask = createDailyTaskDomain(
+        {
+          ...taskInput,
+          sourceTicketId: ticket.id,
+          sourceTicketCode: ticket.code,
+          sourceTicketContent: ticket.content,
+          sourceTicketAttachments: ticket.attachments || []
+        },
+        {
+          actor,
+          users: state.users,
+          existingCount: (state.dailyTasks || []).length
+        }
+      );
+      const updatedTicket = linkTaskToDailyTicketDomain(ticket, createdTask, { actor });
+      state = {
+        ...state,
+        dailyTasks: [createdTask, ...(state.dailyTasks || [])],
+        dailyTickets: (state.dailyTickets || []).map((t) => (t.id === ticketId ? updatedTicket : t))
+      };
+      persist();
+      return { ticket: updatedTicket, task: createdTask };
     },
 
     addAllocation(projectId, input) {
