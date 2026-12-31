@@ -41,6 +41,10 @@ export interface DailyTaskItem {
   resultNote?: string;
   attachments?: AttachmentItem[];
   handoverDocs?: HandoverDocItem[];
+  sourceTicketId?: string;
+  sourceTicketCode?: string;
+  sourceTicketContent?: string;
+  sourceTicketAttachments?: AttachmentItem[];
 }
 
 export function getTaskAssignees(task: DailyTaskItem | null | undefined): string[] {

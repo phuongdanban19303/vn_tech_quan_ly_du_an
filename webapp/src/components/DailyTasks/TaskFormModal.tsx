@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Copy, X } from 'lucide-react';
+import { CheckCircle2, Copy, FileText, Ticket, X } from 'lucide-react';
 import type { AppUser } from '../../contexts/AuthContext';
 import {
   type AttachmentItem,
@@ -9,8 +9,15 @@ import {
   fromDatetimeLocalToIsoVn,
   getTaskAssignees,
   nowDatetimeLocalVn,
+  openAttachmentFile,
   toDatetimeLocalVn
 } from '../../utils/taskHelpers';
+import {
+  type DailyTicketItem,
+  formatVnShortDateTime,
+  isImageAttachment,
+  resolveTicketAttachmentUrl
+} from '../../utils/ticketHelpers';
 import FileUploadSection from './FileUploadSection';
 import HandoverDocsEditor from './HandoverDocsEditor';
 
@@ -18,6 +25,7 @@ interface TaskFormModalProps {
   open: boolean;
   mode: 'create' | 'edit';
   initialTask?: DailyTaskItem | null;
+  sourceTicket?: DailyTicketItem | null;
   users: Array<AppUser & { active?: boolean }>;
   currentUser: AppUser | null;
   onClose: () => void;
@@ -28,6 +36,7 @@ export default function TaskFormModal({
   open,
   mode,
   initialTask,
+  sourceTicket = null,
   users,
   currentUser,
   onClose,
@@ -93,6 +102,13 @@ export default function TaskFormModal({
 
   if (!open) return null;
 
+  const effectiveTicketCode = sourceTicket?.code || initialTask?.sourceTicketCode || '';
+  const effectiveTicketContent = sourceTicket?.content || initialTask?.sourceTicketContent || '';
+  const effectiveTicketAttachments =
+    (sourceTicket?.attachments && sourceTicket.attachments.length > 0
+      ? sourceTicket.attachments
+      : initialTask?.sourceTicketAttachments) || [];
+
   const buildPayload = () => ({
     title: title.trim(),
     description: description.trim(),
@@ -104,6 +120,14 @@ export default function TaskFormModal({
     createdDate: fromDatetimeLocalToIsoVn(createdDate),
     dueDate: fromDatetimeLocalToIsoVn(dueDate),
     ...(mode === 'edit' ? { resultNote: resultNote.trim() } : {}),
+    ...(sourceTicket
+      ? {
+          sourceTicketId: sourceTicket.id,
+          sourceTicketCode: sourceTicket.code,
+          sourceTicketContent: sourceTicket.content || '',
+          sourceTicketAttachments: Array.isArray(sourceTicket.attachments) ? sourceTicket.attachments : []
+        }
+      : {}),
     attachments,
     handoverDocs: handoverDocs.map((d) => ({
       id: d.id,
@@ -164,6 +188,61 @@ export default function TaskFormModal({
         {error && (
           <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
             {error}
+          </div>
+        )}
+
+        {(effectiveTicketCode || effectiveTicketContent || effectiveTicketAttachments.length > 0) && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold text-indigo-800">
+                <Ticket className="w-3.5 h-3.5" />
+                Ticket liên quan đến công việc
+              </span>
+              {effectiveTicketCode && (
+                <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
+                  {effectiveTicketCode}
+                </span>
+              )}
+            </div>
+            {sourceTicket?.createdByName && (
+              <div className="text-[11px] text-slate-600">
+                Người tạo: <strong className="text-slate-900">{sourceTicket.createdByName}</strong>
+                {sourceTicket.createdAt ? ` · ${formatVnShortDateTime(sourceTicket.createdAt)}` : ''}
+              </div>
+            )}
+            {effectiveTicketContent && (
+              <div className="rounded-lg bg-white border border-indigo-100 p-2 text-slate-700 whitespace-pre-wrap break-words max-h-28 overflow-y-auto">
+                {effectiveTicketContent}
+              </div>
+            )}
+            {effectiveTicketAttachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {effectiveTicketAttachments.map((att, idx) => {
+                  const isImg = isImageAttachment(att);
+                  const url = resolveTicketAttachmentUrl(att);
+                  return isImg && url ? (
+                    <button
+                      key={`st-${idx}`}
+                      type="button"
+                      onClick={() => openAttachmentFile(att)}
+                      className="rounded-lg overflow-hidden border border-indigo-200 cursor-pointer"
+                    >
+                      <img src={url} alt={att.fileName || 'Ảnh'} className="w-12 h-12 object-cover" />
+                    </button>
+                  ) : (
+                    <button
+                      key={`st-${idx}`}
+                      type="button"
+                      onClick={() => openAttachmentFile(att)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] text-indigo-700 cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span className="truncate max-w-[140px]">{att.fileName || 'Tệp'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

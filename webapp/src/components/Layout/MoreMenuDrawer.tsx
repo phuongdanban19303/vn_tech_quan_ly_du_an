@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, LogOut, UserCheck, X } from 'lucide-react';
+import { Bell, FileText, LogOut, UserCheck, X } from 'lucide-react';
 import type { AppUser } from '../../contexts/AuthContext';
 import type { AppTabId } from './BottomTabBar';
 
@@ -63,6 +63,18 @@ export default function MoreMenuDrawer({
                 {unreadCount} mới
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('daily_documents');
+              onClose();
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 text-xs font-semibold text-slate-800 cursor-pointer"
+          >
+            <FileText className="w-4 h-4 text-indigo-600" />
+            Tài liệu & Giấy tờ hàng ngày
           </button>
 
           <button

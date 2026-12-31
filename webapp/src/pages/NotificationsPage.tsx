@@ -6,22 +6,28 @@ export interface NotificationItem {
   id: string;
   title: string;
   message?: string;
+  eventType?: string;
+  targetType?: string;
+  targetId?: string;
   createdAt?: string;
   read?: boolean;
+  isRead?: boolean;
 }
 
 interface NotificationsPageProps {
   notifications: NotificationItem[];
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
+  onSelectNotification?: (item: NotificationItem) => void;
 }
 
 export default function NotificationsPage({
   notifications,
   onMarkRead,
-  onMarkAllRead
+  onMarkAllRead,
+  onSelectNotification
 }: NotificationsPageProps) {
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = notifications.filter((n) => !(n.isRead ?? n.read)).length;
 
   return (
     <div className="space-y-3">
@@ -49,12 +55,15 @@ export default function NotificationsPage({
       ) : (
         <div className="space-y-2">
           {notifications.map((item) => {
-            const unread = !item.read;
+            const unread = !(item.isRead ?? item.read);
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => unread && onMarkRead(item.id)}
+                onClick={() => {
+                  if (unread) onMarkRead(item.id);
+                  onSelectNotification?.(item);
+                }}
                 className={`w-full text-left rounded-2xl border p-3.5 space-y-1 transition cursor-pointer ${
                   unread ? 'bg-blue-50/70 border-blue-200' : 'bg-white border-slate-200'
                 }`}

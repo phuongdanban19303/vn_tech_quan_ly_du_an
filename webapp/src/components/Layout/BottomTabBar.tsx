@@ -1,23 +1,29 @@
 import React from 'react';
-import { CheckSquare, FileText, Home, ListTodo, Menu } from 'lucide-react';
+import { CheckSquare, Home, ListTodo, Menu, Ticket } from 'lucide-react';
 
-export type AppTabId = 'home' | 'my_tasks' | 'daily_tasks' | 'daily_documents' | 'notifications' | 'more';
+export type AppTabId = 'home' | 'tickets' | 'my_tasks' | 'daily_tasks' | 'daily_documents' | 'notifications' | 'more';
 
 interface BottomTabBarProps {
   activeTab: AppTabId;
   onChange: (tab: AppTabId) => void;
   unreadCount?: number;
+  pendingTicketCount?: number;
 }
 
 const TABS: Array<{ id: AppTabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', label: 'Tổng quan', icon: Home },
+  { id: 'tickets', label: 'Ticket', icon: Ticket },
   { id: 'my_tasks', label: 'Việc của tôi', icon: CheckSquare },
   { id: 'daily_tasks', label: 'Giao việc', icon: ListTodo },
-  { id: 'daily_documents', label: 'Tài liệu', icon: FileText },
   { id: 'more', label: 'Thêm', icon: Menu }
 ];
 
-export default function BottomTabBar({ activeTab, onChange, unreadCount = 0 }: BottomTabBarProps) {
+export default function BottomTabBar({
+  activeTab,
+  onChange,
+  unreadCount = 0,
+  pendingTicketCount = 0
+}: BottomTabBarProps) {
   return (
     <nav
       aria-label="Điều hướng ứng dụng"
@@ -38,6 +44,11 @@ export default function BottomTabBar({ activeTab, onChange, unreadCount = 0 }: B
             >
               <Icon className="w-5 h-5 shrink-0" />
               <span className="truncate max-w-[68px]">{tab.label}</span>
+              {tab.id === 'tickets' && pendingTicketCount > 0 && (
+                <span className="absolute top-1.5 right-3 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-indigo-600 text-white text-[9px] font-bold">
+                  {pendingTicketCount > 99 ? '99+' : pendingTicketCount}
+                </span>
+              )}
               {tab.id === 'more' && unreadCount > 0 && (
                 <span className="absolute top-1.5 right-3 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold">
                   {unreadCount > 99 ? '99+' : unreadCount}
