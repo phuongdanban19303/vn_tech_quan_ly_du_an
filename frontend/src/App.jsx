@@ -1816,6 +1816,17 @@ export default function App() {
                   return res;
                 })
               }
+              onUpdateTicket={(ticketId, patch) =>
+                runAction(
+                  () => (backendMode === 'live'
+                    ? backendAdapter.updateDailyTicket(ticketId, patch)
+                    : store.editDailyTicket(ticketId, patch)),
+                  'Đã cập nhật Ticket.'
+                ).then(async (res) => {
+                  if (backendMode === 'live') await loadRouteData('daily_tickets', '');
+                  return res;
+                })
+              }
               onDeleteTicket={(ticketId) =>
                 runAction(
                   () => (backendMode === 'live' ? backendAdapter.deleteDailyTicket(ticketId) : store.removeDailyTicket(ticketId)),

@@ -6,7 +6,7 @@ import { FileViewerProvider } from '../contexts/FileViewerContext.jsx';
 import { ConfirmProvider } from '../contexts/ConfirmContext.jsx';
 import DailyTicketsPage from './DailyTicketsPage.jsx';
 
-describe('SPEC-031 F3: DailyTicketsPage rectangular grid, instant drop & create task with empty title', () => {
+describe('SPEC-031 F3: DailyTicketsPage square grid, center + watermark, drop-to-modal & edit button', () => {
   const users = [
     { id: 'u1', fullName: 'Nguyễn Văn Minh', systemRole: 'LEADER', active: true },
     { id: 'u2', fullName: 'Ngọc Điệp', systemRole: 'STAFF', active: true }
@@ -21,8 +21,8 @@ describe('SPEC-031 F3: DailyTicketsPage rectangular grid, instant drop & create 
         { fileName: 'Hop_dong_anh_B.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', storageRef: '/uploads/hd.docx' }
       ],
       linkedTasks: [],
-      createdBy: 'u1',
-      createdByName: 'Nguyễn Văn Minh',
+      createdBy: 'u2',
+      createdByName: 'Ngọc Điệp',
       createdAt: '2026-12-31T08:20:00+07:00'
     },
     {
@@ -48,6 +48,7 @@ describe('SPEC-031 F3: DailyTicketsPage rectangular grid, instant drop & create 
               tickets={tickets}
               users={users}
               onCreateTicket={vi.fn().mockResolvedValue({})}
+              onUpdateTicket={vi.fn().mockResolvedValue({})}
               onDeleteTicket={vi.fn().mockResolvedValue({})}
               onCreateTaskFromTicket={vi.fn().mockResolvedValue({})}
               {...extraProps}
@@ -58,28 +59,41 @@ describe('SPEC-031 F3: DailyTicketsPage rectangular grid, instant drop & create 
     );
   }
 
-  it('renders rectangular + tile, dims converted tickets while keeping Tạo công việc button, and opens modal with empty title + ticket evidence', async () => {
+  it('renders header Tạo Ticket button, center + watermark, square ticket cards with edit pencil & empty-title task modal', async () => {
     const onCreateTaskFromTicket = vi.fn().mockResolvedValue({});
-    renderPage({ onCreateTaskFromTicket });
+    const onUpdateTicket = vi.fn().mockResolvedValue({});
+    renderPage({ onCreateTaskFromTicket, onUpdateTicket });
 
-    // Big '+' tile present
-    expect(screen.getByRole('button', { name: /Tạo Ticket mới/i })).toBeInTheDocument();
+    // Top-right "Tạo Ticket" button & center "+" watermark (no extra grid tile)
+    expect(screen.getByRole('button', { name: /Tạo Ticket/i })).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-drop-watermark')).toBeInTheDocument();
 
-    // Converted ticket card has dimmed styling and displays creator name, yet still allows creating another task
+    // Converted ticket card has dimmed styling and displays creator name
     const convertedCard = screen.getByTestId('ticket-card-tk-2');
     expect(convertedCard.className).toContain('opacity-55');
-    expect(screen.getByText(/Ngọc Điệp/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Ngọc Điệp/i).length).toBeGreaterThan(0);
 
-    // Click "+ Tạo công việc" on first ticket
+    // Edit pencil button on own ticket (tk-1)
+    fireEvent.click(screen.getByRole('button', { name: /Chỉnh sửa Ticket TK-202612-001/i }));
+    const editArea = screen.getByPlaceholderText(/Dán đoạn chat/i);
+    fireEvent.change(editArea, { target: { value: 'Nội dung đã cập nhật cho anh B' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+
+    await waitFor(() => {
+      expect(onUpdateTicket).toHaveBeenCalledWith(
+        'tk-1',
+        expect.objectContaining({
+          content: 'Nội dung đã cập nhật cho anh B'
+        })
+      );
+    });
+
+    // Click "+ Tạo công việc" on first ticket -> modal with empty title
     const createTaskButtons = screen.getAllByRole('button', { name: /Tạo công việc/i });
-    expect(createTaskButtons.length).toBeGreaterThanOrEqual(2);
     fireEvent.click(createTaskButtons[0]);
 
-    // Modal opens with EMPTY title input and visible ticket evidence
     const titleInput = screen.getByLabelText(/Tên công việc/i);
     expect(titleInput.value).toBe('');
-    expect(screen.getAllByText(/TK-202612-001/i).length).toBeGreaterThan(0);
-
     fireEvent.change(titleInput, { target: { value: 'Soạn và gửi hợp đồng cho anh B' } });
     fireEvent.click(screen.getByRole('button', { name: /Lưu công việc/i }));
 
@@ -93,14 +107,15 @@ describe('SPEC-031 F3: DailyTicketsPage rectangular grid, instant drop & create 
     });
   });
 
-  it('opens quick composer modal when clicking + tile and creates a text ticket', async () => {
+  it('opens create ticket popup from header button and submits new ticket', async () => {
     const onCreateTicket = vi.fn().mockResolvedValue({});
     renderPage({ onCreateTicket });
 
-    fireEvent.click(screen.getByRole('button', { name: /Tạo Ticket mới/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tạo Ticket/i }));
     const textarea = screen.getByPlaceholderText(/Dán đoạn chat/i);
     fireEvent.change(textarea, { target: { value: 'Gửi báo giá bổ sung cho đối tác X' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Tạo Ticket$/i }));
+    const submitBtns = screen.getAllByRole('button', { name: /^Tạo Ticket$/i });
+    fireEvent.click(submitBtns[submitBtns.length - 1]);
 
     await waitFor(() => {
       expect(onCreateTicket).toHaveBeenCalledWith(

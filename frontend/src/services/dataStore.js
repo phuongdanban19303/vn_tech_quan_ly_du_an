@@ -1059,6 +1059,23 @@ export function createDataStore({ empty = false } = {}) {
       return created;
     },
 
+    editDailyTicket(ticketId, patch) {
+      const list = state.dailyTickets || [];
+      const updatedList = list.map((t) => (
+        t.id === ticketId
+          ? {
+              ...t,
+              ...(patch?.content !== undefined ? { content: String(patch.content || '').trim() } : {}),
+              ...(Array.isArray(patch?.attachments) ? { attachments: patch.attachments } : {}),
+              updatedAt: new Date().toISOString()
+            }
+          : t
+      ));
+      state = { ...state, dailyTickets: updatedList };
+      persist();
+      return updatedList.find((t) => t.id === ticketId) || null;
+    },
+
     removeDailyTicket(ticketId) {
       const list = state.dailyTickets || [];
       state = { ...state, dailyTickets: list.filter((t) => t.id !== ticketId) };

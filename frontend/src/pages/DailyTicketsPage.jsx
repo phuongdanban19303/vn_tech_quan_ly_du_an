@@ -5,6 +5,7 @@ import {
   FileText,
   Image as ImageIcon,
   Paperclip,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -83,6 +84,7 @@ export default function DailyTicketsPage({
   searchQuery = '',
   onRefreshTickets,
   onCreateTicket,
+  onUpdateTicket,
   onDeleteTicket,
   onCreateTaskFromTicket
 }) {
@@ -109,15 +111,16 @@ export default function DailyTicketsPage({
   const [statusFilter, setStatusFilter] = useState(DAILY_TICKET_FILTERS.ALL);
   const [localSearch, setLocalSearch] = useState('');
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [instantUploading, setInstantUploading] = useState(false);
+  const [uploadingDraftFiles, setUploadingDraftFiles] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const dragDepthRef = useRef(0);
 
-  // Quick Create Modal (when user clicks the '+' tile)
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  // Create / Edit Ticket Modal (opened on button click, edit pencil, OR drag-drop / Ctrl+V)
+  const [showTicketModal, setShowTicketModal] = useState(false);
+  const [editingTicket, setEditingTicket] = useState(null);
   const [draftContent, setDraftContent] = useState('');
   const [draftAttachments, setDraftAttachments] = useState([]);
-  const [creatingTicket, setCreatingTicket] = useState(false);
+  const [savingTicket, setSavingTicket] = useState(false);
   const modalFileInputRef = useRef(null);
 
   // Convert to DailyTask Modal (when user clicks '+ Tạo công việc')
@@ -170,26 +173,33 @@ export default function DailyTicketsPage({
     [currentUser?.id]
   );
 
-  const handleInstantCreateFromFiles = useCallback(
+  const openModalWithDroppedFiles = useCallback(
     async (rawFiles) => {
       const files = Array.from(rawFiles || []).filter(Boolean);
-      if (files.length === 0 || !onCreateTicket) return;
+      if (files.length === 0) return;
       setErrorMsg('');
-      setInstantUploading(true);
+      if (!showTicketModal) {
+        setEditingTicket(null);
+        setDraftContent('');
+        setDraftAttachments([]);
+        setShowTicketModal(true);
+      }
+      setUploadingDraftFiles(true);
       try {
-        const attachments = await uploadRawFiles(files);
-        if (attachments.length === 0) return;
-        await onCreateTicket({ content: '', attachments });
+        const uploaded = await uploadRawFiles(files);
+        if (uploaded.length > 0) {
+          setDraftAttachments((prev) => [...prev, ...uploaded]);
+        }
       } catch (err) {
-        setErrorMsg(err?.message || 'Không thể tải tệp tạo Ticket tự động.');
+        setErrorMsg(err?.message || 'Không thể tải tệp đính kèm.');
       } finally {
-        setInstantUploading(false);
+        setUploadingDraftFiles(false);
       }
     },
-    [onCreateTicket, uploadRawFiles]
+    [showTicketModal, uploadRawFiles]
   );
 
-  // Full-page Drag & Drop listener -> auto-create Ticket immediately without clicking Save
+  // Full-page Drag & Drop / Ctrl+V listener -> opens Create Ticket popup with files attached
   useEffect(() => {
     const onDragEnter = (e) => {
       if (convertingTicket) return;
@@ -220,18 +230,7 @@ export default function DailyTicketsPage({
       e.preventDefault();
       dragDepthRef.current = 0;
       setIsDraggingOver(false);
-
-      if (showCreateModal) {
-        try {
-          const uploaded = await uploadRawFiles(dropped);
-          setDraftAttachments((prev) => [...prev, ...uploaded]);
-        } catch (err) {
-          setErrorMsg(err?.message || 'Không thể đính kèm tệp.');
-        }
-        return;
-      }
-
-      await handleInstantCreateFromFiles(dropped);
+      await openModalWithDroppedFiles(dropped);
     };
 
     const onPaste = async (e) => {
@@ -243,21 +242,12 @@ export default function DailyTicketsPage({
         .filter(Boolean);
       if (fileItems.length === 0) return;
 
-      if (showCreateModal) {
-        try {
-          const uploaded = await uploadRawFiles(fileItems);
-          setDraftAttachments((prev) => [...prev, ...uploaded]);
-        } catch (err) {
-          setErrorMsg(err?.message || 'Không thể dán ảnh từ clipboard.');
-        }
-        return;
+      if (!showTicketModal) {
+        const tag = String(document.activeElement?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea') return;
       }
-
-      // Only auto-create if user is not typing inside an input/textarea
-      const tag = String(document.activeElement?.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea') return;
       e.preventDefault();
-      await handleInstantCreateFromFiles(fileItems);
+      await openModalWithDroppedFiles(fileItems);
     };
 
     window.addEventListener('dragenter', onDragEnter);
@@ -272,28 +262,40 @@ export default function DailyTicketsPage({
       window.removeEventListener('drop', onDrop);
       window.removeEventListener('paste', onPaste);
     };
-  }, [convertingTicket, showCreateModal, handleInstantCreateFromFiles, uploadRawFiles]);
+  }, [convertingTicket, showTicketModal, openModalWithDroppedFiles]);
 
   const handleOpenCreateModal = () => {
     setErrorMsg('');
+    setEditingTicket(null);
     setDraftContent('');
     setDraftAttachments([]);
-    setShowCreateModal(true);
+    setShowTicketModal(true);
+  };
+
+  const handleOpenEditModal = (ticket) => {
+    setErrorMsg('');
+    setEditingTicket(ticket);
+    setDraftContent(ticket.content || '');
+    setDraftAttachments(Array.isArray(ticket.attachments) ? [...ticket.attachments] : []);
+    setShowTicketModal(true);
   };
 
   const handleModalFileSelect = async (e) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length === 0) return;
+    setUploadingDraftFiles(true);
     try {
       const uploaded = await uploadRawFiles(files);
       setDraftAttachments((prev) => [...prev, ...uploaded]);
     } catch (err) {
       setErrorMsg(err?.message || 'Không thể tải tệp đính kèm.');
+    } finally {
+      setUploadingDraftFiles(false);
     }
   };
 
-  const handleSubmitCreateModal = async (e) => {
+  const handleSubmitTicketModal = async (e) => {
     e?.preventDefault?.();
     setErrorMsg('');
     const trimmed = draftContent.trim();
@@ -301,19 +303,27 @@ export default function DailyTicketsPage({
       setErrorMsg('Vui lòng nhập nội dung ghi chú hoặc đính kèm ít nhất 1 ảnh/tệp.');
       return;
     }
-    setCreatingTicket(true);
+    setSavingTicket(true);
     try {
-      await onCreateTicket?.({
-        content: trimmed,
-        attachments: draftAttachments
-      });
-      setShowCreateModal(false);
+      if (editingTicket) {
+        await onUpdateTicket?.(editingTicket.id, {
+          content: trimmed,
+          attachments: draftAttachments
+        });
+      } else {
+        await onCreateTicket?.({
+          content: trimmed,
+          attachments: draftAttachments
+        });
+      }
+      setShowTicketModal(false);
+      setEditingTicket(null);
       setDraftContent('');
       setDraftAttachments([]);
     } catch (err) {
-      setErrorMsg(err?.message || 'Không thể tạo Ticket.');
+      setErrorMsg(err?.message || (editingTicket ? 'Không thể cập nhật Ticket.' : 'Không thể tạo Ticket.'));
     } finally {
-      setCreatingTicket(false);
+      setSavingTicket(false);
     }
   };
 
@@ -413,84 +423,89 @@ export default function DailyTicketsPage({
           <div className="rounded-2xl bg-white border border-blue-300 px-6 py-5 shadow-2xl text-center space-y-1.5">
             <Upload className="w-8 h-8 text-blue-600 mx-auto" />
             <div className="text-base font-bold text-blue-700">
-              {showCreateModal ? 'Thả ảnh / tệp để đính kèm vào Ticket' : 'Thả ảnh / tệp vào đây để tự động tạo Ticket ngay'}
+              Thả ảnh / tài liệu vào đây để tạo Ticket
             </div>
             <div className="text-xs text-slate-500">
-              Hỗ trợ Ảnh chụp màn hình, Word (.docx), PDF, Excel (.xlsx) — không cần bấm nút Tạo
+              Hỗ trợ Ảnh chụp màn hình, Word (.docx), PDF, Excel (.xlsx)
             </div>
           </div>
         </div>
       )}
 
-      {/* Compact Top Header + Filters */}
+      {/* Top Header: Filters on the LEFT, '+ Tạo Ticket' button on the RIGHT */}
       <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
             <div className="flex items-center gap-2">
               <StickyNote className="w-4 h-4 text-blue-600" />
               <h1 className="text-sm sm:text-base font-bold text-slate-900">Tổng hợp Ticket</h1>
               <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold">
-                Kéo thả ảnh / Ctrl+V tạo ngay
+                Kéo thả ảnh / Ctrl+V
               </span>
-              {instantUploading && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                  Đang tạo Ticket...
-                </span>
-              )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Kéo thả ảnh chụp màn hình / file Word, PDF, Excel vào bất kỳ đâu trên màn hình (hoặc nhấn <strong>Ctrl+V</strong>) để tự tạo ngay 1 ô Ticket — hoặc bấm vào ô dấu <strong>+</strong> để dán đoạn chat.
+              Kéo thả ảnh chụp màn hình hoặc tệp Word, PDF, Excel vào màn hình để mở nhanh khung tạo Ticket.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-              {[
-                { id: DAILY_TICKET_FILTERS.ALL, label: `Tất cả (${tickets.length})` },
-                { id: DAILY_TICKET_FILTERS.OPEN, label: `Chưa nhận (${openCount})` },
-                { id: DAILY_TICKET_FILTERS.CONVERTED, label: `Đã tạo việc (${convertedCount})` }
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
-                    statusFilter === tab.id
-                      ? 'bg-white text-blue-700 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={localSearch}
-                onChange={(e) => setLocalSearch(e.target.value)}
-                placeholder="Tìm mã TK-, nội dung, tệp..."
-                className="w-44 sm:w-52 pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-              />
-            </div>
-
+          <div className="flex items-center gap-2 shrink-0">
             {onRefreshTickets && (
               <button
                 type="button"
                 onClick={onRefreshTickets}
                 aria-label="Làm mới danh sách Ticket"
-                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
+                className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleOpenCreateModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Tạo Ticket
+            </button>
           </div>
         </div>
 
-        {errorMsg && (
+        {/* Filter Row aligned to LEFT */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+            {[
+              { id: DAILY_TICKET_FILTERS.ALL, label: `Tất cả (${tickets.length})` },
+              { id: DAILY_TICKET_FILTERS.OPEN, label: `Chưa nhận (${openCount})` },
+              { id: DAILY_TICKET_FILTERS.CONVERTED, label: `Đã tạo việc (${convertedCount})` }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                  statusFilter === tab.id
+                    ? 'bg-white text-blue-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              placeholder="Tìm mã TK-, nội dung, tệp..."
+              className="w-56 sm:w-64 pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+            />
+          </div>
+        </div>
+
+        {errorMsg && !showTicketModal && (
           <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 font-medium flex items-center justify-between gap-2">
             <span>{errorMsg}</span>
             <button type="button" onClick={() => setErrorMsg('')} className="text-rose-500 hover:text-rose-700 cursor-pointer">
@@ -500,172 +515,179 @@ export default function DailyTicketsPage({
         )}
       </div>
 
-      {/* Rectangular Grid of Tickets — Tile #1 is the big '+' instant drop/click tile */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <button
-          type="button"
-          onClick={handleOpenCreateModal}
-          aria-label="Tạo Ticket mới"
-          className="min-h-[220px] rounded-2xl bg-white border-2 border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/30 p-5 flex flex-col items-center justify-center text-center gap-2.5 cursor-pointer transition group"
+      {/* Square 4-Column Ticket Grid with Subtle Center '+' Drop Watermark */}
+      <div className="relative min-h-[420px] rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 p-4">
+        {/* Subtle Center '+' Watermark indicating drag-and-drop area */}
+        <div
+          data-testid="ticket-drop-watermark"
+          aria-hidden="true"
+          className="pointer-events-none select-none fixed sm:absolute inset-0 flex flex-col items-center justify-center z-0"
         >
-          <span className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200 group-hover:border-blue-400 group-hover:bg-blue-50 group-hover:text-blue-600 text-slate-500 flex items-center justify-center transition">
-            <Plus className="w-6 h-6" />
-          </span>
-          <div className="space-y-1">
-            <div className="text-sm font-bold text-slate-800 group-hover:text-blue-700 transition">
-              Tạo Ticket mới
-            </div>
-            <div className="text-xs text-slate-500 leading-relaxed">
-              Kéo thả ảnh / file vào màn hình hoặc nhấn <strong>Ctrl+V</strong> để tự tạo ngay
-              <br />
-              Hoặc bấm vào ô này để dán đoạn chat
-            </div>
-          </div>
-        </button>
+          <Plus className="w-24 h-24 text-slate-300/60 stroke-[1.25]" />
+          {pagination.pageItems.length === 0 && (
+            <span className="mt-2 text-xs font-medium text-slate-400">
+              Kéo thả ảnh / tài liệu vào đây hoặc bấm &ldquo;+ Tạo Ticket&rdquo; ở góc trên
+            </span>
+          )}
+        </div>
 
-        {pagination.pageItems.map((ticket) => {
-          const linkedTasks = Array.isArray(ticket.linkedTasks) ? ticket.linkedTasks : [];
-          const hasTasks = linkedTasks.length > 0;
-          const attachments = Array.isArray(ticket.attachments) ? ticket.attachments : [];
-          const imgAttachments = attachments.filter(isImageAttachment);
-          const otherAttachments = attachments.filter((att) => !isImageAttachment(att));
-          const canManage = canManageDailyTicket(ticket, currentUser, isLeader);
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {pagination.pageItems.map((ticket) => {
+            const linkedTasks = Array.isArray(ticket.linkedTasks) ? ticket.linkedTasks : [];
+            const hasTasks = linkedTasks.length > 0;
+            const attachments = Array.isArray(ticket.attachments) ? ticket.attachments : [];
+            const imgAttachments = attachments.filter(isImageAttachment);
+            const otherAttachments = attachments.filter((att) => !isImageAttachment(att));
+            const canManage = canManageDailyTicket(ticket, currentUser, isLeader);
 
-          return (
-            <div
-              key={ticket.id}
-              data-testid={`ticket-card-${ticket.id}`}
-              className={`min-h-[220px] rounded-2xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-3 transition-all shadow-2xs ${
-                hasTasks ? 'opacity-55 hover:opacity-100 bg-slate-50/70' : 'hover:border-slate-300'
-              }`}
-            >
-              <div className="space-y-2.5">
-                {/* Header row */}
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 font-mono text-[11px] font-bold shrink-0">
-                      {ticket.code}
-                    </span>
-                    {hasTasks ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
-                        <CheckCircle2 className="w-3 h-3" />
-                        {linkedTasks.length} việc
+            return (
+              <div
+                key={ticket.id}
+                data-testid={`ticket-card-${ticket.id}`}
+                className={`aspect-square min-h-[250px] rounded-2xl bg-white border border-slate-200 p-3.5 flex flex-col justify-between gap-2.5 transition-all shadow-2xs ${
+                  hasTasks ? 'opacity-55 hover:opacity-100 bg-slate-50/90' : 'hover:border-slate-300 hover:shadow-xs'
+                }`}
+              >
+                <div className="space-y-2 min-h-0 flex-1 overflow-y-auto pr-0.5">
+                  {/* Card Header: Code + Status + Edit Pencil & Delete */}
+                  <div className="flex items-center justify-between gap-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 font-mono text-[10px] font-bold shrink-0">
+                        {ticket.code}
                       </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold shrink-0">
-                        ● Mới
-                      </span>
+                      {hasTasks ? (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          {linkedTasks.length} việc
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold shrink-0">
+                          ● Mới
+                        </span>
+                      )}
+                    </div>
+
+                    {canManage && (
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {onUpdateTicket && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(ticket)}
+                            aria-label={`Chỉnh sửa Ticket ${ticket.code}`}
+                            title="Chỉnh sửa Ticket"
+                            className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onDeleteTicket && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTicket(ticket)}
+                            aria-label={`Xóa Ticket ${ticket.code}`}
+                            title="Xóa Ticket"
+                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
-                  {canManage && onDeleteTicket && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTicket(ticket)}
-                      aria-label={`Xóa Ticket ${ticket.code}`}
-                      title="Xóa Ticket"
-                      className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  {/* Author & timestamp */}
+                  <div className="text-[11px] text-slate-500 truncate">
+                    <strong className="text-slate-800">{ticket.createdByName || 'Thành viên'}</strong>
+                    {' · '}
+                    {formatVnDateTime(ticket.createdAt) || ticket.createdAt || '—'}
+                  </div>
+
+                  {/* Image thumbnails */}
+                  {imgAttachments.length > 0 && (
+                    <div className={`grid ${imgAttachments.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
+                      {imgAttachments.map((img, idx) => {
+                        const src = resolveAttachmentPreviewSrc(img);
+                        return (
+                          <button
+                            key={img.id || `${img.fileName}-${idx}`}
+                            type="button"
+                            onClick={() => previewFile(img)}
+                            className="rounded-lg overflow-hidden border border-slate-200 bg-slate-50 hover:border-blue-400 cursor-pointer text-left"
+                          >
+                            {src ? (
+                              <img
+                                src={src}
+                                alt={img.fileName || 'Ảnh đính kèm'}
+                                className="w-full h-28 object-cover"
+                              />
+                            ) : (
+                              <div className="h-20 px-2 flex flex-col items-center justify-center gap-1 text-slate-500">
+                                <ImageIcon className="w-5 h-5 text-blue-500" />
+                                <span className="text-[10px] truncate max-w-full">{img.fileName || 'Ảnh đính kèm'}</span>
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Note text */}
+                  {ticket.content && (
+                    <div className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed break-words">
+                      {ticket.content}
+                    </div>
+                  )}
+
+                  {/* Word / PDF / Excel attachment chips */}
+                  {otherAttachments.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {otherAttachments.map((att, idx) => (
+                        <button
+                          key={att.id || `${att.fileName}-${idx}`}
+                          type="button"
+                          onClick={() => previewFile(att)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[11px] text-slate-700 max-w-full cursor-pointer"
+                        >
+                          {renderFileTypeIcon(att.fileName)}
+                          <span className="truncate max-w-[150px]">{att.fileName || 'Tệp đính kèm'}</span>
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                {/* Author & timestamp */}
-                <div className="text-[11px] text-slate-500">
-                  <strong className="text-slate-800">{ticket.createdByName || 'Thành viên'}</strong>
-                  {' · '}
-                  {formatVnDateTime(ticket.createdAt) || ticket.createdAt || '—'}
-                </div>
-
-                {/* Image thumbnails */}
-                {imgAttachments.length > 0 && (
-                  <div className={`grid ${imgAttachments.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
-                    {imgAttachments.map((img, idx) => {
-                      const src = resolveAttachmentPreviewSrc(img);
-                      return (
-                        <button
-                          key={img.id || `${img.fileName}-${idx}`}
-                          type="button"
-                          onClick={() => previewFile(img)}
-                          className="group relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50 hover:border-blue-400 cursor-pointer text-left"
-                        >
-                          {src ? (
-                            <img
-                              src={src}
-                              alt={img.fileName || 'Ảnh đính kèm'}
-                              className="w-full h-28 object-cover"
-                            />
-                          ) : (
-                            <div className="h-20 px-2 flex flex-col items-center justify-center gap-1 text-slate-500">
-                              <ImageIcon className="w-5 h-5 text-blue-500" />
-                              <span className="text-[11px] truncate max-w-full">{img.fileName || 'Ảnh đính kèm'}</span>
-                            </div>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Note text */}
-                {ticket.content && (
-                  <div className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed break-words">
-                    {ticket.content}
-                  </div>
-                )}
-
-                {/* Word / PDF / Excel attachment chips */}
-                {otherAttachments.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {otherAttachments.map((att, idx) => (
-                      <button
-                        key={att.id || `${att.fileName}-${idx}`}
-                        type="button"
-                        onClick={() => previewFile(att)}
-                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[11px] text-slate-700 max-w-full cursor-pointer"
-                      >
-                        {renderFileTypeIcon(att.fileName)}
-                        <span className="truncate max-w-[190px]">{att.fileName || 'Tệp đính kèm'}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Footer: Created tasks list + '+ Tạo công việc' button (always enabled for multi-staff) */}
-              <div className="pt-2.5 border-t border-slate-100 space-y-2">
-                {hasTasks && (
-                  <div className="space-y-1">
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                      Đã tạo công việc bởi:
+                {/* Footer: Created tasks list + '+ Tạo công việc' button */}
+                <div className="pt-2 border-t border-slate-100 space-y-1.5 shrink-0">
+                  {hasTasks && (
+                    <div className="space-y-0.5 max-h-14 overflow-y-auto">
+                      {linkedTasks.map((lt, idx) => (
+                        <div key={`${lt.taskId || idx}`} className="text-[10px] leading-snug text-slate-700 truncate" title={`${lt.createdByName} → ${lt.taskTitle}`}>
+                          <span className="font-semibold text-emerald-700">✓ {lt.createdByName || 'Nhân sự'}</span>
+                          {' → '}
+                          <span className="text-slate-600">{lt.taskTitle}</span>
+                        </div>
+                      ))}
                     </div>
-                    {linkedTasks.map((lt, idx) => (
-                      <div key={`${lt.taskId || idx}`} className="text-[11px] leading-snug text-slate-700">
-                        <span className="font-semibold text-emerald-700">✓ {lt.createdByName || 'Nhân sự'}</span>
-                        {' → '}
-                        <span className="text-slate-600">{lt.taskTitle}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                  )}
 
-                <button
-                  type="button"
-                  onClick={() => handleOpenConvertModal(ticket)}
-                  className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                    hasTasks
-                      ? 'bg-white border border-blue-500 text-blue-700 hover:bg-blue-50'
-                      : 'bg-blue-600 hover:bg-blue-700 text-white'
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Tạo công việc
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenConvertModal(ticket)}
+                    className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                      hasTasks
+                        ? 'bg-white border border-blue-500 text-blue-700 hover:bg-blue-50'
+                        : 'bg-blue-600 hover:bg-blue-700 text-white'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Tạo công việc
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
       {filteredTickets.length > 0 && (
@@ -682,27 +704,29 @@ export default function DailyTicketsPage({
         />
       )}
 
-      {/* Modal 1: Quick Text/File Ticket Composer */}
-      {showCreateModal && (
+      {/* Modal 1: Create or Edit Ticket (also auto-opens after Drag & Drop / Ctrl+V) */}
+      {showTicketModal && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
-          onClick={() => !creatingTicket && setShowCreateModal(false)}
+          onClick={() => !savingTicket && setShowTicketModal(false)}
         >
           <form
-            onSubmit={handleSubmitCreateModal}
+            onSubmit={handleSubmitTicketModal}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
           >
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Tạo Ticket mới</h2>
+                <h2 className="text-sm font-bold text-slate-900">
+                  {editingTicket ? `Chỉnh sửa Ticket ${editingTicket.code}` : 'Tạo Ticket mới'}
+                </h2>
                 <p className="text-xs text-slate-500">
-                  Dán đoạn chat, ảnh (Ctrl+V) hoặc kéo thả Word / PDF / Excel — không bắt buộc điền gì thêm.
+                  Điền tiêu đề / ghi chú nếu cần (không bắt buộc nếu đã có ảnh hoặc tệp đính kèm).
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowCreateModal(false)}
+                onClick={() => setShowTicketModal(false)}
                 className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -710,6 +734,12 @@ export default function DailyTicketsPage({
             </div>
 
             <div className="p-4 space-y-3">
+              {errorMsg && (
+                <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 font-medium">
+                  {errorMsg}
+                </div>
+              )}
+
               <textarea
                 rows={4}
                 autoFocus
@@ -717,31 +747,75 @@ export default function DailyTicketsPage({
                 onChange={(e) => setDraftContent(e.target.value)}
                 onKeyDown={(e) => {
                   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                    handleSubmitCreateModal(e);
+                    handleSubmitTicketModal(e);
                   }
                 }}
-                placeholder="Dán đoạn chat Zalo / nội dung yêu cầu của sếp hoặc đối tác vào đây..."
+                placeholder="Dán đoạn chat Zalo / điền tiêu đề hoặc ghi chú nhanh (không bắt buộc)..."
                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 resize-y"
               />
 
+              {uploadingDraftFiles && (
+                <div className="inline-flex items-center gap-1.5 text-xs text-blue-700 font-medium">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  Đang tải ảnh / tệp lên...
+                </div>
+              )}
+
               {draftAttachments.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {draftAttachments.map((att, idx) => (
-                    <span
-                      key={`${att.fileName}-${idx}`}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700"
-                    >
-                      {renderFileTypeIcon(att.fileName)}
-                      <span className="max-w-[180px] truncate">{att.fileName}</span>
-                      <button
-                        type="button"
-                        onClick={() => setDraftAttachments((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
+                <div className="space-y-2">
+                  {/* Image thumbnails inside modal */}
+                  {draftAttachments.some(isImageAttachment) && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {draftAttachments.map((att, idx) => {
+                        if (!isImageAttachment(att)) return null;
+                        const src = resolveAttachmentPreviewSrc(att);
+                        return (
+                          <div key={`img-${att.fileName}-${idx}`} className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
+                            {src ? (
+                              <img src={src} alt={att.fileName} className="w-full h-20 object-cover" />
+                            ) : (
+                              <div className="h-20 flex items-center justify-center text-[10px] text-slate-500 px-1 truncate">
+                                {att.fileName}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDraftAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                              aria-label={`Gỡ ${att.fileName}`}
+                              className="absolute top-1 right-1 p-0.5 rounded-full bg-slate-900/70 text-white hover:bg-rose-600 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Non-image file chips inside modal */}
+                  {draftAttachments.some((a) => !isImageAttachment(a)) && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {draftAttachments.map((att, idx) => {
+                        if (isImageAttachment(att)) return null;
+                        return (
+                          <span
+                            key={`file-${att.fileName}-${idx}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700"
+                          >
+                            {renderFileTypeIcon(att.fileName)}
+                            <span className="max-w-[180px] truncate">{att.fileName}</span>
+                            <button
+                              type="button"
+                              onClick={() => setDraftAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -767,18 +841,20 @@ export default function DailyTicketsPage({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowCreateModal(false)}
-                    disabled={creatingTicket}
+                    onClick={() => setShowTicketModal(false)}
+                    disabled={savingTicket}
                     className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
-                    disabled={creatingTicket}
+                    disabled={savingTicket || uploadingDraftFiles}
                     className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    {creatingTicket ? 'Đang lưu...' : 'Tạo Ticket'}
+                    {savingTicket
+                      ? 'Đang lưu...'
+                      : (editingTicket ? 'Lưu thay đổi' : 'Tạo Ticket')}
                   </button>
                 </div>
               </div>
