@@ -68,10 +68,17 @@ describe('SPEC-031 F3: DailyTicketsPage square grid, center + watermark, drop-to
     expect(screen.getByRole('button', { name: /Tạo Ticket/i })).toBeInTheDocument();
     expect(screen.getByTestId('ticket-drop-watermark')).toBeInTheDocument();
 
-    // Converted ticket card has dimmed styling and displays creator name
+    // Converted ticket card has dimmed styling, shows "Đã tạo công việc bởi" + Eye icon & yellow "Tạo tiếp công việc" button
     const convertedCard = screen.getByTestId('ticket-card-tk-2');
     expect(convertedCard.className).toContain('opacity-55');
-    expect(screen.getAllByText(/Ngọc Điệp/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Đã tạo công việc bởi/i)).toBeInTheDocument();
+    expect(screen.queryByText('Đối chiếu công nợ đợt 2')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tạo tiếp công việc/i }).className).toContain('bg-amber-400');
+
+    // Click Eye icon to inspect linked tasks popup
+    fireEvent.click(screen.getByRole('button', { name: /Xem công việc đã tạo từ TK-202612-002/i }));
+    expect(screen.getByText('Đối chiếu công nợ đợt 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Đóng$/i }));
 
     // Edit pencil button on own ticket (tk-1)
     fireEvent.click(screen.getByRole('button', { name: /Chỉnh sửa Ticket TK-202612-001/i }));

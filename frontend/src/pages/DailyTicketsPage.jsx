@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Eye,
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
@@ -125,6 +126,7 @@ export default function DailyTicketsPage({
 
   // Convert to DailyTask Modal (when user clicks '+ Tạo công việc')
   const [convertingTicket, setConvertingTicket] = useState(null);
+  const [viewingLinkedTasksTicket, setViewingLinkedTasksTicket] = useState(null);
   const [taskForm, setTaskForm] = useState({
     title: '',
     description: '',
@@ -432,22 +434,45 @@ export default function DailyTicketsPage({
         </div>
       )}
 
-      {/* Top Header: Filters on the LEFT, '+ Tạo Ticket' button on the RIGHT */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div>
-            <div className="flex items-center gap-2">
-              <StickyNote className="w-4 h-4 text-blue-600" />
-              <h1 className="text-sm sm:text-base font-bold text-slate-900">Tổng hợp Ticket</h1>
-              <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold">
-                Kéo thả ảnh / Ctrl+V
-              </span>
+      {/* Sticky Compact Control Bar: Filters on LEFT, '+ Tạo Ticket' on RIGHT (no redundant title/caption) */}
+      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-2xs space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {/* Left: Filter tabs + Search */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+              {[
+                { id: DAILY_TICKET_FILTERS.ALL, label: `Tất cả (${tickets.length})` },
+                { id: DAILY_TICKET_FILTERS.OPEN, label: `Chưa nhận (${openCount})` },
+                { id: DAILY_TICKET_FILTERS.CONVERTED, label: `Đã tạo việc (${convertedCount})` }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                    statusFilter === tab.id
+                      ? 'bg-white text-blue-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Kéo thả ảnh chụp màn hình hoặc tệp Word, PDF, Excel vào màn hình để mở nhanh khung tạo Ticket.
-            </p>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+                placeholder="Tìm mã TK-, nội dung, tệp..."
+                className="w-52 sm:w-64 pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+              />
+            </div>
           </div>
 
+          {/* Right: Refresh + '+ Tạo Ticket' */}
           <div className="flex items-center gap-2 shrink-0">
             {onRefreshTickets && (
               <button
@@ -462,46 +487,11 @@ export default function DailyTicketsPage({
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Tạo Ticket
             </button>
-          </div>
-        </div>
-
-        {/* Filter Row aligned to LEFT */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-            {[
-              { id: DAILY_TICKET_FILTERS.ALL, label: `Tất cả (${tickets.length})` },
-              { id: DAILY_TICKET_FILTERS.OPEN, label: `Chưa nhận (${openCount})` },
-              { id: DAILY_TICKET_FILTERS.CONVERTED, label: `Đã tạo việc (${convertedCount})` }
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
-                  statusFilter === tab.id
-                    ? 'bg-white text-blue-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Tìm mã TK-, nội dung, tệp..."
-              className="w-56 sm:w-64 pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-            />
           </div>
         </div>
 
@@ -657,17 +647,25 @@ export default function DailyTicketsPage({
                   )}
                 </div>
 
-                {/* Footer: Created tasks list + '+ Tạo công việc' button */}
+                {/* Footer: Creator summary + Eye button + '+ Tạo công việc' / '+ Tạo tiếp công việc' */}
                 <div className="pt-2 border-t border-slate-100 space-y-1.5 shrink-0">
                   {hasTasks && (
-                    <div className="space-y-0.5 max-h-14 overflow-y-auto">
-                      {linkedTasks.map((lt, idx) => (
-                        <div key={`${lt.taskId || idx}`} className="text-[10px] leading-snug text-slate-700 truncate" title={`${lt.createdByName} → ${lt.taskTitle}`}>
-                          <span className="font-semibold text-emerald-700">✓ {lt.createdByName || 'Nhân sự'}</span>
-                          {' → '}
-                          <span className="text-slate-600">{lt.taskTitle}</span>
-                        </div>
-                      ))}
+                    <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700">
+                      <span className="truncate">
+                        Đã tạo công việc bởi{' '}
+                        <strong className="text-emerald-700">
+                          {Array.from(new Set(linkedTasks.map((lt) => lt.createdByName || 'Nhân sự'))).join(', ')}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setViewingLinkedTasksTicket(ticket)}
+                        aria-label={`Xem công việc đã tạo từ ${ticket.code}`}
+                        title="Xem danh sách công việc đã tạo từ Ticket này"
+                        className="p-1 rounded-md text-slate-500 hover:text-blue-700 hover:bg-blue-50 shrink-0 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   )}
 
@@ -676,12 +674,12 @@ export default function DailyTicketsPage({
                     onClick={() => handleOpenConvertModal(ticket)}
                     className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
                       hasTasks
-                        ? 'bg-white border border-blue-500 text-blue-700 hover:bg-blue-50'
+                        ? 'bg-amber-400 hover:bg-amber-500 text-amber-950 border border-amber-500/60'
                         : 'bg-blue-600 hover:bg-blue-700 text-white'
                     }`}
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Tạo công việc
+                    {hasTasks ? 'Tạo tiếp công việc' : 'Tạo công việc'}
                   </button>
                 </div>
               </div>
@@ -1085,6 +1083,63 @@ export default function DailyTicketsPage({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Modal 3: View Linked Tasks created from a Ticket (opened via Eye icon) */}
+      {viewingLinkedTasksTicket && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => setViewingLinkedTasksTicket(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Công việc đã tạo từ Ticket {viewingLinkedTasksTicket.code}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Tổng {(viewingLinkedTasksTicket.linkedTasks || []).length} công việc
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingLinkedTasksTicket(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-2 max-h-[65vh] overflow-y-auto">
+              {(viewingLinkedTasksTicket.linkedTasks || []).map((lt, idx) => (
+                <div
+                  key={`${lt.taskId || idx}`}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1"
+                >
+                  <div className="text-xs font-bold text-slate-900">{lt.taskTitle || 'Công việc hàng ngày'}</div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                    <span>
+                      Người tạo: <strong className="text-emerald-700">{lt.createdByName || 'Nhân sự'}</strong>
+                    </span>
+                    {lt.createdAt && (
+                      <span>Thời gian: {formatVnDateTime(lt.createdAt) || lt.createdAt}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="px-5 py-3 border-t border-slate-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingLinkedTasksTicket(null)}
+                className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
