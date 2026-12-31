@@ -145,5 +145,30 @@ class FileStorageAndWorkspaceIntegrationTest {
                         .content("{\"entityType\":\"procurement\",\"entityId\":\"" + staffProcId + "\",\"fileId\":\"" + addedFileId + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.deletedFileId").value(addedFileId));
+
+        // 5. Strict Delete RBAC: non-uploader staff cannot delete another user's pending attachment (403); uploader can delete own pending attachment (200)
+        MvcResult staffUpload2 = mockMvc.perform(post("/api/projects/" + staffProcProjectId + "/procurements/" + staffProcId + "/files")
+                        .header("Authorization", staffBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"docType\":\"HD_VAO\",\"fileName\":\"HD-Staff-Own.pdf\",\"sizeBytes\":500,\"fileId\":\""
+                                + uploadData.path("fileId").asText() + "\",\"fileUrl\":\"" + fileUrl + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode docs2 = objectMapper.readTree(staffUpload2.getResponse().getContentAsString()).path("data").path("documents");
+        String ownFileId = docs2.get(docs2.size() - 1).path("id").asText();
+
+        mockMvc.perform(delete("/api/attachments")
+                        .header("Authorization", newStaffBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"entityType\":\"procurement\",\"entityId\":\"" + staffProcId + "\",\"fileId\":\"" + ownFileId + "\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(delete("/api/attachments")
+                        .header("Authorization", staffBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"entityType\":\"procurement\",\"entityId\":\"" + staffProcId + "\",\"fileId\":\"" + ownFileId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deletedFileId").value(ownFileId));
     }
 }

@@ -211,8 +211,8 @@ public class WorkspaceService {
         String fileId = ValidationUtils.requireNonEmpty(asString(body.get("fileId")), "ID file");
         String docId = asString(body.get("docId"));
 
-        UserEntity actor = authService.getCurrentActor();
-        boolean isLeader = actor == null || authService.isLeader(actor);
+        UserEntity actor = authService.requireAuthenticated(null);
+        boolean isLeader = authService.isLeader(actor);
 
         return mutateAttachmentList(entityType, entityId, docId, fileId, true, files -> {
             Map<String, Object> target = findFileOrThrow(files, fileId);
@@ -222,6 +222,16 @@ public class WorkspaceService {
                         HttpStatus.FORBIDDEN,
                         "Tài liệu đã được Leader duyệt, nhân viên không thể xóa."
                 );
+            }
+            if (!isLeader) {
+                String uploadedBy = asString(target.get("uploadedBy"));
+                if (uploadedBy == null || uploadedBy.isBlank() || !uploadedBy.equals(actor.getId())) {
+                    throw new DomainException(
+                            ErrorCode.FORBIDDEN,
+                            HttpStatus.FORBIDDEN,
+                            "Chỉ Admin hoặc người đã tải file lên mới có quyền xóa file này."
+                    );
+                }
             }
             files.remove(target);
             return Map.of("deletedFileId", fileId, "remainingCount", files.size());

@@ -4,6 +4,8 @@ import com.yb04.backend.common.DomainException;
 import com.yb04.backend.common.ErrorCode;
 import com.yb04.backend.common.ValidationUtils;
 import com.yb04.backend.entity.BidPackageEntity;
+import com.yb04.backend.entity.UserEntity;
+import org.springframework.http.HttpStatus;
 import com.yb04.backend.entity.ProjectEntity;
 import com.yb04.backend.entity.ProjectTaskEntity;
 import com.yb04.backend.module.auth.AuthService;
@@ -610,10 +612,23 @@ public class BiddingService {
         assertDocNotApproved(doc);
 
         List<Map<String, Object>> files = copyList(doc.get("files"));
-        boolean removed = files.removeIf(f -> fileId.equals(f.get("id")) || fileId.equals(f.get("fileId")));
-        if (!removed) {
-            throw DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy file \"" + fileId + "\".");
+        Map<String, Object> targetFile = files.stream()
+                .filter(f -> fileId.equals(f.get("id")) || fileId.equals(f.get("fileId")))
+                .findFirst()
+                .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy file \"" + fileId + "\"."));
+
+        UserEntity actor = authService.requireAuthenticated(null);
+        if (!authService.isLeader(actor)) {
+            String uploadedBy = asString(targetFile.get("uploadedBy"));
+            if (uploadedBy == null || uploadedBy.isBlank() || !uploadedBy.equals(actor.getId())) {
+                throw new DomainException(
+                        ErrorCode.FORBIDDEN,
+                        HttpStatus.FORBIDDEN,
+                        "Chỉ Admin hoặc người đã tải file lên mới có quyền xóa file hồ sơ này."
+                );
+            }
         }
+        files.remove(targetFile);
         doc.put("files", files);
         if (files.isEmpty()) {
             doc.put("status", "missing");

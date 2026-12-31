@@ -376,9 +376,9 @@ export function deleteDailyTask(taskId, existingTasks = [], context = {}) {
   if (!current) {
     throw new DomainError(ERROR_CODES.ENTITY_NOT_FOUND, 404, `Không tìm thấy công việc hàng ngày "${cleanId}".`);
   }
-  const allowed = !actor || isLeader(actor) || (!current.assigneeId && current.createdBy === actor.id);
+  const allowed = !actor || isLeader(actor) || (current.createdBy && current.createdBy === actor.id);
   if (!allowed) {
-    throw new DomainError(ERROR_CODES.FORBIDDEN, 403, 'Chỉ Leader mới được xóa công việc hàng ngày đã giao.');
+    throw new DomainError(ERROR_CODES.FORBIDDEN, 403, 'Chỉ Admin hoặc người tạo công việc mới có quyền xóa.');
   }
   return list.filter((t) => t && t.id !== cleanId);
 }

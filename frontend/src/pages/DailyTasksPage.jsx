@@ -851,7 +851,7 @@ export default function DailyTasksPage({
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  {(isLeader || (!task.assigneeId && task.createdBy === currentUser?.id)) && onDeleteTask && (
+                  {(isLeader || (task.createdBy && task.createdBy === currentUser?.id)) && onDeleteTask && (
                     <button
                       type="button"
                       aria-label={`Xóa việc ${task.title}`}

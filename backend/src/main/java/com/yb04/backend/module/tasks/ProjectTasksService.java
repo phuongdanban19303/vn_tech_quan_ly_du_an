@@ -661,18 +661,32 @@ public class ProjectTasksService {
 
     @Transactional
     public Map<String, Object> delete(String projectId, String taskId) {
-        authService.assertLeader();
+        UserEntity actor = authService.requireAuthenticated(null);
         ProjectEntity project = projectsService.getOrThrow(projectId);
         ProjectTaskEntity current = getProjectTaskOrThrow(project, taskId);
+        if (!authService.isLeader(actor) && (current.getCreatedBy() == null || !current.getCreatedBy().equals(actor.getId()))) {
+            throw new DomainException(
+                    ErrorCode.FORBIDDEN,
+                    HttpStatus.FORBIDDEN,
+                    "Chỉ Admin hoặc người tạo đầu việc mới có quyền xóa."
+            );
+        }
         taskRepository.delete(current);
         return Map.of("deletedTaskId", taskId, "projectId", project.getId());
     }
 
     @Transactional
     public Map<String, Object> deleteForBid(String bidPackageId, String taskId) {
-        authService.assertLeader();
+        UserEntity actor = authService.requireAuthenticated(null);
         BidPackageEntity pkg = getBidOrThrow(bidPackageId);
         ProjectTaskEntity current = getBidTaskOrThrow(pkg.getId(), taskId);
+        if (!authService.isLeader(actor) && (current.getCreatedBy() == null || !current.getCreatedBy().equals(actor.getId()))) {
+            throw new DomainException(
+                    ErrorCode.FORBIDDEN,
+                    HttpStatus.FORBIDDEN,
+                    "Chỉ Admin hoặc người tạo đầu việc mới có quyền xóa."
+            );
+        }
         taskRepository.delete(current);
         return Map.of("deletedTaskId", taskId, "bidPackageId", pkg.getId());
     }

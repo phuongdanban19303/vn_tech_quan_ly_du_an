@@ -363,13 +363,12 @@ public class DailyTasksService {
         UserEntity actor = authService.requireAuthenticated(null);
         DailyTaskEntity current = getOrThrow(taskId);
         boolean allowed = authService.isLeader(actor)
-                || ((current.getAssigneeId() == null || current.getAssigneeId().isBlank())
-                        && actor.getId().equals(current.getCreatedBy()));
+                || (current.getCreatedBy() != null && actor.getId().equals(current.getCreatedBy()));
         if (!allowed) {
             throw new DomainException(
                     ErrorCode.FORBIDDEN,
                     HttpStatus.FORBIDDEN,
-                    "Chỉ Leader mới được xóa công việc hàng ngày đã giao."
+                    "Chỉ Admin hoặc người tạo công việc mới có quyền xóa."
             );
         }
         dailyTaskRepository.delete(current);

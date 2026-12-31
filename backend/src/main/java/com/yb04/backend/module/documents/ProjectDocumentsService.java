@@ -9,6 +9,7 @@ import com.yb04.backend.entity.ConstructionTaskEntity;
 import com.yb04.backend.entity.DeliveryBatchEntity;
 import com.yb04.backend.entity.ProcurementBatchEntity;
 import com.yb04.backend.entity.ProjectDocumentEntity;
+import org.springframework.http.HttpStatus;
 import com.yb04.backend.entity.ProjectEntity;
 import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
@@ -416,9 +417,18 @@ public class ProjectDocumentsService {
 
     @Transactional
     public Map<String, Object> delete(String docId) {
-        authService.assertLeader();
+        UserEntity actor = authService.requireAuthenticated(null);
         ProjectDocumentEntity current = documentRepository.findById(docId)
                 .orElseThrow(() -> DomainException.notFound(ErrorCode.ENTITY_NOT_FOUND, "Không tìm thấy tài liệu \"" + docId + "\"."));
+        boolean allowed = authService.isLeader(actor)
+                || (current.getCreatedBy() != null && current.getCreatedBy().equals(actor.getId()));
+        if (!allowed) {
+            throw new DomainException(
+                    ErrorCode.FORBIDDEN,
+                    HttpStatus.FORBIDDEN,
+                    "Chỉ Admin hoặc người tạo tài liệu mới có quyền xóa."
+            );
+        }
         documentRepository.delete(current);
         return Map.of("deletedDocumentId", docId);
     }

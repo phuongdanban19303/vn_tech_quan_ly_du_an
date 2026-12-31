@@ -13,11 +13,13 @@ export default function AttachmentChip({
   label = null,
   hideApproval = false
 }) {
-  const { isLeader, canModifyDoc, onToggleAttachmentApproval, onRemoveAttachment } = useAuth();
+  const { currentUser, isLeader, canModifyDoc, onToggleAttachmentApproval, onRemoveAttachment } = useAuth();
   const { openFileViewer } = useFileViewer();
   const confirm = useConfirm();
   const locked = isDocumentApprovedLocked(file);
   const modifyCheck = canModifyDoc(file, ownerAssigneeId);
+  const isUploader = Boolean(file?.uploadedBy && currentUser?.id && file.uploadedBy === currentUser.id);
+  const canDeleteFile = Boolean(onRemoveAttachment) && (isLeader || (modifyCheck.allowed && isUploader));
   const isHardCopy = file?.fileType === 'HARD_COPY' || file?.storageRef === 'hardcopy://physical';
 
   return (
@@ -73,7 +75,7 @@ export default function AttachmentChip({
         </button>
       )}
 
-      {modifyCheck.allowed && onRemoveAttachment && (
+      {canDeleteFile && (
         <button
           type="button"
           onClick={async () => {
