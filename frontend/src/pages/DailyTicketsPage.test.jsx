@@ -64,9 +64,17 @@ describe('SPEC-031 F3: DailyTicketsPage square grid, center + watermark, drop-to
     const onUpdateTicket = vi.fn().mockResolvedValue({});
     renderPage({ onCreateTaskFromTicket, onUpdateTicket });
 
-    // Top-right "Tạo Ticket" button & center "+" watermark (no extra grid tile)
+    // Top-right "Tạo Ticket" button, no center "+" watermark, and floating zoom controls
     expect(screen.getByRole('button', { name: /Tạo Ticket/i })).toBeInTheDocument();
-    expect(screen.getByTestId('ticket-drop-watermark')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-drop-watermark')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Đặt lại mức thu phóng 100%/i })).toHaveTextContent('100%');
+
+    // Zoom out updates percentage and Masonry columns
+    fireEvent.click(screen.getByRole('button', { name: /Thu nhỏ lưới Ticket/i }));
+    expect(screen.getByRole('button', { name: /Đặt lại mức thu phóng 100%/i })).toHaveTextContent('75%');
+    expect(screen.getByTestId('ticket-masonry-board').className).toContain('lg:columns-5');
+    fireEvent.click(screen.getByRole('button', { name: /Đặt lại mức thu phóng 100%/i }));
+    expect(screen.getByTestId('ticket-masonry-board').className).toContain('lg:columns-4');
 
     // Converted ticket card has dimmed styling, shows "Đã tạo công việc bởi" + Eye icon & yellow "Tạo tiếp công việc" button
     const convertedCard = screen.getByTestId('ticket-card-tk-2');
