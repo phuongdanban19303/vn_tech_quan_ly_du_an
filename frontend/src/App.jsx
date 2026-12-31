@@ -297,15 +297,12 @@ export default function App() {
         }
         return;
       }
-      if (tab === 'daily_tickets') {
-        const dailyTickets = await backendAdapter.fetchDailyTickets();
-        store.mergeSlice({ dailyTickets });
-        refresh();
-        return;
-      }
-      if (tab === 'daily_tasks' || tab === 'my_daily_tasks' || tab === 'daily_overview' || tab === 'daily_documents') {
-        const dailyTasks = await backendAdapter.fetchDailyTasks();
-        store.mergeSlice({ dailyTasks });
+      if (tab === 'daily_tickets' || tab === 'daily_tasks' || tab === 'my_daily_tasks' || tab === 'daily_overview' || tab === 'daily_documents') {
+        const [dailyTasks, dailyTickets] = await Promise.all([
+          backendAdapter.fetchDailyTasks(),
+          backendAdapter.fetchDailyTickets().catch(() => [])
+        ]);
+        store.mergeSlice({ dailyTasks, dailyTickets });
         refresh();
         return;
       }
@@ -1804,6 +1801,7 @@ export default function App() {
           {effectiveTab === 'daily_tickets' && (
             <DailyTicketsPage
               tickets={state.dailyTickets || []}
+              dailyTasks={state.dailyTasks || []}
               users={state.users}
               searchQuery={searchQuery}
               onRefreshTickets={() => loadRouteData('daily_tickets', '')}
@@ -1858,6 +1856,7 @@ export default function App() {
           {effectiveTab === 'daily_tasks' && (
             <DailyTasksPage
               tasks={state.dailyTasks || []}
+              dailyTickets={state.dailyTickets || []}
               users={state.users}
               searchQuery={searchQuery}
               onRefreshTasks={() => loadRouteData('daily_tasks', '')}

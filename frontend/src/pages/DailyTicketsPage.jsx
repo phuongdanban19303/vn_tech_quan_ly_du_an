@@ -26,7 +26,8 @@ import {
 } from '../domain/daily-tickets.js';
 import {
   DAILY_TASK_PRIORITIES,
-  DAILY_TASK_PRIORITY_LABELS
+  DAILY_TASK_PRIORITY_LABELS,
+  DAILY_TASK_STATUS_LABELS
 } from '../domain/daily-tasks.js';
 import { prepareUploadedFilePayload, resolveFilePreviewUrl } from '../utils/fileStorage.js';
 import { formatVnDateTime } from '../utils/biddingFormatters.js';
@@ -36,6 +37,7 @@ import {
   nowDatetimeLocalVn
 } from '../utils/dateTimeDefaults.js';
 import DateTimeInput from '../components/Common/DateTimeInput.jsx';
+import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
 import DailyHandoverDocsSection from '../components/DailyTasks/DailyHandoverDocsSection.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
@@ -87,8 +89,28 @@ function renderFileTypeIcon(fileName) {
   return <FileText className="w-3.5 h-3.5 text-indigo-600 shrink-0" />;
 }
 
+const TASK_STATUS_BADGE_CLS = Object.freeze({
+  backlog: 'bg-slate-100 text-slate-700 border-slate-200',
+  in_progress: 'bg-amber-50 text-amber-800 border-amber-200',
+  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  cancelled: 'bg-rose-50 text-rose-700 border-rose-200'
+});
+
+function formatLinkedCreatorsSummary(linkedTasks) {
+  if (!Array.isArray(linkedTasks) || linkedTasks.length === 0) return '';
+  const counts = new Map();
+  for (const lt of linkedTasks) {
+    const name = String(lt?.createdByName || 'Nhân sự').trim();
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([name, count]) => (count > 1 ? `${name} (${count})` : name))
+    .join(', ');
+}
+
 export default function DailyTicketsPage({
   tickets = [],
+  dailyTasks = [],
   users = [],
   loading = false,
   searchQuery = '',
@@ -105,6 +127,14 @@ export default function DailyTicketsPage({
   const activeUsers = useMemo(
     () => (Array.isArray(users) ? users.filter((u) => u && u.active !== false) : []),
     [users]
+  );
+  const userMap = useMemo(
+    () => new Map((Array.isArray(users) ? users : []).filter(Boolean).map((u) => [u.id, u])),
+    [users]
+  );
+  const dailyTaskMap = useMemo(
+    () => new Map((Array.isArray(dailyTasks) ? dailyTasks : []).filter(Boolean).map((t) => [t.id, t])),
+    [dailyTasks]
   );
 
   const previewFile = useCallback(
@@ -574,23 +604,11 @@ export default function DailyTicketsPage({
                   }`}
                 >
                   <div className="space-y-2">
-                    {/* Card Header: Code + Status + Edit Pencil & Delete */}
+                    {/* Card Header: Row 1 = Code (left) + Edit/Delete icons (right) — never overlaps */}
                     <div className="flex items-center justify-between gap-1.5 text-xs">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 font-mono text-[10px] font-bold shrink-0">
-                          {ticket.code}
-                        </span>
-                        {hasTasks ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
-                            <CheckCircle2 className="w-2.5 h-2.5" />
-                            {linkedTasks.length} việc
-                          </span>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold shrink-0">
-                            ● Mới
-                          </span>
-                        )}
-                      </div>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 font-mono text-[10px] font-bold truncate">
+                        {ticket.code}
+                      </span>
 
                       {canManage && (
                         <div className="flex items-center gap-0.5 shrink-0">
@@ -620,11 +638,23 @@ export default function DailyTicketsPage({
                       )}
                     </div>
 
-                    {/* Author & timestamp */}
-                    <div className="text-[11px] text-slate-500 truncate">
-                      <strong className="text-slate-800">{ticket.createdByName || 'Thành viên'}</strong>
-                      {' · '}
-                      {formatVnDateTime(ticket.createdAt) || ticket.createdAt || '—'}
+                    {/* Row 2: Author + Status badge + timestamp */}
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
+                      <span className="truncate">
+                        <strong className="text-slate-800">{ticket.createdByName || 'Thành viên'}</strong>
+                        {' · '}
+                        {formatVnDateTime(ticket.createdAt) || ticket.createdAt || '—'}
+                      </span>
+                      {hasTasks ? (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          {linkedTasks.length} việc
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold shrink-0">
+                          ● Mới
+                        </span>
+                      )}
                     </div>
 
                     {/* Image thumbnails (keeps full visual preview height) */}
@@ -682,21 +712,28 @@ export default function DailyTicketsPage({
                     )}
                   </div>
 
-                  {/* Footer: Creator summary + Eye button + '+ Tạo công việc' / '+ Tạo tiếp công việc' */}
+                  {/* Footer: Full creators summary + Eye button + single-line action button */}
                   <div className="pt-2 border-t border-slate-100 space-y-1.5">
                     {hasTasks && (
-                      <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700">
-                        <span className="truncate">
-                          Đã tạo công việc bởi{' '}
-                          <strong className="text-emerald-700">
-                            {Array.from(new Set(linkedTasks.map((lt) => lt.createdByName || 'Nhân sự'))).join(', ')}
-                          </strong>
+                      <div className="flex items-start justify-between gap-1.5 text-[11px] text-slate-700">
+                        <span className="leading-snug break-words min-w-0">
+                          {zoomConfig.compact ? (
+                            <>
+                              <span className="text-emerald-700 font-semibold">✓ </span>
+                              <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks)}</strong>
+                            </>
+                          ) : (
+                            <>
+                              Đã tạo công việc bởi{' '}
+                              <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks)}</strong>
+                            </>
+                          )}
                         </span>
                         <button
                           type="button"
                           onClick={() => setViewingLinkedTasksTicket(ticket)}
                           aria-label={`Xem công việc đã tạo từ ${ticket.code}`}
-                          title="Xem danh sách công việc đã tạo từ Ticket này"
+                          title="Xem chi tiết công việc đã tạo từ Ticket này"
                           className="p-1 rounded-md text-slate-500 hover:text-blue-700 hover:bg-blue-50 shrink-0 cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -707,14 +744,16 @@ export default function DailyTicketsPage({
                     <button
                       type="button"
                       onClick={() => handleOpenConvertModal(ticket)}
-                      className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg ${zoomConfig.compact ? 'text-[11px]' : 'text-xs'} font-semibold cursor-pointer transition ${
+                      className={`w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg whitespace-nowrap ${zoomConfig.compact ? 'text-[11px]' : 'text-xs'} font-semibold cursor-pointer transition ${
                         hasTasks
                           ? 'bg-amber-400 hover:bg-amber-500 text-amber-950 border border-amber-500/60'
                           : 'bg-blue-600 hover:bg-blue-700 text-white'
                       }`}
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      {hasTasks ? 'Tạo tiếp công việc' : 'Tạo công việc'}
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      {hasTasks
+                        ? (zoomConfig.compact ? 'Tạo tiếp' : 'Tạo tiếp công việc')
+                        : 'Tạo công việc'}
                     </button>
                   </div>
                 </div>
@@ -1046,28 +1085,16 @@ export default function DailyTicketsPage({
                 </div>
               </div>
 
-              {/* Assignees */}
+              {/* Assignees — using the exact same TaskAssigneeTabs UI as DailyTasksPage */}
               <div>
-                <div className="text-xs font-semibold text-slate-700 mb-1.5">Người thực hiện</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {activeUsers.map((u) => {
-                    const selected = taskForm.assigneeIds.includes(u.id);
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => handleToggleTaskAssignee(u.id)}
-                        className={`px-2.5 py-1 rounded-full border text-xs font-medium cursor-pointer transition ${
-                          selected
-                            ? 'bg-blue-600 border-blue-600 text-white'
-                            : 'bg-white border-slate-200 text-slate-700 hover:border-blue-300'
-                        }`}
-                      >
-                        {u.fullName}
-                      </button>
-                    );
-                  })}
-                </div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Người thực hiện (có thể chọn nhiều người)
+                </label>
+                <TaskAssigneeTabs
+                  users={activeUsers}
+                  assigneeIds={taskForm.assigneeIds}
+                  onChangeAssigneeIds={(ids) => setTaskForm((prev) => ({ ...prev, assigneeIds: ids }))}
+                />
               </div>
 
               {/* Description */}
@@ -1155,7 +1182,7 @@ export default function DailyTicketsPage({
           </form>
         </div>
       )}
-      {/* Modal 3: View Linked Tasks created from a Ticket (opened via Eye icon) */}
+      {/* Modal 3: Detailed Inspector for Linked Tasks created from a Ticket (opened via Eye icon) */}
       {viewingLinkedTasksTicket && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
@@ -1163,15 +1190,16 @@ export default function DailyTicketsPage({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+            className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
           >
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Công việc đã tạo từ Ticket {viewingLinkedTasksTicket.code}
+                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                  Chi tiết Công việc đã tạo từ Ticket {viewingLinkedTasksTicket.code}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Tổng {(viewingLinkedTasksTicket.linkedTasks || []).length} công việc
+                  Tổng {(viewingLinkedTasksTicket.linkedTasks || []).length} công việc · Người tạo Ticket:{' '}
+                  <strong className="text-slate-700">{viewingLinkedTasksTicket.createdByName || 'Thành viên'}</strong>
                 </p>
               </div>
               <button
@@ -1182,25 +1210,113 @@ export default function DailyTicketsPage({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 space-y-2 max-h-[65vh] overflow-y-auto">
-              {(viewingLinkedTasksTicket.linkedTasks || []).map((lt, idx) => (
-                <div
-                  key={`${lt.taskId || idx}`}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1"
-                >
-                  <div className="text-xs font-bold text-slate-900">{lt.taskTitle || 'Công việc hàng ngày'}</div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
-                    <span>
-                      Người tạo: <strong className="text-emerald-700">{lt.createdByName || 'Nhân sự'}</strong>
-                    </span>
-                    {lt.createdAt && (
-                      <span>Thời gian: {formatVnDateTime(lt.createdAt) || lt.createdAt}</span>
+            <div className="p-4 space-y-3 overflow-y-auto">
+              {(viewingLinkedTasksTicket.linkedTasks || []).map((lt, idx) => {
+                const fullTask = lt.taskId ? dailyTaskMap.get(lt.taskId) : null;
+                const statusKey = fullTask?.status || 'in_progress';
+                const statusLabel = DAILY_TASK_STATUS_LABELS[statusKey] || statusKey;
+                const statusCls = TASK_STATUS_BADGE_CLS[statusKey] || TASK_STATUS_BADGE_CLS.backlog;
+                const priorityKey = fullTask?.priority || DAILY_TASK_PRIORITIES.MEDIUM;
+                const priorityLabel = DAILY_TASK_PRIORITY_LABELS[priorityKey] || 'Trung bình';
+                const assigneeIds = Array.isArray(fullTask?.assigneeIds) && fullTask.assigneeIds.length > 0
+                  ? fullTask.assigneeIds
+                  : [fullTask?.assigneeId, fullTask?.secondaryAssigneeId].filter(Boolean);
+                const assigneeNames = assigneeIds
+                  .map((uid) => userMap.get(uid)?.fullName || uid)
+                  .filter(Boolean);
+                const taskAttachments = Array.isArray(fullTask?.attachments) ? fullTask.attachments : [];
+                const handoverDocs = Array.isArray(fullTask?.handoverDocs) ? fullTask.handoverDocs : [];
+
+                return (
+                  <div
+                    key={`${lt.taskId || idx}`}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-bold text-sm text-slate-900">
+                        {fullTask?.title || lt.taskTitle || 'Công việc hàng ngày'}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${statusCls}`}>
+                          {statusLabel}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                          priorityKey === DAILY_TASK_PRIORITIES.URGENT
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}>
+                          {priorityLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                      <span>
+                        Người tạo việc: <strong className="text-emerald-700">{lt.createdByName || 'Nhân sự'}</strong>
+                      </span>
+                      <span>
+                        Người thực hiện:{' '}
+                        <strong className="text-slate-900">
+                          {assigneeNames.length > 0 ? assigneeNames.join(', ') : 'Chờ nhận việc'}
+                        </strong>
+                      </span>
+                      {(fullTask?.createdDate || lt.createdAt) && (
+                        <span>Bắt đầu: {formatVnDateTime(fullTask?.createdDate || lt.createdAt)}</span>
+                      )}
+                      {fullTask?.dueDate && (
+                        <span className="font-semibold text-slate-800">
+                          Hạn: {formatVnDateTime(fullTask.dueDate)}
+                        </span>
+                      )}
+                    </div>
+
+                    {fullTask?.description && (
+                      <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-700 whitespace-pre-wrap">
+                        {fullTask.description}
+                      </div>
+                    )}
+
+                    {fullTask?.resultNote && (
+                      <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-1.5 text-[11px] text-emerald-900">
+                        <strong>Kết quả:</strong> {fullTask.resultNote}
+                      </div>
+                    )}
+
+                    {handoverDocs.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="font-semibold text-slate-600">Giấy tờ nhận lại:</span>
+                        {handoverDocs.map((doc, dIdx) => (
+                          <span
+                            key={doc.id || dIdx}
+                            className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700"
+                          >
+                            {doc.name || 'Giấy tờ'} ({doc.received ? 'Đã nhận' : 'Chưa nhận'})
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {taskAttachments.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-[11px] font-semibold text-slate-600">Tệp đính kèm:</span>
+                        {taskAttachments.map((att, aIdx) => (
+                          <button
+                            key={att.id || `${att.fileName}-${aIdx}`}
+                            type="button"
+                            onClick={() => previewFile(att)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[11px] text-slate-700 cursor-pointer"
+                          >
+                            {renderFileTypeIcon(att.fileName)}
+                            <span className="max-w-[180px] truncate">{att.fileName || 'Tệp đính kèm'}</span>
+                          </button>
+                        ))}
+                      </div>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
-            <div className="px-5 py-3 border-t border-slate-100 flex justify-end">
+            <div className="px-5 py-3 border-t border-slate-100 flex justify-end shrink-0">
               <button
                 type="button"
                 onClick={() => setViewingLinkedTasksTicket(null)}

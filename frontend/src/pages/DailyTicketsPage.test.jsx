@@ -31,7 +31,8 @@ describe('SPEC-031 F3: DailyTicketsPage square grid, center + watermark, drop-to
       content: 'Kiểm tra công nợ đợt 2 Inox Tiến Thọ.',
       attachments: [],
       linkedTasks: [
-        { taskId: 'dt-1', taskTitle: 'Đối chiếu công nợ đợt 2', createdBy: 'u2', createdByName: 'Ngọc Điệp', createdAt: '2026-12-31T08:25:00+07:00' }
+        { taskId: 'dt-1', taskTitle: 'Đối chiếu công nợ đợt 2', createdBy: 'u2', createdByName: 'Ngọc Điệp', createdAt: '2026-12-31T08:25:00+07:00' },
+        { taskId: 'dt-2', taskTitle: 'Xuất hóa đơn VAT', createdBy: 'u1', createdByName: 'Nguyễn Văn Minh', createdAt: '2026-12-31T08:30:00+07:00' }
       ],
       createdBy: 'u1',
       createdByName: 'Nguyễn Văn Minh',
@@ -46,6 +47,18 @@ describe('SPEC-031 F3: DailyTicketsPage square grid, center + watermark, drop-to
           <ConfirmProvider>
             <DailyTicketsPage
               tickets={tickets}
+              dailyTasks={[
+                {
+                  id: 'dt-1',
+                  title: 'Đối chiếu công nợ đợt 2',
+                  description: 'Kiểm tra bảng kê đối chiếu với Inox Tiến Thọ',
+                  status: 'in_progress',
+                  priority: 'urgent',
+                  assigneeIds: ['u2'],
+                  createdDate: '2026-12-31T08:25:00+07:00',
+                  dueDate: '2026-12-31T17:00:00+07:00'
+                }
+              ]}
               users={users}
               onCreateTicket={vi.fn().mockResolvedValue({})}
               onUpdateTicket={vi.fn().mockResolvedValue({})}
@@ -83,9 +96,11 @@ describe('SPEC-031 F3: DailyTicketsPage square grid, center + watermark, drop-to
     expect(screen.queryByText('Đối chiếu công nợ đợt 2')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tạo tiếp công việc/i }).className).toContain('bg-amber-400');
 
-    // Click Eye icon to inspect linked tasks popup
+    // Click Eye icon to inspect FULL task details in popup
     fireEvent.click(screen.getByRole('button', { name: /Xem công việc đã tạo từ TK-202612-002/i }));
     expect(screen.getByText('Đối chiếu công nợ đợt 2')).toBeInTheDocument();
+    expect(screen.getByText('Kiểm tra bảng kê đối chiếu với Inox Tiến Thọ')).toBeInTheDocument();
+    expect(screen.getByText(/Khẩn cấp/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Đóng$/i }));
 
     // Edit pencil button on own ticket (tk-1)
