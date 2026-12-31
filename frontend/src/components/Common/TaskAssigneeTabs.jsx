@@ -1,5 +1,6 @@
 import React from 'react';
 import { UserPlus, Users, X } from 'lucide-react';
+import UserAvatar from './UserAvatar.jsx';
 
 /**
  * Multi-assignee selector supporting any number of assignees (no 2-person limit).
@@ -59,8 +60,9 @@ export default function TaskAssigneeTabs({
             return (
               <span
                 key={uid}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-semibold"
+                className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-semibold"
               >
+                <UserAvatar name={user?.fullName || label} size="sm" />
                 <span className="text-blue-500 font-bold">#{idx + 1}</span>
                 <span>{label}</span>
                 {!isDisabled && (

@@ -3,6 +3,7 @@ import { Bell, CheckCheck, Menu, Search, LogOut, ShieldCheck, UserCheck, X } fro
 import { SYSTEM_ROLE_LABELS } from '../../domain/auth-rbac.js';
 import { formatNotificationMeta } from '../../domain/notifications.js';
 import { formatVnDateTime } from '../../utils/biddingFormatters.js';
+import UserAvatar from '../Common/UserAvatar.jsx';
 
 function formatNotificationMessageDates(message) {
   if (!message) return '';
@@ -258,12 +259,8 @@ export default function Topbar({
 
         {currentUser && (
           <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-            <div className="flex items-center gap-1.5">
-              {isLeader ? (
-                <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
-              ) : (
-                <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              )}
+            <div className="flex items-center gap-2">
+              <UserAvatar name={currentUser.fullName} size="lg" />
               <div className="text-left leading-tight">
                 <div className="text-xs font-semibold text-slate-800 max-w-[130px] truncate">
                   {currentUser.fullName}

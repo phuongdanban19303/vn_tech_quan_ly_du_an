@@ -24,6 +24,7 @@ import { useFileViewer } from '../contexts/FileViewerContext.jsx';
 import { useConfirm } from '../contexts/ConfirmContext.jsx';
 import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
+import UserAvatar from '../components/Common/UserAvatar.jsx';
 import DateTimeInput from '../components/Common/DateTimeInput.jsx';
 import { formatVnDateTime } from '../utils/biddingFormatters.js';
 import {
@@ -769,17 +770,22 @@ export default function DailyTasksPage({
                         {deadlineBadge.label}
                       </span>
                     )}
-                    <span>
-                      Người thực hiện:{' '}
-                      <strong className="text-slate-700">
-                        {(() => {
-                          const ids = getTaskAssignees(task);
-                          if (ids.length === 0) return 'Chờ nhận việc';
-                          return ids
-                            .map((uid, i) => userMap.get(uid)?.fullName || (i === 0 ? task.assigneeName : i === 1 ? task.secondaryAssigneeName : null) || uid)
-                            .join(' & ');
-                        })()}
-                      </strong>
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <span>Người thực hiện:</span>
+                      {(() => {
+                        const ids = getTaskAssignees(task);
+                        if (ids.length === 0) return <strong className="text-slate-700">Chờ nhận việc</strong>;
+                        return ids.map((uid, i) => {
+                          const name = userMap.get(uid)?.fullName || (i === 0 ? task.assigneeName : i === 1 ? task.secondaryAssigneeName : null) || uid;
+                          return (
+                            <span key={uid} className="inline-flex items-center gap-1 font-semibold text-slate-800">
+                              <UserAvatar name={name} size="xs" />
+                              <span>{name}</span>
+                              {i < ids.length - 1 && <span className="text-slate-400">&amp;</span>}
+                            </span>
+                          );
+                        });
+                      })()}
                     </span>
                   </div>
 
@@ -1222,7 +1228,8 @@ export default function DailyTasksPage({
                         <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono text-[10px] font-bold">
                           {ticketCode}
                         </span>
-                        <span className="text-slate-700">
+                        <span className="inline-flex items-center gap-1 text-slate-700">
+                          <UserAvatar name={ticketAuthor} size="xs" />
                           <strong className="text-slate-900">{ticketAuthor}</strong>
                         </span>
                         {ticketCreatedAt && (

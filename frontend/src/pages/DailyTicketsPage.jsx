@@ -38,6 +38,7 @@ import {
 } from '../utils/dateTimeDefaults.js';
 import DateTimeInput from '../components/Common/DateTimeInput.jsx';
 import TaskAssigneeTabs from '../components/Common/TaskAssigneeTabs.jsx';
+import UserAvatar from '../components/Common/UserAvatar.jsx';
 import DailyHandoverDocsSection from '../components/DailyTasks/DailyHandoverDocsSection.jsx';
 import PaginationBar from '../components/Common/PaginationBar.jsx';
 import { usePagination } from '../hooks/usePagination.js';
@@ -655,12 +656,12 @@ export default function DailyTicketsPage({
                       )}
                     </div>
 
-                    {/* Row 2: Author + Status badge + timestamp */}
+                    {/* Row 2: Author with Avatar + Status badge + timestamp */}
                     <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
-                      <span className="truncate">
-                        <strong className="text-slate-800">{ticket.createdByName || 'Thành viên'}</strong>
-                        {' · '}
-                        {formatVnDateTime(ticket.createdAt) || ticket.createdAt || '—'}
+                      <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                        <UserAvatar name={ticket.createdByName || 'Thành viên'} size="sm" />
+                        <strong className="text-slate-800 truncate">{ticket.createdByName || 'Thành viên'}</strong>
+                        <span className="shrink-0">· {formatVnDateTime(ticket.createdAt) || ticket.createdAt || '—'}</span>
                       </span>
                       {hasTasks ? (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
@@ -732,19 +733,27 @@ export default function DailyTicketsPage({
                   {/* Footer: Full creators summary + Eye button + single-line action button */}
                   <div className="pt-2 border-t border-slate-100 space-y-1.5">
                     {hasTasks && (
-                      <div className="flex items-start justify-between gap-1.5 text-[11px] text-slate-700">
-                        <span className="leading-snug break-words min-w-0">
-                          {zoomConfig.compact ? (
-                            <>
-                              <span className="text-emerald-700 font-semibold">✓ </span>
+                      <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700">
+                        <span className="inline-flex items-center gap-1.5 leading-snug break-words min-w-0">
+                          <UserAvatar
+                            name={(() => {
+                              const firstLt = linkedTasks[0];
+                              const ft = firstLt?.taskId ? dailyTaskMap.get(firstLt.taskId) : null;
+                              const firstUid = (Array.isArray(ft?.assigneeIds) && ft.assigneeIds[0]) || ft?.assigneeId;
+                              return (firstUid && userMap.get(firstUid)?.fullName) || firstLt?.createdByName || 'Nhân sự';
+                            })()}
+                            size="xs"
+                          />
+                          <span className="min-w-0 break-words">
+                            {zoomConfig.compact ? (
                               <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap)}</strong>
-                            </>
-                          ) : (
-                            <>
-                              Đã tạo công việc bởi{' '}
-                              <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap)}</strong>
-                            </>
-                          )}
+                            ) : (
+                              <>
+                                Đã tạo công việc bởi{' '}
+                                <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap)}</strong>
+                              </>
+                            )}
+                          </span>
                         </span>
                         <button
                           type="button"
