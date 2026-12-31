@@ -732,40 +732,35 @@ export default function DailyTicketsPage({
 
                   {/* Footer: Full creators summary + Eye button + single-line action button */}
                   <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                    {hasTasks && (
-                      <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700">
-                        <span className="inline-flex items-center gap-1.5 leading-snug break-words min-w-0">
-                          <UserAvatar
-                            name={(() => {
-                              const firstLt = linkedTasks[0];
-                              const ft = firstLt?.taskId ? dailyTaskMap.get(firstLt.taskId) : null;
-                              const firstUid = (Array.isArray(ft?.assigneeIds) && ft.assigneeIds[0]) || ft?.assigneeId;
-                              return (firstUid && userMap.get(firstUid)?.fullName) || firstLt?.createdByName || 'Nhân sự';
-                            })()}
-                            size="xs"
-                          />
-                          <span className="min-w-0 break-words">
-                            {zoomConfig.compact ? (
-                              <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap)}</strong>
-                            ) : (
-                              <>
-                                Đã tạo công việc bởi{' '}
-                                <strong className="text-emerald-700">{formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap)}</strong>
-                              </>
+                    {hasTasks && (() => {
+                      const firstLt = linkedTasks[0];
+                      const ft = firstLt?.taskId ? dailyTaskMap.get(firstLt.taskId) : null;
+                      const firstUid = (Array.isArray(ft?.assigneeIds) && ft.assigneeIds[0]) || ft?.assigneeId;
+                      const firstPersonName = (firstUid && userMap.get(firstUid)?.fullName) || firstLt?.createdByName || 'Nhân sự';
+                      const summaryText = formatLinkedCreatorsSummary(linkedTasks, dailyTaskMap, userMap);
+                      return (
+                        <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700">
+                          <div className="flex flex-wrap items-center gap-1 min-w-0 leading-snug">
+                            {!zoomConfig.compact && (
+                              <span className="text-slate-500 shrink-0">Đã tạo bởi:</span>
                             )}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setViewingLinkedTasksTicket(ticket)}
-                          aria-label={`Xem công việc đã tạo từ ${ticket.code}`}
-                          title="Xem chi tiết công việc đã tạo từ Ticket này"
-                          className="p-1 rounded-md text-slate-500 hover:text-blue-700 hover:bg-blue-50 shrink-0 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
+                            <span className="inline-flex items-center gap-1 min-w-0">
+                              <UserAvatar name={firstPersonName} size="xs" />
+                              <strong className="text-emerald-700 truncate">{summaryText}</strong>
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setViewingLinkedTasksTicket(ticket)}
+                            aria-label={`Xem công việc đã tạo từ ${ticket.code}`}
+                            title="Xem chi tiết công việc đã tạo từ Ticket này"
+                            className="p-1 rounded-md text-slate-500 hover:text-blue-700 hover:bg-blue-50 shrink-0 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })()}
 
                     <button
                       type="button"
