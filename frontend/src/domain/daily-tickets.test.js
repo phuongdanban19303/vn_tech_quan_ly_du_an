@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   DAILY_TICKET_FILTERS,
   createDailyTicket,
+  extractMentionQueryAtCursor,
   filterDailyTickets,
-  linkTaskToDailyTicket
+  linkTaskToDailyTicket,
+  normalizeMentionSearch,
+  splitContentWithMentions
 } from './daily-tickets.js';
 
 describe('SPEC-031 F2: daily-tickets pure domain', () => {
@@ -64,5 +67,17 @@ describe('SPEC-031 F2: daily-tickets pure domain', () => {
     expect(filterDailyTickets(all, { statusFilter: DAILY_TICKET_FILTERS.OPEN })).toHaveLength(1);
     expect(filterDailyTickets(all, { statusFilter: DAILY_TICKET_FILTERS.CONVERTED })).toHaveLength(1);
     expect(filterDailyTickets(all, { query: 'hải sơn' })).toHaveLength(1);
+  });
+
+  it('detects @mention token at cursor (ignoring emails) and splits highlighted mention segments', () => {
+    expect(extractMentionQueryAtCursor('Nhờ @diep', 9)).toEqual({ start: 4, end: 9, query: 'diep' });
+    expect(extractMentionQueryAtCursor('abc@gmail.com', 13)).toBeNull();
+    expect(normalizeMentionSearch('Ngọc Điệp')).toBe('ngoc diep');
+
+    const segments = splitContentWithMentions(
+      'Nhờ @Ngọc Điệp gửi hợp đồng cho @Duy Phương nhé',
+      [{ fullName: 'Ngọc Điệp' }, { fullName: 'Duy Phương' }]
+    );
+    expect(segments.filter((s) => s.isMention).map((s) => s.text)).toEqual(['@Ngọc Điệp', '@Duy Phương']);
   });
 });

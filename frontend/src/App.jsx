@@ -1408,7 +1408,9 @@ export default function App() {
             if (item.projectId) {
               setActiveProjectId(item.projectId);
             }
-            if (item.targetType === 'daily_task' || item.targetType === 'DAILY') {
+            if (item.targetType === 'daily_ticket') {
+              setActiveTab('daily_tickets');
+            } else if (item.targetType === 'daily_task' || item.targetType === 'DAILY') {
               setActiveTab(leaderMode ? 'daily_tasks' : 'my_daily_tasks');
             } else if (item.targetType === 'project_task' || item.targetType === 'PROJECT_TASK') {
               setActiveTab('tasks');

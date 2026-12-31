@@ -38,6 +38,10 @@ public class DailyTicketEntity {
     @Column(name = "linked_tasks_json")
     private List<Map<String, Object>> linkedTasks = new ArrayList<>();
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "mentioned_user_ids_json")
+    private List<String> mentionedUserIds = new ArrayList<>();
+
     @Column(name = "created_by", length = 64)
     private String createdBy;
 
@@ -60,6 +64,8 @@ public class DailyTicketEntity {
     public void setAttachments(List<Map<String, Object>> attachments) { this.attachments = attachments != null ? attachments : new ArrayList<>(); }
     public List<Map<String, Object>> getLinkedTasks() { return linkedTasks; }
     public void setLinkedTasks(List<Map<String, Object>> linkedTasks) { this.linkedTasks = linkedTasks != null ? linkedTasks : new ArrayList<>(); }
+    public List<String> getMentionedUserIds() { return mentionedUserIds; }
+    public void setMentionedUserIds(List<String> mentionedUserIds) { this.mentionedUserIds = mentionedUserIds != null ? mentionedUserIds : new ArrayList<>(); }
     public String getCreatedBy() { return createdBy; }
     public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
     public String getCreatedByName() { return createdByName; }

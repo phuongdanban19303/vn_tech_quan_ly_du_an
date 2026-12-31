@@ -62,13 +62,14 @@ class DailyTicketsIntegrationTest {
                 .andReturn();
         String imgTicketId = objectMapper.readTree(imgRes.getResponse().getContentAsString()).path("data").path("id").asText();
 
-        // 3. Create text + file ticket
+        // 3. Create text + file + @mention ticket
         MvcResult noteRes = mockMvc.perform(post("/api/daily-tickets")
                         .header("Authorization", leaderBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "content": "Anh B yêu cầu gửi hợp đồng + xuất hóa đơn VAT",
+                                  "content": "@Ngọc Điệp Anh B yêu cầu gửi hợp đồng + xuất hóa đơn VAT",
+                                  "mentionedUserIds": ["u-tk-a"],
                                   "attachments": [
                                     {"fileName": "Hop_dong_anh_B.docx", "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "storageRef": "/uploads/hd.docx"}
                                   ]
@@ -76,6 +77,7 @@ class DailyTicketsIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.createdByName", is("Minh Sếp")))
+                .andExpect(jsonPath("$.data.mentionedUserIds[0]", is("u-tk-a")))
                 .andReturn();
         String noteTicketId = objectMapper.readTree(noteRes.getResponse().getContentAsString()).path("data").path("id").asText();
         String noteTicketCode = objectMapper.readTree(noteRes.getResponse().getContentAsString()).path("data").path("code").asText();
@@ -94,7 +96,7 @@ class DailyTicketsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.task.sourceTicketId", is(noteTicketId)))
                 .andExpect(jsonPath("$.data.task.sourceTicketCode", is(noteTicketCode)))
-                .andExpect(jsonPath("$.data.task.sourceTicketContent", is("Anh B yêu cầu gửi hợp đồng + xuất hóa đơn VAT")))
+                .andExpect(jsonPath("$.data.task.sourceTicketContent", is("@Ngọc Điệp Anh B yêu cầu gửi hợp đồng + xuất hóa đơn VAT")))
                 .andExpect(jsonPath("$.data.task.attachments", hasSize(1)))
                 .andExpect(jsonPath("$.data.ticket.linkedTasks", hasSize(1)))
                 .andExpect(jsonPath("$.data.ticket.linkedTasks[0].createdByName", is("Ngọc Điệp")));

@@ -22,7 +22,10 @@ import { isLeader as checkIsLeader } from '../domain/auth-rbac.js';
 import {
   DAILY_TICKET_FILTERS,
   canManageDailyTicket,
-  filterDailyTickets
+  extractMentionQueryAtCursor,
+  filterDailyTickets,
+  normalizeMentionSearch,
+  splitContentWithMentions
 } from '../domain/daily-tickets.js';
 import {
   DAILY_TASK_PRIORITIES,
@@ -181,8 +184,94 @@ export default function DailyTicketsPage({
   const [editingTicket, setEditingTicket] = useState(null);
   const [draftContent, setDraftContent] = useState('');
   const [draftAttachments, setDraftAttachments] = useState([]);
+  const [draftMentionedUserIds, setDraftMentionedUserIds] = useState([]);
+  const [mentionMatch, setMentionMatch] = useState(null); // { start, end, query }
+  const [mentionActiveIdx, setMentionActiveIdx] = useState(0);
   const [savingTicket, setSavingTicket] = useState(false);
   const modalFileInputRef = useRef(null);
+  const modalTextareaRef = useRef(null);
+
+  const mentionCandidates = useMemo(() => {
+    if (!mentionMatch) return [];
+    const normQuery = normalizeMentionSearch(mentionMatch.query);
+    return activeUsers.filter((u) => {
+      if (!normQuery) return true;
+      const normName = normalizeMentionSearch(u.fullName || '');
+      const normUsername = normalizeMentionSearch(u.username || '');
+      return normName.includes(normQuery) || normUsername.includes(normQuery);
+    });
+  }, [mentionMatch, activeUsers]);
+
+  const handleDraftContentChange = (e) => {
+    const nextVal = e.target.value;
+    const cursorPos = e.target.selectionStart ?? nextVal.length;
+    setDraftContent(nextVal);
+    const match = extractMentionQueryAtCursor(nextVal, cursorPos);
+    setMentionMatch(match);
+    setMentionActiveIdx(0);
+  };
+
+  const handleSelectMentionUser = (user) => {
+    if (!user || !mentionMatch) return;
+    const displayName = user.fullName || user.username || '';
+    const before = draftContent.slice(0, mentionMatch.start);
+    const after = draftContent.slice(mentionMatch.end);
+    const inserted = `@${displayName} `;
+    const nextVal = `${before}${inserted}${after}`;
+    const nextCursor = before.length + inserted.length;
+
+    setDraftContent(nextVal);
+    setDraftMentionedUserIds((prev) => (prev.includes(user.id) ? prev : [...prev, user.id]));
+    setMentionMatch(null);
+    setMentionActiveIdx(0);
+
+    requestAnimationFrame(() => {
+      const ta = modalTextareaRef.current;
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const handleTriggerMentionButton = () => {
+    const ta = modalTextareaRef.current;
+    const cursorPos = ta ? (ta.selectionStart ?? draftContent.length) : draftContent.length;
+    const before = draftContent.slice(0, cursorPos);
+    const after = draftContent.slice(cursorPos);
+    const needsSpace = before.length > 0 && !/\s$/.test(before);
+    const prefix = needsSpace ? ' @' : '@';
+    const nextVal = `${before}${prefix}${after}`;
+    const nextCursor = before.length + prefix.length;
+
+    setDraftContent(nextVal);
+    setMentionMatch({ start: nextCursor - 1, end: nextCursor, query: '' });
+    setMentionActiveIdx(0);
+
+    requestAnimationFrame(() => {
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const renderHighlightedContent = (text) => {
+    const segments = splitContentWithMentions(text, users);
+    if (segments.length === 0) return text;
+    return segments.map((seg, idx) => (
+      seg.isMention ? (
+        <span
+          key={`m-${idx}`}
+          className="inline-block px-1 py-0 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200/70"
+        >
+          {seg.text}
+        </span>
+      ) : (
+        <React.Fragment key={`t-${idx}`}>{seg.text}</React.Fragment>
+      )
+    ));
+  };
 
   // Convert to DailyTask Modal (when user clicks '+ Tạo công việc')
   const [convertingTicket, setConvertingTicket] = useState(null);
@@ -360,6 +449,8 @@ export default function DailyTicketsPage({
     setEditingTicket(null);
     setDraftContent('');
     setDraftAttachments([]);
+    setDraftMentionedUserIds([]);
+    setMentionMatch(null);
     setShowTicketModal(true);
   };
 
@@ -368,6 +459,8 @@ export default function DailyTicketsPage({
     setEditingTicket(ticket);
     setDraftContent(ticket.content || '');
     setDraftAttachments(Array.isArray(ticket.attachments) ? [...ticket.attachments] : []);
+    setDraftMentionedUserIds(Array.isArray(ticket.mentionedUserIds) ? [...ticket.mentionedUserIds] : []);
+    setMentionMatch(null);
     setShowTicketModal(true);
   };
 
@@ -394,23 +487,38 @@ export default function DailyTicketsPage({
       setErrorMsg('Vui lòng nhập nội dung ghi chú hoặc đính kèm ít nhất 1 ảnh/tệp.');
       return;
     }
+    // Derive mentionedUserIds from both explicit picks & @FullName still present in text
+    const resolvedMentionIds = Array.from(new Set([
+      ...draftMentionedUserIds.filter((uid) => {
+        const u = userMap.get(uid);
+        return !u?.fullName || trimmed.toLowerCase().includes(`@${u.fullName.toLowerCase()}`);
+      }),
+      ...activeUsers
+        .filter((u) => u?.fullName && trimmed.toLowerCase().includes(`@${u.fullName.toLowerCase()}`))
+        .map((u) => u.id)
+    ]));
+
     setSavingTicket(true);
     try {
       if (editingTicket) {
         await onUpdateTicket?.(editingTicket.id, {
           content: trimmed,
-          attachments: draftAttachments
+          attachments: draftAttachments,
+          mentionedUserIds: resolvedMentionIds
         });
       } else {
         await onCreateTicket?.({
           content: trimmed,
-          attachments: draftAttachments
+          attachments: draftAttachments,
+          mentionedUserIds: resolvedMentionIds
         });
       }
       setShowTicketModal(false);
       setEditingTicket(null);
       setDraftContent('');
       setDraftAttachments([]);
+      setDraftMentionedUserIds([]);
+      setMentionMatch(null);
     } catch (err) {
       setErrorMsg(err?.message || (editingTicket ? 'Không thể cập nhật Ticket.' : 'Không thể tạo Ticket.'));
     } finally {
@@ -705,10 +813,10 @@ export default function DailyTicketsPage({
                       </div>
                     )}
 
-                    {/* Note text (auto-fit height, no extra whitespace) */}
+                    {/* Note text (auto-fit height, highlighted @mentions) */}
                     {ticket.content && (
                       <div className={`${zoomConfig.compact ? 'text-[11px]' : 'text-xs'} text-slate-800 whitespace-pre-wrap leading-relaxed break-words`}>
-                        {ticket.content}
+                        {renderHighlightedContent(ticket.content)}
                       </div>
                     )}
 
@@ -868,19 +976,80 @@ export default function DailyTicketsPage({
                 </div>
               )}
 
-              <textarea
-                rows={4}
-                autoFocus
-                value={draftContent}
-                onChange={(e) => setDraftContent(e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                    handleSubmitTicketModal(e);
-                  }
-                }}
-                placeholder="Dán đoạn chat Zalo / điền tiêu đề hoặc ghi chú nhanh (không bắt buộc)..."
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 resize-y"
-              />
+              <div className="relative">
+                <textarea
+                  ref={modalTextareaRef}
+                  rows={4}
+                  autoFocus
+                  value={draftContent}
+                  onChange={handleDraftContentChange}
+                  onKeyDown={(e) => {
+                    if (mentionMatch && mentionCandidates.length > 0) {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setMentionActiveIdx((prev) => (prev + 1) % mentionCandidates.length);
+                        return;
+                      }
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setMentionActiveIdx((prev) => (prev - 1 + mentionCandidates.length) % mentionCandidates.length);
+                        return;
+                      }
+                      if (e.key === 'Enter' || e.key === 'Tab') {
+                        e.preventDefault();
+                        handleSelectMentionUser(mentionCandidates[mentionActiveIdx] || mentionCandidates[0]);
+                        return;
+                      }
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setMentionMatch(null);
+                        return;
+                      }
+                    }
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      handleSubmitTicketModal(e);
+                    }
+                  }}
+                  placeholder="Dán đoạn chat Zalo / điền ghi chú nhanh... Gõ @ để nhắc tên nhân sự"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 resize-y"
+                />
+
+                {mentionMatch && (
+                  <div
+                    role="listbox"
+                    aria-label="Gợi ý nhân sự được nhắc đến"
+                    className="mt-1 rounded-xl border border-slate-200 bg-white shadow-lg max-h-44 overflow-y-auto py-1 z-20"
+                  >
+                    {mentionCandidates.length === 0 ? (
+                      <div className="px-3 py-2 text-xs text-slate-400">Không tìm thấy nhân sự phù hợp</div>
+                    ) : (
+                      mentionCandidates.map((u, idx) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          role="option"
+                          aria-selected={idx === mentionActiveIdx}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleSelectMentionUser(u);
+                          }}
+                          className={`w-full px-3 py-1.5 flex items-center gap-2 text-left text-xs cursor-pointer transition ${
+                            idx === mentionActiveIdx
+                              ? 'bg-blue-50 text-blue-800 font-semibold'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <UserAvatar name={u.fullName} size="sm" />
+                          <span className="truncate">{u.fullName}</span>
+                          {u.username && (
+                            <span className="text-[10px] text-slate-400 ml-auto shrink-0">@{u.username}</span>
+                          )}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
 
               {uploadingDraftFiles && (
                 <div className="inline-flex items-center gap-1.5 text-xs text-blue-700 font-medium">
@@ -948,7 +1117,7 @@ export default function DailyTicketsPage({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div>
+                <div className="flex items-center gap-1.5">
                   <input
                     ref={modalFileInputRef}
                     type="file"
@@ -963,6 +1132,14 @@ export default function DailyTicketsPage({
                   >
                     <Paperclip className="w-3.5 h-3.5" />
                     Chọn ảnh / Word / PDF / Excel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTriggerMentionButton}
+                    title="Nhắc tên nhân sự (@)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    @ Nhắc tên
                   </button>
                 </div>
 

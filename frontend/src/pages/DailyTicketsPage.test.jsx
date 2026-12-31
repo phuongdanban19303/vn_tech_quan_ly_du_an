@@ -138,20 +138,26 @@ describe('SPEC-031 F3: DailyTicketsPage square grid, center + watermark, drop-to
     });
   });
 
-  it('opens create ticket popup from header button and submits new ticket', async () => {
+  it('opens create ticket popup from header button, supports @mention autocomplete, and submits mentionedUserIds', async () => {
     const onCreateTicket = vi.fn().mockResolvedValue({});
     renderPage({ onCreateTicket });
 
     fireEvent.click(screen.getByRole('button', { name: /Tạo Ticket/i }));
     const textarea = screen.getByPlaceholderText(/Dán đoạn chat/i);
-    fireEvent.change(textarea, { target: { value: 'Gửi báo giá bổ sung cho đối tác X' } });
+    fireEvent.change(textarea, { target: { value: 'Nhờ @diep', selectionStart: 9 } });
+
+    const option = await screen.findByRole('option', { name: /Ngọc Điệp/i });
+    fireEvent.mouseDown(option);
+    expect(textarea.value).toBe('Nhờ @Ngọc Điệp ');
+
     const submitBtns = screen.getAllByRole('button', { name: /^Tạo Ticket$/i });
     fireEvent.click(submitBtns[submitBtns.length - 1]);
 
     await waitFor(() => {
       expect(onCreateTicket).toHaveBeenCalledWith(
         expect.objectContaining({
-          content: 'Gửi báo giá bổ sung cho đối tác X'
+          content: 'Nhờ @Ngọc Điệp',
+          mentionedUserIds: ['u2']
         })
       );
     });

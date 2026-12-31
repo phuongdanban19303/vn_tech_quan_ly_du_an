@@ -122,3 +122,61 @@ export function canManageDailyTicket(ticket, currentUser, isLeader = false) {
   if (isLeader) return true;
   return Boolean(currentUser.id && ticket.createdBy && currentUser.id === ticket.createdBy);
 }
+
+/**
+ * Remove Vietnamese diacritics and lowercase for accent-insensitive @mention matching.
+ */
+export function normalizeMentionSearch(str) {
+  if (!str || typeof str !== 'string') return '';
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Detect active `@query` mention token right before cursorPos.
+ * Does not trigger inside email addresses (e.g. `abc@gmail.com`).
+ */
+export function extractMentionQueryAtCursor(text, cursorPos) {
+  if (typeof text !== 'string' || typeof cursorPos !== 'number' || cursorPos < 0) {
+    return null;
+  }
+  const before = text.slice(0, cursorPos);
+  const atIdx = before.lastIndexOf('@');
+  if (atIdx < 0) return null;
+  if (atIdx > 0 && !/\s/.test(before[atIdx - 1])) {
+    return null;
+  }
+  const query = before.slice(atIdx + 1);
+  if (query.includes('\n') || query.length > 40) {
+    return null;
+  }
+  return { start: atIdx, end: cursorPos, query };
+}
+
+/**
+ * Split ticket text into plain and highlighted `@FullName` mention segments.
+ */
+export function splitContentWithMentions(content, users = []) {
+  if (!content || typeof content !== 'string') return [];
+  const names = toArray(users)
+    .map((u) => (u && typeof u.fullName === 'string' ? u.fullName.trim() : ''))
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
+  if (names.length === 0) {
+    return [{ text: content, isMention: false }];
+  }
+
+  const escaped = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const regex = new RegExp(`(@(?:${escaped.join('|')}))`, 'gi');
+  const parts = content.split(regex).filter((p) => p !== '');
+  return parts.map((part) => ({
+    text: part,
+    isMention: part.startsWith('@') && names.some((n) => part.slice(1).toLowerCase() === n.toLowerCase())
+  }));
+}

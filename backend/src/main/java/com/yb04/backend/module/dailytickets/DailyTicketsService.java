@@ -8,16 +8,21 @@ import com.yb04.backend.entity.DailyTicketEntity;
 import com.yb04.backend.entity.UserEntity;
 import com.yb04.backend.module.auth.AuthService;
 import com.yb04.backend.module.dailytasks.DailyTasksService;
+import com.yb04.backend.module.notifications.NotificationsService;
+import com.yb04.backend.module.users.UsersService;
 import com.yb04.backend.repository.DailyTicketRepository;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,15 +34,21 @@ public class DailyTicketsService {
     private final DailyTicketRepository dailyTicketRepository;
     private final DailyTasksService dailyTasksService;
     private final AuthService authService;
+    private final UsersService usersService;
+    private final ObjectProvider<NotificationsService> notificationsServiceProvider;
 
     public DailyTicketsService(
             DailyTicketRepository dailyTicketRepository,
             DailyTasksService dailyTasksService,
-            AuthService authService
+            AuthService authService,
+            UsersService usersService,
+            ObjectProvider<NotificationsService> notificationsServiceProvider
     ) {
         this.dailyTicketRepository = dailyTicketRepository;
         this.dailyTasksService = dailyTasksService;
         this.authService = authService;
+        this.usersService = usersService;
+        this.notificationsServiceProvider = notificationsServiceProvider;
     }
 
     public List<DailyTicketEntity> list(String rawQuery) {
@@ -68,6 +79,8 @@ public class DailyTicketsService {
         }
 
         String now = OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString();
+        List<String> mentionedIds = extractStringList(body.get("mentionedUserIds"));
+
         DailyTicketEntity entity = new DailyTicketEntity();
         entity.setId(body.get("id") != null && !asString(body.get("id")).isBlank()
                 ? asString(body.get("id")).trim()
@@ -76,11 +89,14 @@ public class DailyTicketsService {
         entity.setContent(content);
         entity.setAttachments(attachments);
         entity.setLinkedTasks(new ArrayList<>());
+        entity.setMentionedUserIds(mentionedIds);
         entity.setCreatedBy(actor.getId());
         entity.setCreatedByName(actor.getFullName() != null ? actor.getFullName() : actor.getUsername());
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);
-        return dailyTicketRepository.save(entity);
+        DailyTicketEntity saved = dailyTicketRepository.save(entity);
+        notifyMentionedUsers(saved, actor, mentionedIds);
+        return saved;
     }
 
     @Transactional
@@ -112,10 +128,24 @@ public class DailyTicketsService {
             );
         }
 
+        List<String> prevMentioned = current.getMentionedUserIds() != null
+                ? new ArrayList<>(current.getMentionedUserIds())
+                : new ArrayList<>();
+        List<String> nextMentioned = body.containsKey("mentionedUserIds")
+                ? extractStringList(body.get("mentionedUserIds"))
+                : prevMentioned;
+
         current.setContent(nextContent);
         current.setAttachments(nextAttachments);
+        current.setMentionedUserIds(nextMentioned);
         current.setUpdatedAt(OffsetDateTime.now(ValidationUtils.VN_ZONE_OFFSET).toString());
-        return dailyTicketRepository.save(current);
+        DailyTicketEntity saved = dailyTicketRepository.save(current);
+
+        List<String> newlyMentioned = nextMentioned.stream()
+                .filter(uid -> !prevMentioned.contains(uid))
+                .toList();
+        notifyMentionedUsers(saved, actor, newlyMentioned);
+        return saved;
     }
 
     @Transactional
@@ -225,6 +255,50 @@ public class DailyTicketsService {
             }
         }
         return false;
+    }
+
+    private void notifyMentionedUsers(DailyTicketEntity ticket, UserEntity actor, List<String> targetUserIds) {
+        NotificationsService notif = notificationsServiceProvider != null
+                ? notificationsServiceProvider.getIfAvailable()
+                : null;
+        if (notif == null || targetUserIds == null || targetUserIds.isEmpty()) {
+            return;
+        }
+        String actorId = actor != null ? actor.getId() : "";
+        String actorName = actor != null && actor.getFullName() != null ? actor.getFullName() : "Thành viên";
+        String snippet = ticket.getContent() != null && ticket.getContent().length() > 100
+                ? ticket.getContent().substring(0, 100) + "..."
+                : (ticket.getContent() != null && !ticket.getContent().isBlank() ? ticket.getContent() : "Có tệp / ảnh đính kèm mới");
+        for (String uid : targetUserIds) {
+            if (uid == null || uid.isBlank() || uid.equals(actorId)) continue;
+            try {
+                UserEntity target = usersService.assertActiveUser(uid, "Nhân sự được nhắc đến");
+                notif.notifyStaffTaskAssigned(
+                        target,
+                        actorName + " đã nhắc đến bạn trong Ticket " + ticket.getCode(),
+                        snippet,
+                        "daily_ticket",
+                        ticket.getId(),
+                        null
+                );
+            } catch (Exception ignored) {
+                // Ignore invalid/inactive mention target without failing ticket save
+            }
+        }
+    }
+
+    private List<String> extractStringList(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return new ArrayList<>();
+        }
+        Set<String> set = new LinkedHashSet<>();
+        for (Object item : list) {
+            if (item != null) {
+                String s = String.valueOf(item).trim();
+                if (!s.isBlank()) set.add(s);
+            }
+        }
+        return new ArrayList<>(set);
     }
 
     private String asString(Object value) {

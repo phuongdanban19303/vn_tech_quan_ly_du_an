@@ -43,6 +43,7 @@ import {
   getTodayIsoVn,
   matchesDailyTaskDateRange
 } from '../domain/daily-tasks.js';
+import { splitContentWithMentions } from '../domain/daily-tickets.js';
 import { prepareUploadedFilePayload } from '../utils/fileStorage.js';
 import SmartFileUploader from '../components/Common/SmartFileUploader.jsx';
 import AttachmentFolderTree from '../components/Common/AttachmentFolderTree.jsx';
@@ -1243,7 +1244,18 @@ export default function DailyTasksPage({
 
                     {ticketContent ? (
                       <div className="rounded-lg bg-white border border-indigo-100 px-3 py-2 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
-                        {ticketContent}
+                        {splitContentWithMentions(ticketContent, users).map((seg, idx) => (
+                          seg.isMention ? (
+                            <span
+                              key={`tm-${idx}`}
+                              className="inline-block px-1 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200/70"
+                            >
+                              {seg.text}
+                            </span>
+                          ) : (
+                            <React.Fragment key={`tt-${idx}`}>{seg.text}</React.Fragment>
+                          )
+                        ))}
                       </div>
                     ) : (
                       <div className="text-[11px] text-slate-500 italic">(Ticket chỉ gồm ảnh / tệp đính kèm)</div>
