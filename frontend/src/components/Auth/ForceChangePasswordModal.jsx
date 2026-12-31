@@ -3,6 +3,7 @@ import { Lock, LogOut, ShieldAlert } from 'lucide-react';
 
 export default function ForceChangePasswordModal({
   user,
+  requireCurrentPassword = false,
   onSubmit,
   onLogout
 }) {
@@ -16,7 +17,7 @@ export default function ForceChangePasswordModal({
     e.preventDefault();
     setErrorMsg('');
 
-    if (!currentPassword.trim()) {
+    if (requireCurrentPassword && !currentPassword.trim()) {
       setErrorMsg('Vui lòng nhập mật khẩu hiện tại.');
       return;
     }
@@ -31,7 +32,7 @@ export default function ForceChangePasswordModal({
 
     setSubmitting(true);
     try {
-      await onSubmit(currentPassword, newPassword);
+      await onSubmit(requireCurrentPassword ? currentPassword : '', newPassword);
     } catch (err) {
       setErrorMsg(err?.message || 'Không thể đổi mật khẩu. Vui lòng thử lại.');
     } finally {
@@ -66,20 +67,22 @@ export default function ForceChangePasswordModal({
         )}
 
         <div className="space-y-3">
-          <div>
-            <label htmlFor="force-current-pw" className="block text-xs font-semibold text-slate-700 mb-1">
-              Mật khẩu hiện tại *
-            </label>
-            <input
-              id="force-current-pw"
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Nhập mật khẩu vừa đăng nhập"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-              autoFocus
-            />
-          </div>
+          {requireCurrentPassword && (
+            <div>
+              <label htmlFor="force-current-pw" className="block text-xs font-semibold text-slate-700 mb-1">
+                Mật khẩu hiện tại *
+              </label>
+              <input
+                id="force-current-pw"
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Nhập mật khẩu vừa đăng nhập"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                autoFocus
+              />
+            </div>
+          )}
 
           <div>
             <label htmlFor="force-new-pw" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -92,6 +95,7 @@ export default function ForceChangePasswordModal({
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="Nhập mật khẩu mới tùy ý"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+              autoFocus={!requireCurrentPassword}
             />
           </div>
 

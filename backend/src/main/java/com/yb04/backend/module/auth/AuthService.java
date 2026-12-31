@@ -350,14 +350,16 @@ public class AuthService {
         if (actor == null) {
             throw new DomainException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED, "Vui lòng đăng nhập để đổi mật khẩu.");
         }
-        String rawCurrent = requireNonBlank(currentPassword, "Mật khẩu hiện tại");
         String rawNew = requireNonBlank(newPassword, "Mật khẩu mới");
 
-        String storedHash = (actor.getPasswordHash() != null && !actor.getPasswordHash().isBlank())
-                ? actor.getPasswordHash()
-                : hashPassword(DEFAULT_DEMO_PASSWORD);
-        if (!storedHash.equals(hashPassword(rawCurrent))) {
-            throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không chính xác.");
+        if (!Boolean.TRUE.equals(actor.getMustChangePassword())) {
+            String rawCurrent = requireNonBlank(currentPassword, "Mật khẩu hiện tại");
+            String storedHash = (actor.getPasswordHash() != null && !actor.getPasswordHash().isBlank())
+                    ? actor.getPasswordHash()
+                    : hashPassword(DEFAULT_DEMO_PASSWORD);
+            if (!storedHash.equals(hashPassword(rawCurrent))) {
+                throw new DomainException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không chính xác.");
+            }
         }
 
         actor.setPasswordHash(hashPassword(rawNew));

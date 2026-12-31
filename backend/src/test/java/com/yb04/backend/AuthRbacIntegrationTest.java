@@ -120,4 +120,43 @@ class AuthRbacIntegrationTest {
         JsonNode leaderArr = objectMapper.readTree(leaderProjects.getResponse().getContentAsString()).path("data");
         org.junit.jupiter.api.Assertions.assertTrue(leaderArr.size() >= 1);
     }
+
+    @Test
+    void firstTimeChangePasswordSkipsCurrentPasswordAndUnlocksUser() throws Exception {
+        MvcResult leaderLogin = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"identifier\":\"minh.nv@vntech.vn\",\"password\":\"123456\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String leaderToken = objectMapper.readTree(leaderLogin.getResponse().getContentAsString()).path("data").path("token").asText();
+
+        mockMvc.perform(post("/api/users")
+                        .header("Authorization", "Bearer " + leaderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Nhân viên Mới\",\"email\":\"newbie@vntech.vn\",\"username\":\"newbie\",\"password\":\"123456\",\"mustChangePassword\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mustChangePassword", is(true)));
+
+        MvcResult newbieLogin = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"identifier\":\"newbie\",\"password\":\"123456\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.mustChangePassword", is(true)))
+                .andReturn();
+        String newbieToken = objectMapper.readTree(newbieLogin.getResponse().getContentAsString()).path("data").path("token").asText();
+
+        mockMvc.perform(post("/api/auth/change-password")
+                        .header("Authorization", "Bearer " + newbieToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"matkhaumoi123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mustChangePassword", is(false)));
+
+        // Sau khi đã đổi lần đầu, đổi tiếp bắt buộc phải có mật khẩu hiện tại đúng
+        mockMvc.perform(post("/api/auth/change-password")
+                        .header("Authorization", "Bearer " + newbieToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"matkhaumoi456\"}"))
+                .andExpect(status().isBadRequest());
+    }
 }

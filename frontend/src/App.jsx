@@ -2948,7 +2948,9 @@ export default function App() {
           onSubmit={async (currentPassword, newPassword) => {
             if (backendMode === 'live') {
               const updated = await backendAdapter.changePassword(currentPassword, newPassword);
-              store.upsertEntity('users', { ...currentUser, ...(updated || {}), mustChangePassword: false });
+              const nextUser = { ...currentUser, ...(updated || {}), mustChangePassword: false };
+              store.setAuthenticatedUser(nextUser);
+              store.upsertEntity('users', nextUser);
             } else {
               store.editUser(currentUser.id, { password: newPassword, mustChangePassword: false });
             }
