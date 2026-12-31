@@ -1,4 +1,5 @@
 export const NOTIFICATION_EVENT_TYPES = Object.freeze({
+  TICKET_MENTION: 'TICKET_MENTION',
   TASK_ASSIGNED: 'TASK_ASSIGNED',
   DUE_1D: 'DUE_1D',
   DUE_TODAY: 'DUE_TODAY',
@@ -11,6 +12,7 @@ export const NOTIFICATION_EVENT_TYPES = Object.freeze({
 });
 
 const META_MAP = {
+  [NOTIFICATION_EVENT_TYPES.TICKET_MENTION]: { label: 'Được gắn thẻ trong Ticket', tone: 'indigo' },
   [NOTIFICATION_EVENT_TYPES.TASK_ASSIGNED]: { label: 'Được giao việc', tone: 'blue' },
   [NOTIFICATION_EVENT_TYPES.DUE_1D]: { label: 'Còn 1 ngày đến hạn', tone: 'amber' },
   [NOTIFICATION_EVENT_TYPES.DUE_TODAY]: { label: 'Đến hạn hôm nay', tone: 'amber' },

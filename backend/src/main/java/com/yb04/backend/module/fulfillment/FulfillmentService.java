@@ -1280,19 +1280,6 @@ public class FulfillmentService {
         AcceptanceDossierEntity saved = acceptanceRepository.save(dossier);
         if (dossier.getAssigneeId() != null && !dossier.getAssigneeId().isBlank()) {
             projectsService.ensureProjectMember(projectId, dossier.getAssigneeId());
-            NotificationsService notif = notificationsServiceProvider != null ? notificationsServiceProvider.getIfAvailable() : null;
-            if (notif != null && ("da_duoc_duyet".equals(approvalStatus) || "chua_duoc_duyet".equals(approvalStatus))) {
-                UserEntity owner = usersService.assertActiveUser(dossier.getAssigneeId(), "Nhân sự phụ trách");
-                String docName = doc.get("title") != null ? String.valueOf(doc.get("title")) : docId;
-                notif.notifyStaffDocReviewed(
-                        owner,
-                        "da_duoc_duyet".equals(approvalStatus),
-                        docName,
-                        asString(doc.get("note")),
-                        projectId,
-                        docId
-                );
-            }
         }
         return saved;
     }

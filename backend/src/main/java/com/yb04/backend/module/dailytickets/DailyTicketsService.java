@@ -273,13 +273,11 @@ public class DailyTicketsService {
             if (uid == null || uid.isBlank() || uid.equals(actorId)) continue;
             try {
                 UserEntity target = usersService.assertActiveUser(uid, "Nhân sự được nhắc đến");
-                notif.notifyStaffTaskAssigned(
+                notif.notifyStaffTicketMention(
                         target,
                         actorName + " đã nhắc đến bạn trong Ticket " + ticket.getCode(),
                         snippet,
-                        "daily_ticket",
-                        ticket.getId(),
-                        null
+                        ticket.getId()
                 );
             } catch (Exception ignored) {
                 // Ignore invalid/inactive mention target without failing ticket save

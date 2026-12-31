@@ -139,7 +139,6 @@ public class DailyTasksService {
         entity.setCreatedBy(actor.getId());
         entity.setCreatedAt(now);
         DailyTaskEntity saved = dailyTaskRepository.save(entity);
-        notifyTelegram(saved, actor, "CÔNG VIỆC HÀNG NGÀY MỚI");
         notifyAssignedStaff(saved, actor);
         return saved;
     }
@@ -161,7 +160,6 @@ public class DailyTasksService {
             current.setStatus("in_progress");
         }
         DailyTaskEntity saved = dailyTaskRepository.save(current);
-        notifyTelegram(saved, actor, "NHÂN SỰ ĐÃ NHẬN VIỆC HÀNG NGÀY");
         return saved;
     }
 
@@ -289,20 +287,9 @@ public class DailyTasksService {
                 .filter(id -> !previousAssigneeIds.contains(id))
                 .toList();
         if (!newAssigneeIds.isEmpty()) {
-            notifyTelegram(saved, actor, "GIAO / CHUYỂN VIỆC HÀNG NGÀY");
             notifyAssignedStaffList(saved, actor, newAssigneeIds);
         }
-        if (saved.getStatus() != null && !saved.getStatus().equals(previousStatus)) {
-            notifyStatusToLeaders(saved, actor);
-        }
         return saved;
-    }
-
-    private void notifyTelegram(DailyTaskEntity task, UserEntity actor, String actionLabel) {
-        TelegramBotService bot = telegramBotServiceProvider != null ? telegramBotServiceProvider.getIfAvailable() : null;
-        if (bot != null) {
-            bot.notifyDailyTaskCreatedOrAssigned(task, actor, actionLabel);
-        }
     }
 
     private void notifyAssignedStaff(DailyTaskEntity task, UserEntity actor) {
@@ -314,43 +301,17 @@ public class DailyTasksService {
         if (notif == null || targetAssigneeIds == null || targetAssigneeIds.isEmpty()) {
             return;
         }
+        String actorId = actor != null && actor.getId() != null ? actor.getId() : "";
         String actorName = actor != null ? actor.getFullName() : "Hệ thống";
         String formattedDue = ValidationUtils.formatVnDisplayDateTime(task.getDueDate());
         String due = !formattedDue.isEmpty() ? " (Hạn: " + formattedDue + ")" : "";
         for (String uid : targetAssigneeIds) {
-            if (uid == null || uid.isBlank()) continue;
+            if (uid == null || uid.isBlank() || uid.equals(actorId)) continue;
             UserEntity assignee = usersService.assertActiveUser(uid, "Nhân sự phụ trách");
             notif.notifyStaffTaskAssigned(
                     assignee,
                     "Bạn được giao việc hàng ngày mới",
                     "\"" + task.getTitle() + "\"" + due + " — giao bởi " + actorName,
-                    "daily_task",
-                    task.getId(),
-                    null
-            );
-        }
-    }
-
-    private void notifyStatusToLeaders(DailyTaskEntity task, UserEntity actor) {
-        NotificationsService notif = notificationsServiceProvider != null ? notificationsServiceProvider.getIfAvailable() : null;
-        if (notif == null) {
-            return;
-        }
-        String actorName = actor != null ? actor.getFullName() : "Nhân sự";
-        if ("completed".equals(task.getStatus())) {
-            notif.notifyLeadersTaskStatus(
-                    "TASK_COMPLETED",
-                    "Nhân sự đã hoàn thành việc hàng ngày",
-                    "\"" + task.getTitle() + "\" — thực hiện bởi " + actorName,
-                    "daily_task",
-                    task.getId(),
-                    null
-            );
-        } else if ("cancelled".equals(task.getStatus())) {
-            notif.notifyLeadersTaskStatus(
-                    "TASK_CANCELLED",
-                    "Công việc hàng ngày đã bị hủy",
-                    "\"" + task.getTitle() + "\" — cập nhật bởi " + actorName,
                     "daily_task",
                     task.getId(),
                     null

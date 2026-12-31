@@ -529,7 +529,7 @@ export const backendAdapter = {
   },
   markAllNotificationsRead() {
     return apiRequest('/api/notifications/read-all', {
-      method: 'PATCH',
+      method: 'POST',
       body: {}
     });
   }

@@ -117,55 +117,86 @@ export default function Topbar({
               )}
             </button>
 
-            {!notifOpen && popupNotif && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-blue-200 bg-white shadow-2xl p-3.5 z-50 flex items-start gap-2.5"
-              >
-                <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
-                  <Bell className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-blue-700">
-                      {formatNotificationMeta(popupNotif.eventType).label}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Đóng thông báo"
-                      onClick={() => onDismissPopup && onDismissPopup()}
-                      className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+            {popupNotif && (() => {
+              const meta = formatNotificationMeta(popupNotif.eventType);
+              const toneStyles = {
+                indigo: {
+                  border: 'border-indigo-300',
+                  iconBox: 'bg-indigo-50 border-indigo-200 text-indigo-600',
+                  label: 'text-indigo-700'
+                },
+                rose: {
+                  border: 'border-rose-300',
+                  iconBox: 'bg-rose-50 border-rose-200 text-rose-600',
+                  label: 'text-rose-700'
+                },
+                amber: {
+                  border: 'border-amber-300',
+                  iconBox: 'bg-amber-50 border-amber-200 text-amber-600',
+                  label: 'text-amber-700'
+                },
+                blue: {
+                  border: 'border-blue-300',
+                  iconBox: 'bg-blue-50 border-blue-200 text-blue-600',
+                  label: 'text-blue-700'
+                }
+              }[meta.tone] || {
+                border: 'border-blue-300',
+                iconBox: 'bg-blue-50 border-blue-200 text-blue-600',
+                label: 'text-blue-700'
+              };
+              return (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={`fixed bottom-5 right-5 w-80 sm:w-96 rounded-xl border-2 ${toneStyles.border} bg-white shadow-2xl p-4 z-[90] flex items-start gap-3 animate-in fade-in slide-in-from-bottom-3`}
+                >
+                  <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${toneStyles.iconBox}`}>
+                    <Bell className="w-4 h-4" />
                   </div>
-                  <div className="text-xs font-bold text-slate-900">{popupNotif.title}</div>
-                  {popupNotif.message && (
-                    <div className="text-[11px] text-slate-600 line-clamp-2">{popupNotif.message}</div>
-                  )}
-                  <div className="pt-0.5 flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (onMarkNotificationRead && !popupNotif.read) {
-                          onMarkNotificationRead(popupNotif.id);
-                        }
-                        if (onSelectNotification) {
-                          onSelectNotification(popupNotif);
-                        }
-                        if (onDismissPopup) {
-                          onDismissPopup();
-                        }
-                      }}
-                      className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-                    >
-                      Xem chi tiết
-                    </button>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[11px] font-bold uppercase tracking-wide ${toneStyles.label}`}>
+                        {meta.label}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Đóng thông báo"
+                        onClick={() => onDismissPopup && onDismissPopup()}
+                        className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="text-xs font-bold text-slate-900">{popupNotif.title}</div>
+                    {popupNotif.message && (
+                      <div className="text-[11px] text-slate-600 line-clamp-3">
+                        {formatNotificationMessageDates(popupNotif.message)}
+                      </div>
+                    )}
+                    <div className="pt-1 flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onMarkNotificationRead && !(popupNotif.isRead ?? popupNotif.read)) {
+                            onMarkNotificationRead(popupNotif.id);
+                          }
+                          if (onSelectNotification) {
+                            onSelectNotification(popupNotif);
+                          }
+                          if (onDismissPopup) {
+                            onDismissPopup();
+                          }
+                        }}
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Xem chi tiết →
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {notifOpen && (
               <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-slate-200 bg-white shadow-xl z-50 overflow-hidden">
@@ -193,7 +224,7 @@ export default function Topbar({
                   ) : (
                     notifications.map((item) => {
                       const meta = formatNotificationMeta(item.eventType);
-                      const isUnread = !item.read;
+                      const isUnread = !(item.isRead ?? item.read);
                       return (
                         <button
                           key={item.id}

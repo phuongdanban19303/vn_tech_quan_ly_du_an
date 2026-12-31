@@ -873,7 +873,6 @@ public class ProjectTasksService {
                 projectsService.ensureProjectMember(projectId, uid);
             }
         }
-        notifyTelegram(saved, authService.getCurrentActor(), "ĐẦU VIỆC DỰ ÁN MỚI");
         notifyAssignedStaff(saved, authService.getCurrentActor());
         return saved;
     }
@@ -993,11 +992,7 @@ public class ProjectTasksService {
                 .filter(id -> !previousAssigneeIds.contains(id))
                 .toList();
         if (!newAssigneeIds.isEmpty()) {
-            notifyTelegram(saved, actor, "GIAO / CHUYỂN ĐẦU VIỆC DỰ ÁN");
             notifyAssignedStaffList(saved, actor, newAssigneeIds);
-        }
-        if (saved.getStatus() != null && !saved.getStatus().equals(previousStatus)) {
-            notifyStatusToLeaders(saved, actor);
         }
         return saved;
     }
@@ -1020,15 +1015,7 @@ public class ProjectTasksService {
         if (linkedProjectId != null) {
             projectsService.ensureProjectMember(linkedProjectId, actor.getId());
         }
-        notifyTelegram(saved, actor, "NHÂN SỰ ĐÃ NHẬN ĐẦU VIỆC DỰ ÁN");
         return saved;
-    }
-
-    private void notifyTelegram(ProjectTaskEntity task, UserEntity actor, String actionLabel) {
-        TelegramBotService bot = telegramBotServiceProvider != null ? telegramBotServiceProvider.getIfAvailable() : null;
-        if (bot != null) {
-            bot.notifyProjectTaskCreatedOrAssigned(task, actor, actionLabel);
-        }
     }
 
     private void notifyAssignedStaff(ProjectTaskEntity task, UserEntity actor) {
@@ -1040,34 +1027,17 @@ public class ProjectTasksService {
         if (notif == null || targetAssigneeIds == null || targetAssigneeIds.isEmpty()) {
             return;
         }
+        String actorId = actor != null && actor.getId() != null ? actor.getId() : "";
         String actorName = actor != null ? actor.getFullName() : "Hệ thống";
         String formattedDue = ValidationUtils.formatVnDisplayDateTime(task.getDueDate());
         String due = !formattedDue.isEmpty() ? " (Hạn: " + formattedDue + ")" : "";
         for (String uid : targetAssigneeIds) {
-            if (uid == null || uid.isBlank()) continue;
+            if (uid == null || uid.isBlank() || uid.equals(actorId)) continue;
             UserEntity assignee = usersService.assertActiveUser(uid, "Nhân sự phụ trách");
             notif.notifyStaffTaskAssigned(
                     assignee,
                     "Bạn được giao đầu việc dự án mới",
                     "[" + task.getStepCode() + "] \"" + task.getTitle() + "\"" + due + " — giao bởi " + actorName,
-                    "project_task",
-                    task.getId(),
-                    task.getProjectId()
-            );
-        }
-    }
-
-    private void notifyStatusToLeaders(ProjectTaskEntity task, UserEntity actor) {
-        NotificationsService notif = notificationsServiceProvider != null ? notificationsServiceProvider.getIfAvailable() : null;
-        if (notif == null) {
-            return;
-        }
-        String actorName = actor != null ? actor.getFullName() : "Nhân sự";
-        if ("completed".equals(task.getStatus())) {
-            notif.notifyLeadersTaskStatus(
-                    "TASK_COMPLETED",
-                    "Nhân sự đã hoàn thành đầu việc dự án",
-                    "[" + task.getStepCode() + "] \"" + task.getTitle() + "\" — thực hiện bởi " + actorName,
                     "project_task",
                     task.getId(),
                     task.getProjectId()

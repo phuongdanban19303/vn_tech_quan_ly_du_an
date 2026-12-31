@@ -119,6 +119,26 @@ public class NotificationsService {
         createAndPush(assignee, "TASK_ASSIGNED", title, message, targetType, targetId, projectId, null, true);
     }
 
+    public void notifyStaffTicketMention(UserEntity target, String title, String message, String ticketId) {
+        if (target == null) return;
+        createAndPush(target, "TICKET_MENTION", title, message, "daily_ticket", ticketId, null, null, true);
+    }
+
+    @Scheduled(fixedDelay = 25000L, initialDelay = 25000L)
+    public void sendSseHeartbeat() {
+        for (Map.Entry<String, CopyOnWriteArrayList<SseEmitter>> entry : emittersByUser.entrySet()) {
+            CopyOnWriteArrayList<SseEmitter> list = entry.getValue();
+            if (list == null || list.isEmpty()) continue;
+            for (SseEmitter emitter : list) {
+                try {
+                    emitter.send(SseEmitter.event().name("ping").data("ok"));
+                } catch (Exception ex) {
+                    list.remove(emitter);
+                }
+            }
+        }
+    }
+
     public void notifyStaffDocReviewed(UserEntity owner, boolean approved, String docName, String reason, String projectId, String targetId) {
         if (owner == null) return;
         String eventType = approved ? "DOC_APPROVED" : "DOC_REJECTED";

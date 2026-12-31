@@ -615,43 +615,75 @@ export default function App() {
     loadRouteData(effectiveTab, activeProject?.id || '').catch(() => { });
   }, [backendMode, currentUserId, effectiveTab, activeProject?.id, loadRouteData]);
 
-  // Realtime SSE notifications stream & initial list
+  // Realtime SSE notifications stream + fallback polling & initial list
   useEffect(() => {
     if (isTestEnv || backendMode !== 'live' || !currentUserId) {
       setNotifications([]);
       return undefined;
     }
     let active = true;
-    backendAdapter
-      .fetchNotifications()
-      .then((res) => {
+    const seenIds = new Set();
+    let initialLoaded = false;
+
+    const normalizeNotif = (item) => {
+      if (!item || !item.id) return null;
+      const isRead = Boolean(item.isRead ?? item.read);
+      return { ...item, isRead, read: isRead };
+    };
+
+    const showNotifPopup = (notif) => {
+      if (!notif) return;
+      setPopupNotif(notif);
+      if (popupTimerRef.current) clearTimeout(popupTimerRef.current);
+      popupTimerRef.current = setTimeout(() => {
+        setPopupNotif(null);
+      }, 10000);
+    };
+
+    const syncNotifications = async () => {
+      try {
+        const res = await backendAdapter.fetchNotifications();
         if (!active) return;
-        const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
-        setNotifications(items);
-      })
-      .catch(() => { });
+        const rawItems = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+        const normalized = rawItems.map(normalizeNotif).filter(Boolean);
+        setNotifications(normalized);
+        if (!initialLoaded) {
+          normalized.forEach((item) => seenIds.add(item.id));
+          initialLoaded = true;
+        } else {
+          const newestUnread = normalized.find((item) => !item.read && !seenIds.has(item.id));
+          normalized.forEach((item) => seenIds.add(item.id));
+          if (newestUnread) {
+            showNotifPopup(newestUnread);
+          }
+        }
+      } catch {
+        // Ignore transient polling failure
+      }
+    };
+
+    syncNotifications();
+    const pollTimer = setInterval(syncNotifications, 20000);
 
     const token = getJwtToken();
     if (!token || typeof EventSource === 'undefined') {
       return () => {
         active = false;
+        clearInterval(pollTimer);
       };
     }
 
     const es = new EventSource(`/api/notifications/stream?token=${encodeURIComponent(token)}`);
     const onNotif = (event) => {
       try {
-        const parsed = JSON.parse(event.data);
-        if (!parsed || !parsed.id) return;
+        const parsed = normalizeNotif(JSON.parse(event.data));
+        if (!parsed) return;
+        seenIds.add(parsed.id);
         setNotifications((prev) => {
           const filtered = prev.filter((item) => item.id !== parsed.id);
           return [parsed, ...filtered].slice(0, 50);
         });
-        setPopupNotif(parsed);
-        if (popupTimerRef.current) clearTimeout(popupTimerRef.current);
-        popupTimerRef.current = setTimeout(() => {
-          setPopupNotif(null);
-        }, 7000);
+        showNotifPopup(parsed);
       } catch {
         // Ignore malformed SSE payload
       }
@@ -659,6 +691,7 @@ export default function App() {
     es.addEventListener('notification', onNotif);
     return () => {
       active = false;
+      clearInterval(pollTimer);
       es.removeEventListener('notification', onNotif);
       es.close();
       if (popupTimerRef.current) clearTimeout(popupTimerRef.current);
@@ -1390,15 +1423,15 @@ export default function App() {
                 onLogout={handleLogout}
                 backendMode={backendMode}
                 notifications={notifications}
-                unreadCount={notifications.filter((n) => !n.read).length}
+                unreadCount={notifications.filter((n) => !(n.isRead ?? n.read)).length}
                 onMarkNotificationRead={async (notifId) => {
-                  setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)));
+                  setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, isRead: true, read: true } : n)));
                   if (backendMode === 'live') {
                     backendAdapter.markNotificationRead(notifId).catch(() => { });
                   }
                 }}
                 onMarkAllNotificationsRead={async () => {
-                  setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+                  setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true, read: true })));
                   if (backendMode === 'live') {
                     backendAdapter.markAllNotificationsRead().catch(() => { });
                   }
